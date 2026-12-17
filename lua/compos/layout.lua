@@ -80,7 +80,12 @@ end
 function M.status(s)
   for _, pane in ipairs(panes) do
     if M.valid(s, pane) then
-      vim.wo[s.wins[pane]].statusline = status(s, pane)
+      -- Assigning the same value still triggers OptionSet and a redraw.
+      local window = vim.wo[s.wins[pane]]
+      local desired = status(s, pane)
+      if window.statusline ~= desired then
+        window.statusline = desired
+      end
     end
   end
 end

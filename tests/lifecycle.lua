@@ -76,6 +76,26 @@ end
 -- A group can contain applications even when its name is not Job Applications.
 compos.open(jobs.name, 'Applied')
 assert(session.tab == 'Applied' and session.task.id == 'b')
+-- Repeated polls must leave unchanged window-local status bars alone.
+-- OptionSet also fires when the same string is assigned a second time.
+local writes = 0
+local observe = api.nvim_create_autocmd('OptionSet', {
+  pattern = 'statusline',
+  callback = function()
+    writes = writes + 1
+  end,
+})
+session:render()
+session:render()
+assert(writes == 0, 'A refresh rewrote unchanged status bars: ' .. writes)
+session:change_tab('Agents')
+assert(vim.wo[session.wins.detail].statusline:find('tools'))
+local after_switch = writes
+session:render()
+assert(writes == after_switch, 'An unchanged chat rewrote its bar')
+session:change_tab('Applied')
+assert(vim.wo[session.wins.detail].statusline:find('edit'))
+api.nvim_del_autocmd(observe)
 press('board', 'j')
 assert(session.task.id == 'c')
 session:switch(other)

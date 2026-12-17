@@ -55,6 +55,16 @@ compos-nvim 'Reading list'
 
 The script puts a copy under `~/.local/share/compos.nvim/releases`, updates the `current` symlink and links the plugin into Neovim's site directory. It installs the launcher in `~/.local/bin`. Existing unmanaged entries are left alone. Start a new Neovim process after upgrading. The script respects `XDG_DATA_HOME`, `NVIM_APPNAME` and `COMPOS_NVIM_BIN`.
 
+### Lualine
+
+Compos provides a status line for each pane. To prevent Lualine from replacing the labels and shortcut hints on its own timer, add both filetypes to the existing `options.disabled_filetypes.statusline` list in your Lualine configuration.
+
+```lua
+disabled_filetypes = { statusline = { 'compos', 'compos-input' } },
+```
+
+This leaves Lualine active for regular files. The setting belongs to Lualine and requires no extra plugin.
+
 ## Commands
 
 | Command | Result |
