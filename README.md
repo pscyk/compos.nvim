@@ -10,7 +10,7 @@ A native Neovim workspace for the [Compos daemon](https://github.com/svs/compos)
 
 Run `:ComposJobs` to open **Job Applications**, or `:ComposFolder` to connect the current directory to a workspace. `:Compos` returns to your last workspace. The dashboard gets its own tab. All shortcuts are local to the dashboard.
 
-1. Choose a row with **j/k**. Use **h/l** for views and **Tab** to change panes. Press **?** at any time for the full key list.
+1. Choose a row with **j/k**. Use **h/l** or **1–9** on the board or workspace list to change views. **Enter** focuses Detail, where **h/j/k/l** and counts move through text. **Backspace** returns to the board. **Tab** cycles panes. Press **?** at any time for the full key list.
 2. **c** creates a task. **N** appends a note. **m** offers to start its agent or open an existing assignment. This can run tools and use your configured model.
 3. Open **Agents**, select a conversation and press **i** to reply. **C** starts a new chat draft. Enter adds lines in Insert mode. **Ctrl+s** sends, as does **Enter** in Normal mode. Use **Esc**, then **q**, to hide a draft.
 4. In **Files**, press **Enter** to browse or edit. Save the real file with **:w**. Use **gT** to return to the previous tab and **r** to reload.

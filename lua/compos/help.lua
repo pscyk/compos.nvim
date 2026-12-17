@@ -1,7 +1,8 @@
 return {
   '  NAVIGATE',
   '  j k         Move between rows             Tab / Shift+Tab   Cycle panes',
-  '  h l         Change tab                    1 … 9             Jump to tab',
+  '  h l / 1 … 9 Change view on Board or Spaces',
+  '  h j k l     Move within Detail, including counts like 3l',
   '  Enter       Open or focus details         Backspace         Back to board',
   '  /           Filter this list              Esc               Clear filter',
   '  r           Refresh from Compos           q                 Close / back',

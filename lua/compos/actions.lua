@@ -712,24 +712,25 @@ function M.maps(s, b, pane)
   map('gw', function()
     M.pick(s)
   end, 'switch workspace')
-  map('h', function()
-    switch(s, -1)
-  end, 'previous view')
-  map('l', function()
-    switch(s, 1)
-  end, 'next view')
-  for i = 1, 9 do
-    map(tostring(i), function()
-      if s.tabs[i] then
-        s:change_tab(s.tabs[i])
-      end
-    end, 'tab ' .. i)
-  end
   if pane == 'detail' then
     map('za', function()
       toggle_tool(s)
     end, 'toggle tool result')
   else
+    -- Detail keeps native horizontal motions and counts, e.g. 3l.
+    map('h', function()
+      switch(s, -1)
+    end, 'previous view')
+    map('l', function()
+      switch(s, 1)
+    end, 'next view')
+    for i = 1, 9 do
+      map(tostring(i), function()
+        if s.tabs[i] then
+          s:change_tab(s.tabs[i])
+        end
+      end, 'tab ' .. i)
+    end
     for key, step in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1, G = 1, gg = -1 }) do
       map(key, function()
         move(s, pane, step, key == 'G' or key == 'gg')

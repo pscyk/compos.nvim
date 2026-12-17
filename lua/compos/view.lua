@@ -442,7 +442,7 @@ local function detail(f, s)
       f:wrap(vim.fn.fnamemodify(group.dir, ':~'), 'Dim')
     end
     f:line()
-    message(f, 'Select a task, chat or file', 'Use h and l to switch tabs')
+    message(f, 'Select a task, chat or file', 'Use h and l on the board to switch tabs')
   else
     message(f, 'Select a workspace')
   end

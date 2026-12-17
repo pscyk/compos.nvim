@@ -72,7 +72,7 @@ Reject credentials in the URL authority and common sensitive query parameters. U
 
 The dashboard uses a dedicated tab page with scratch buffers. It has a workspace and agent rail, a board of selectable rows, a detail pane and an optional composer. On a narrow screen Projects replaces the rail. On a smaller screen open details below the board on demand. The same actions must remain reachable across widths.
 
-- Use `j` and `k` for rows, `h` and `l` for views, Tab and Shift+Tab for panes, Enter to open, `gw` for workspaces and `?` for help. Keep actions and help synchronized. Keep ordinary editor buffers and Insert mode free of navigation overrides.
+- On the board and workspace rail use `j` and `k` for rows and `h`, `l` or digits for views. In Detail, preserve ordinary cursor motions and numeric counts. Backspace returns to the board. Use Tab and Shift+Tab for panes, Enter to open, `gw` for workspaces and `?` for help. Keep actions and help synchronized. Keep ordinary editor buffers and Insert mode free of navigation overrides.
 - Filter the current list with `/` and clear with Escape. Match literal text on available title, name, state, project, source, status and notes. Filter changes are local. Counts for the workspace and the number of visible matches can differ.
 - Render offline, loading, empty, filtered-empty and error states distinctly. Preserve selection by object identity across refreshes. When a row disappears, choose a valid row or clear details.
 - Keep the dashboard read-only outside the composer. Use Neovim display cells for layout and byte offsets for highlights. Treat titles, notes and transcripts as content. Never execute commands embedded in displayed text.
