@@ -7,6 +7,16 @@ function M.check()
   else
     h.warn('This client is tested on Neovim 0.12.2')
   end
+  if vim.fn.executable('jq') == 1 then
+    h.ok('jq available for expanded JSON results')
+  else
+    h.warn('Install jq to inspect JSON tool results')
+  end
+  if vim.treesitter.language.add('markdown_inline') then
+    h.ok('Markdown inline parser available')
+  else
+    h.info('Inline Markdown will appear as plain text')
+  end
   local rpc = require('compos.rpc')
   local path = rpc.socket()
   h.info('Socket ' .. path)
@@ -19,7 +29,7 @@ function M.check()
     [[
     (list 'groups (boundp 'group-list)
           'tasks (and (boundp 'todo-get) (boundp 'todo-tasks) (boundp 'todo-create))
-          'agents (and (boundp 'chat-list) (boundp 'chat-state) (boundp 'agent-chat-context-once) (boundp 'llm-session-send!) (boundp 'agent-note-turn-source!))
+          'agents (and (boundp 'agent-blocks) (boundp 'chat-record) (boundp 'agent--tool-block) (boundp 'chat-list) (boundp 'chat-state) (boundp 'agent-chat-context-once) (boundp 'llm-session-send!) (boundp 'agent-note-turn-source!))
           'archives (boundp 'chats-archived-rows)
           'forms (and (boundp 'skills) (and (assoc "background-forms" (skills)) #t)))
   ]],

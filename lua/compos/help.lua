@@ -18,6 +18,7 @@ return {
   '',
   '  CHATS AND FILES',
   '  i           Reply or ask about this row   C                 New chat',
+  '  Enter / za  Expand or collapse tool calls and results in chat',
   '  x           Interrupt a working agent after confirmation',
   '  e           Edit selected file in Neovim  y                 Copy link/path',
   '  Ctrl+S      Send the draft                Enter in Insert   New line',

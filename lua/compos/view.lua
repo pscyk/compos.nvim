@@ -334,7 +334,7 @@ local function task(f, t, s)
   end
 end
 
-local function conversation(f, c)
+local function conversation(f, c, opened)
   local st = status(c, true)
   detail_header(f, 'Chat', chat_title(c), { st[3] .. ' ' .. st[1], st[2] })
   local meta = {}
@@ -357,25 +357,7 @@ local function conversation(f, c)
     message(f, 'No messages yet')
     return
   end
-  local fenced = false
-  for _, line in ipairs(vim.split(c.text, '\n', { plain = true })) do
-    local user = not fenced and line:match('^>>> you:%s*(.*)')
-    if user then
-      f:line({ { 'YOU', 'Cyan' } })
-      f:wrap(user)
-    elseif line:match('^%s*```') then
-      fenced = not fenced
-      f:line({ { line, 'Muted' } })
-    elseif fenced then
-      f:wrap(line, 'Code')
-    elseif line:match('^▸') or line:match('^turn %d') then
-      f:wrap(line, 'Muted')
-    elseif line:match('^%[error') then
-      f:wrap(line, 'Error')
-    else
-      f:wrap(line)
-    end
-  end
+  require('compos.transcript').render(f, c, opened)
 end
 
 local function file(f, item)
@@ -406,7 +388,7 @@ end
 
 local function detail(f, s)
   if s.chat then
-    conversation(f, s.chat)
+    conversation(f, s.chat, s.opened_tools)
   elseif s.task then
     task(f, s.task, s)
   elseif s.file then

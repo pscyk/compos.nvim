@@ -7,6 +7,7 @@ run() {
 }
 run tests/rpc.lua
 run tests/view.lua
+run tests/tool_output.lua
 run tests/lifecycle.lua
 if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/tasks.lua

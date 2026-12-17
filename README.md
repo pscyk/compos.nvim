@@ -18,6 +18,12 @@ Run `:ComposJobs` to open **Job Applications**, or `:ComposFolder` to connect th
 
 The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.
 
+## Reading an agent chat
+
+Open **Agents**, select a conversation and press **Enter** to focus the right pane. Successful calls between replies share a single row. Running and failed calls stay visible. Use **Enter** or **za** on a chevron to show or hide its contents. Expand a group, move down to a call and expand again to inspect that result. Use **G** to follow new replies and **Backspace** to return to the board.
+
+The client uses Neovim’s Tree-sitter Markdown parser, highlights and native links. Place the cursor on a linked role and press **gx** to open the posting. Wide tables stack vertically in the chat pane. JSON results use **jq** on demand. Run `:checkhealth compos` to check both dependencies. Without jq, chat and tool summaries still work. Expanded output is a preview of up to 8 KiB. Large encoded values, binary content and media are omitted.
+
 ## Job applications
 
 **a** saves a public HTTPS job link as a native task. **s** prepares a search request. **f** prepares a Firefox form-filling request for a selected job. The requests are editable drafts until you send them. The agent needs the relevant browser integration and the optional `background-forms` skill in Compos. The plugin itself sends no application.
@@ -74,7 +80,7 @@ require('compos').setup({
 ## What stays in Compos
 
 - The daemon selects connectors, models, reasoning effort and permissions. Review questions and permission cards in the desktop client. The plugin does not change those settings.
-- Archived chats can be read here. Restore them in Compos to continue. The active transcript shows the most recent 48,000 characters and updates by polling.
+- Archived chats can be read here. Restore them in Compos to continue. The active transcript shows up to 400 recent blocks and 48,000 characters of messages and tool titles. It updates by polling.
 - Files are local to the workspace. The client checks for pending Compos edits before opening a file. Avoid simultaneous writes in two editors.
 - Use only your own trusted local Compos socket. Its Scheme evaluation API has the authority of your editor. The client does not open a network listener.
 

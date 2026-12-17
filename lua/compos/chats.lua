@@ -74,6 +74,13 @@ local function normalize(row)
       row[k] = nil
     end
   end
+  if row.parts then
+    local lines = {}
+    for _, part in ipairs(row.parts) do
+      lines[#lines + 1] = part[2]
+    end
+    row.text = table.concat(lines, '\n')
+  end
   row.children = row.children or {}
   return row
 end
@@ -123,44 +130,93 @@ local function lookup(id, expr)
     .. ')'
 end
 
+-- Compos stores tool arguments and results inline with the conversation.
+-- Parallel tool spans overlap and a running tool can leave an unmarked tail.
+-- Restored sessions can retain stale ranges over a newer message. Reject
+-- those slices, preserving saved user text and independent tool identities.
+-- Only copy explicit message ranges. Page by visible content so even a huge
+-- tool response cannot evict the question or the assistant's reply.
+local live_page = [[
+  (page (lambda (body end blocks pending)
+    (let loop ((bs (if (and (number? pending) (<= 0 pending) (< pending end))
+                       (cons (list pending end "prose") blocks) blocks))
+               (left 48000) (slots 400) (edge end) (out '()))
+      (if (or (null? bs) (<= left 0) (<= slots 0))
+          (list 'parts out 'truncated (pair? bs))
+          (let* ((x (car bs)) (a (car x)) (z (cadr x)) (k (nth 2 x))
+                 (tool (equal? k "tool"))
+                 (say (member k '("user" "queued" "prose" "meta" "plan" "question"
+                                  "filed-question" "permission" "status" "eval")))
+                 (user (member k '("user" "queued")))
+                 (saved (and user (> (length x) 3) (string? (nth 3 x)) (nth 3 x)))
+                 (valid (and (<= 0 a) (<= a z) (<= z end) (or saved tool (<= z edge)))))
+            (if (not (and valid (or tool say)))
+                (loop (cdr bs) left (- slots 1) (if valid (min edge a) edge) out)
+                (let* ((s (cond (tool (or (nth 4 x) "Tool"))
+                                (saved saved)
+                                (else (substring-bytes body a z))))
+                       (n (string-length s)) (cut (max 0 (- n left)))
+                       (part (cond
+                              (tool (list k (substring s 0 (min n 180)) (nth 3 x)
+                                         (nth 6 x) (and (> (length x) 8) (nth 8 x))))
+                              (user (list k (substring s cut n) (agent-wake-source s) a))
+                              (else (list k (substring s cut n) a))))
+                       (next (cons part out)))
+                  (if (> cut 0)
+                      (list 'parts next 'truncated #t)
+                      (loop (cdr bs) (- left n) (- slots 1) (min a edge) next)))))))))
+  (result (let snapshot ((remaining 3))
+    (if (and (> remaining 0) (buffer-exists? b))
+        (let* ((version (buffer-version b)) (end (chat-input-start b))
+               (blocks (agent-blocks b)) (pending (buffer-local-value 'agent-prose-from b))
+               (body (buffer-text b)))
+          (if (and (= version (buffer-version b)) (<= 0 end) (<= end (string-byte-length body)))
+              (page body end blocks pending)
+              (snapshot (- remaining 1))))
+        (let* ((s (or (chat-flatten b) "")) (n (string-length s)))
+          (list 'text (substring s (max 0 (- n 48000)) n) 'truncated (> n 48000)))))))
+  (append row result))]]
+
 function M.read(gid, id, cb)
-  -- Only send committed/streaming content up to the input marker. In an
-  -- archive the portable transcript precedes the private serialized record.
   local archived = vim.startswith(id, 'archive:')
   local expr = '(let* (' .. identity .. (archived and archives or '') .. rows
   if archived then
+    -- Keep the portable transcript, excluding the private serialized record.
     expr = expr
       .. '(p (find (lambda (path) (equal? (arch-id path) '
       .. str(id)
       .. [[)) archives))
       (row (if p (saved p) (error "Archive moved or reopened. Refresh the chat list.")))
       (body (cadr (chats-archived-header p)))
-      (text (substring-bytes body 0 (or (chat-file-record-at body) (string-byte-length body))))]]
+      (text (substring-bytes body 0 (or (chat-file-record-at body) (string-byte-length body))))
+      (n (string-length text)) (start (max 0 (- n 48000))))
+      (append row (list 'text (substring text start n) 'truncated (> start 0))))]]
   else
-    -- Streaming shifts the draft boundary. Never apply a newer marker to
-    -- an older snapshot, even when the draft makes that offset fit.
     expr = expr
       .. '(b (lookup '
       .. str(id)
       .. [[))
       (row (if (and b (chat-buffer? b) (equal? g (buffer-group b))) (describe b)
                (error "Chat no longer in this workspace")))
-      (text (let snapshot ((remaining 3))
-              (if (and (> remaining 0) (buffer-exists? b))
-                  (let* ((version (buffer-version b))
-                         (end (chat-input-start b))
-                         (body (buffer-text b)))
-                    (if (and (= version (buffer-version b))
-                             (<= 0 end) (<= end (string-byte-length body)))
-                        (substring-bytes body 0 end)
-                        (snapshot (- remaining 1))))
-                  (or (chat-flatten b) ""))))]]
+      ]]
+      .. live_page
   end
-  expr = expr
-    .. [[
-    (n (string-length text)) (start (max 0 (- n 48000))))
-    (append row (list 'text (substring text start n) 'truncated (> start 0))))]]
   return rpc.request(group(gid, expr), response(cb))
+end
+
+-- Look up the completed result by ID only on explicit expansion. Never
+-- infer ownership from buffer offsets or send the underlying wire record.
+function M.tool_result(gid, id, call, cb)
+  local expr = '(let* ((key '
+    .. str(call)
+    .. [[)
+      (matches (lambda (r) (and (equal? (car r) "tool-result") (equal? (cadr r) key))))
+      (hits (filter matches (apply append (map (lambda (t) (plist-get t 'blocks)) (chat-record b))))))
+    (unless (and (agent--tool-block b key) (= (length hits) 1) (string? (nth 2 (car hits))))
+      (error "No unique saved result for this call."))
+    (let* ((s (nth 2 (car hits))) (n (string-length s)))
+      (list 'text (substring s 0 (min n 131072)) 'truncated (> n 131072))))]]
+  return rpc.request(group(gid, lookup(id, expr)), response(cb))
 end
 
 local need_dir = [[

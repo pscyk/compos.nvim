@@ -101,6 +101,7 @@ Recording a submission writes a note and a confirmation log entry. Scan the log 
 | `actions.lua`, `prompts.lua`, `help.lua` | Buffer-local actions, confirmation prompts, editable requests and key descriptions |
 | `state.lua` | Tab projection, filtering, counts and local navigation storage |
 | `layout.lua`, `view.lua`, `view_text.lua`, `style.lua` | Native windows, row and mouse targets, text layout, highlights and status lines |
+| `transcript.lua`, `chat_markdown.lua`, `tool_output.lua` | Chat layout, Tree-sitter inline marks and asynchronous jq decoding of expanded results |
 | `tasks.lua`, `chats.lua`, `files.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
 | `rpc.lua` | Socket selection, request framing, data encoding, deadlines, decoding and cleanup |
 
@@ -133,6 +134,7 @@ Asynchronous adapters accept an error-first callback `cb(error, value)`. Success
 | `tasks.list`, `tasks.create` | Return real groups or a single resolved group. Serialize registration and seed configuration only for a new group. | `scheme/packages/groups.scm` and `group-config.scm` |
 | `tasks.list_tasks`, `create_task`, `update`, `mark_applied` | Return normalized group rows or the saved row. Read all IDs for ambiguity detection. Use the native todo lock and validate group, parent, dirty buffers and expected state on edits. | `scheme/stdlib/todo/todo.scm` |
 | `chats.list`, `chats.read` | Return group summaries or one transcript. Resolve a live buffer again for each operation. Restrict archive reads to listed entries. | `scheme/stdlib/agent-fleet/agent-fleet.scm` and `scheme/stdlib/chat-mode/chat-mode.scm` |
+| `chats.tool_result` | On explicit expansion, check the chat and group and return one matching saved result. Reject missing and ambiguous IDs. | `agent--tool-block` in `agent-transcript.scm`, `chat-record` in `chat.scm` |
 | `chats.send` | Return ID, title, delivery and available runtime metadata. Check group, draft, pending images and blocked state. Use group defaults, skill expansion and native send. | `group-chat-make!` in `groups.scm` and `llm-session-send!` in `scheme/stdlib/agent-session/agent-session.scm` |
 | `chats.assign`, `chats.stop` | Resolve an existing owner or assign an open, unassigned task with a group-specific chat and a native `todo--brief`. Request cancellation through `llm-session-cancel!` only for a running or starting runtime. | Native todo, agent and LLM session primitives |
 | `files.list`, `files.preview`, `files.edit` | Local synchronous listing and preview. Asynchronous dirty-buffer check before opening a real path. | Neovim libuv and Compos buffer primitives |
@@ -144,6 +146,16 @@ The transport lives in `apps/compos_rpc/lib/compos/rpc/server.ex`. Its eval runs
 The reference checkout is [svs/compos](https://github.com/svs/compos). The shipped desktop is a [Tauri shell](https://github.com/svs/compos/blob/e0911db5/desktop/src-tauri/src/main.rs) that points a WebView at the daemon. The actual [Phoenix LiveView](https://github.com/svs/compos/blob/e0911db5/apps/compos_ui/lib/compos/ui/editor_live.ex) attaches a browser frame, subscribes to frame events and handles key, intent, selection and geometry messages. [app.js](https://github.com/svs/compos/blob/e0911db5/apps/compos_ui/priv/static/app.js) translates browser interactions. [editor.css](https://github.com/svs/compos/blob/e0911db5/apps/compos_ui/priv/static/editor.css) draws the editor and app surfaces.
 
 Neovim owns its own windows, keyboard, scrolling and unsent drafts. It uses the [local JSON-RPC server](https://github.com/svs/compos/blob/v0.9.46/apps/compos_rpc/lib/compos/rpc/server.ex) to operate on explicit task and chat identities. Simulating the GUI's keystrokes on the RPC-selected desktop frame would move the user's cursor. Subscribing to that frame's HTML patches would couple the client's layout to the browser. Neither is appropriate for independent workspaces. The Neovim client polls native records and renders them with extmarks. It does not implement the browser's rich app panels or the terminal protocol.
+
+### Chat display and result expansion
+
+Compos stores text, tool input and output, and the user's unsent draft in one buffer. Poll the public `agent-blocks` list and the pending prose offset alongside the input boundary and buffer text. Reject a snapshot when the buffer version changes during the read. Retry up to three times and use the portable conversation if reads keep racing. Preserve saved user text and skip stale ranges that overlap newer messages. Never copy the gaps between blocks. A running tool can append results there. Parallel tool ranges can overlap even when both calls succeeded.
+
+The client receives visible text and bounded tool titles. Adjacent completed calls share a collapsed row. Failed and running calls remain visible. Compos wake messages such as automatic assignment briefs fold separately. Enter or `za` opens or closes a row in the detail pane. For a completed or failed call, fetch the matching result by ID, up to 131,072 characters. Keep the wire record and unsent input out of the response. Check selection and expansion state both after RPC and after jq returns. Drop late replies. No expansion is persisted.
+
+Neovim’s bundled Tree-sitter parser recognizes emphasis, inline code and links before wrapping. Keep fenced code and authored messages literal. Expose ordinary HTTP and HTTPS destinations as native URL marks. Stack Markdown table cells under each row's first column so job titles and fit notes share the width. The installed render-markdown.nvim plugin was tested separately and its padded table layout broke across a 62-column pane. Leave file buffers and the user's Markdown settings alone.
+
+Use jq with a fixed filter and stdin for adjacent MCP objects, escaped text, structured JSON and attachments. No shell interpolation or evaluation of displayed text is allowed. Show up to 8 KiB of decoded output with an omission marker. If jq is unavailable, display a hint in the expanded row. Plain text results remain available.
 
 ### Prompt isolation
 
@@ -159,7 +171,7 @@ In 0.9.46 the native desktop helper `agent-send-msg!` builds `agent-editor-conte
 6. A connection error before dispatch and a lost reply after dispatch have different implications. After dispatch, report an unknown outcome and read back the native record before considering another attempt. Never automatically replay a write. A client timeout does not cancel daemon work.
 7. Stop and close the polling timer on detach. Save navigation through a temporary file and rename it under `stdpath('state')`, keyed by a hash of the socket path. Keep transcript bodies, task notes, file previews, composer text and credentials out of this file.
 
-Current limits include a 7,900-byte encoded request, a 16 MiB reply, up to 60 archive rows and a transcript tail of 48,000 characters. The wire limit includes Scheme and encoding overhead. To fit a long prompt, the adapter stages large Base64 string literals in mode 0600 temporary files and unlinks them on completion, cancellation or timeout. Both processes need access to the same local temporary directory. Abnormal termination may leave temporary files behind. Expressions over 1 MiB are refused before staging. Reference a saved workspace file for longer context. The client polls snapshots and does synchronous directory scans. Large groups, slow filesystems and long replies can increase latency.
+Current limits include a 7,900-byte encoded request, a 16 MiB reply, up to 60 archive rows and a transcript tail of 400 native blocks and up to 48,000 characters. The wire limit includes Scheme and encoding overhead. To fit a long prompt, the adapter stages large Base64 string literals in mode 0600 temporary files and unlinks them on completion, cancellation or timeout. Both processes need access to the same local temporary directory. Abnormal termination may leave temporary files behind. Expressions over 1 MiB are refused before staging. Reference a saved workspace file for longer context. The client polls snapshots and does synchronous directory scans. Large groups, slow filesystems and long replies can increase latency.
 
 ## Acceptance criteria
 
@@ -174,6 +186,7 @@ Use disposable groups, synthetic documents and an isolated daemon with a determi
 | Complete research, confirm a submission, reopen it and finish a second fit check | The application moves through Review, Applied, Pending and Review. Blank evidence leaves it unchanged. An ordinary completed task stays Closed. |
 | Add a tracking variant of a closed posting | Creation is refused. Two distinct postings identified by query parameters on another site remain distinct. |
 | Assign twice, ask a separate question and inspect linked chats | One assignment brief is sent. The second assignment opens the owner. Asking leaves ownership intact. |
+| Open a long agent chat, expand concurrent calls and resize across 96 columns | The reply is visible with tools closed. Only the requested call expands. Focus and selection survive reflow. |
 | Inspect a blocked, archived or draft-bearing chat | No pending input or private archive record appears in the transcript. The client refuses an unsafe reply. Desktop focus is preserved. |
 | Type during a slow send, then drop the next response | New edits survive. The uncertain operation is reported and never repeated by polling. |
 | Edit a normal file, then try a dirty file and an escaping path | The first save changes the intended disk file. The latter two opens are refused. |

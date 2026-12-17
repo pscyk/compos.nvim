@@ -130,6 +130,52 @@ assert(table.concat(reply, ' '):find('medium'))
 s.chat.text = s.chat.text .. 'next chunk'
 local _, _, more = render('detail', 42)
 assert(more[#more]:find('next chunk'))
+-- The assistant's markdown is rendered in the mixed chat pane. The same
+-- syntax in authored text and fenced examples remains literal.
+s.chat = {
+  title = 'Chat',
+  state = 'done',
+  text = 'rendered transcript',
+  parts = {
+    { 'user', 'Keep **examples** intact.', false, 0 },
+    { 'tool', 'Read', 'a', 'done', 56 },
+    { 'tool', 'Search', 'b', 'done', 37 },
+    { 'tool', 'Check', 'c', 'running' },
+    { 'prose', '## Results\n**Verified** in ', 70 },
+    {
+      'prose',
+      '`Search.md`\n\n| Role | Fit |\n|:---|---:|\n| [研究職 · Data](https://example.org/jobs/1) | Remote |\n\n```json\n{"content":"literal"}\n```\n[unsafe](file:///tmp/local)',
+      95,
+    },
+  },
+}
+for _, w in ipairs({ 1, 12, 23, 42, 72 }) do
+  local _, _, chat = render('detail', w)
+  if w >= 42 then
+    local shown = table.concat(chat, '\n')
+    assert(shown:find('Keep **examples** intact.', 1, true))
+    assert(shown:find('2 tool calls') and shown:find('running'))
+    assert(shown:find('Verified in Search.md') and not shown:find('**Verified**', 1, true))
+    assert(
+      shown:find('研究職 · Data ↗ example.org')
+        and shown:find('Remote')
+        and not shown:find('| Fit |', 1, true)
+    )
+    assert(shown:find('{"content":"literal"}', 1, true))
+    assert(shown:find('file:///tmp/local', 1, true))
+  end
+  if w >= 12 then
+    local links = 0
+    for _, m in ipairs(api.nvim_buf_get_extmarks(b, ns, 0, -1, { details = true })) do
+      if m[4].url then
+        assert(m[4].url == 'https://example.org/jobs/1')
+        links = links + 1
+      end
+    end
+    assert(links > 0)
+  end
+end
+
 s.rows = {}
 s.filter = 'abc'
 s.notice = 'No matches'
