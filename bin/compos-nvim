@@ -1,0 +1,21 @@
+#!/bin/sh
+# Pass a folder/name as data, never by concatenating it into an Ex command.
+set -eu
+if [ "$#" -gt 1 ]; then
+  echo 'Usage: compos-nvim [directory | workspace name | --jobs]' >&2
+  exit 2
+fi
+case "${1:-}" in
+  '') exec nvim -c Compos ;;
+  --jobs) exec nvim -c ComposJobs ;;
+  -h|--help) echo 'Usage: compos-nvim [directory | workspace name | --jobs]' ;;
+  *)
+    if [ -d "$1" ]; then
+      COMPOS_NVIM_OPEN=$(CDPATH='' cd -- "$1" && pwd -P)
+      export COMPOS_NVIM_OPEN
+      exec nvim -c 'lua local p=vim.env.COMPOS_NVIM_OPEN; vim.env.COMPOS_NVIM_OPEN=nil; require("compos").folder(p)'
+    fi
+    export COMPOS_NVIM_OPEN="$1"
+    exec nvim -c 'lua local g=vim.env.COMPOS_NVIM_OPEN; vim.env.COMPOS_NVIM_OPEN=nil; require("compos").open(g)'
+    ;;
+esac

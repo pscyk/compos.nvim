@@ -1,0 +1,262 @@
+local api = vim.api
+local style = require('compos.style')
+local M = {}
+local panes = { 'rail', 'board', 'detail', 'composer' }
+
+local function buffer(s, pane)
+  local b = s.buffers[pane]
+  if b and api.nvim_buf_is_valid(b) then
+    return b
+  end
+  b = api.nvim_create_buf(false, true)
+  s.buffers[pane] = b
+  vim.b[b].compos_pane = pane
+  api.nvim_buf_set_name(b, ('compos://%d/%s'):format(b, pane))
+  vim.bo[b].buftype = 'nofile'
+  vim.bo[b].bufhidden = 'hide'
+  vim.bo[b].swapfile = false
+  vim.bo[b].undofile = false
+  vim.bo[b].modeline = false
+  vim.bo[b].filetype = pane == 'composer' and 'compos-input' or 'compos'
+  vim.bo[b].modifiable = pane == 'composer'
+  s.mappings(b, pane)
+  return b
+end
+
+function M.valid(s, pane)
+  local w = s.wins[pane]
+  return w
+    and api.nvim_win_is_valid(w)
+    and api.nvim_win_get_buf(w) == s.buffers[pane]
+    and api.nvim_win_get_tabpage(w) == s.page
+end
+
+function M.focus(s, pane)
+  if M.valid(s, pane) and api.nvim_get_current_tabpage() == s.page then
+    api.nvim_set_current_win(s.wins[pane])
+    return true
+  end
+end
+
+local function status(s, pane)
+  local keys = '%#ComposStatusKey#'
+  local text = '%#ComposStatus#'
+  local hint = ({
+    rail = ' Tab ' .. text .. 'focus  ' .. keys .. 'o ' .. text .. 'folder',
+    board = ' h/l '
+      .. text
+      .. 'views  '
+      .. keys
+      .. 'c '
+      .. text
+      .. 'task  '
+      .. keys
+      .. 'a '
+      .. text
+      .. 'link  '
+      .. keys
+      .. '? '
+      .. text
+      .. 'keys',
+    detail = ' i ' .. text .. 'chat  ' .. keys .. 'e ' .. text .. 'edit  ' .. keys .. 'q ' .. text .. 'back',
+    composer = ' Ctrl+s '
+      .. text
+      .. 'send  '
+      .. keys
+      .. 'Esc '
+      .. text
+      .. 'normal  '
+      .. keys
+      .. 'q '
+      .. text
+      .. 'hide',
+  })[pane]
+  local label = ({ rail = 'SPACES', board = 'BOARD', detail = 'DETAIL', composer = 'DRAFT' })[pane]
+  return '%#ComposStatusActive# ' .. label .. ' ' .. keys .. hint .. '%=' .. text .. ' '
+end
+
+function M.status(s)
+  for _, pane in ipairs(panes) do
+    if M.valid(s, pane) then
+      vim.wo[s.wins[pane]].statusline = status(s, pane)
+    end
+  end
+end
+
+local function configure(s, pane, w)
+  s.wins[pane] = w
+  local o = vim.wo[w]
+  o.number = false
+  o.relativenumber = false
+  o.signcolumn = 'no'
+  o.foldcolumn = '0'
+  o.statuscolumn = ''
+  o.foldenable = false
+  o.list = false
+  o.fillchars = 'eob: '
+  o.spell = false
+  o.cursorline = pane == 'board' or pane == 'rail'
+  o.wrap = pane == 'composer'
+  o.linebreak = o.wrap
+  o.conceallevel = 0
+  o.colorcolumn = ''
+  o.winbar = ''
+  o.winhighlight = style.winhighlight
+  o.scrolloff = 2
+  o.statusline = status(s, pane)
+end
+
+function M.active(s)
+  return s.page and api.nvim_tabpage_is_valid(s.page) and s.page == api.nvim_get_current_tabpage()
+end
+
+function M.open(s)
+  style.setup()
+  if s.page and not M.valid(s, 'board') then
+    s:detach()
+    M.cleanup(s)
+  end
+  if s.page and api.nvim_tabpage_is_valid(s.page) and M.valid(s, 'board') then
+    api.nvim_set_current_tabpage(s.page)
+    return
+  end
+  s.wins = {}
+  vim.cmd('tab sbuffer ' .. buffer(s, 'board'))
+  s.page = api.nvim_get_current_tabpage()
+  configure(s, 'board', api.nvim_get_current_win())
+end
+
+local function drop(s, pane)
+  if M.valid(s, pane) and #api.nvim_tabpage_list_wins(s.page) > 1 then
+    api.nvim_win_close(s.wins[pane], true)
+  end
+  s.wins[pane] = nil
+end
+
+local function add(s, pane, base, side)
+  if not M.valid(s, pane) then
+    local win = api.nvim_open_win(buffer(s, pane), false, { split = side, win = s.wins[base] })
+    configure(s, pane, win)
+  end
+  return s.wins[pane]
+end
+
+function M.resize(s)
+  if not M.active(s) or not M.valid(s, 'board') or s.sizing then
+    return
+  end
+  s.sizing = true
+  local ok, why = pcall(function()
+    local total = vim.o.columns
+    local was_small = s.small
+    s.narrow = total < 138
+    s.small = total < 96
+    if was_small ~= nil and was_small ~= s.small then
+      drop(s, 'composer')
+      drop(s, 'detail')
+    end
+    if s.narrow then
+      drop(s, 'rail')
+    else
+      add(s, 'rail', 'board', 'left')
+    end
+    if s.small and (not s.show_detail or s.composing) then
+      drop(s, 'detail')
+    else
+      add(s, 'detail', 'board', s.small and 'below' or 'right')
+    end
+    if s.composing then
+      local base = M.valid(s, 'detail') and 'detail' or 'board'
+      local win = add(s, 'composer', base, 'below')
+      api.nvim_win_set_height(win, math.max(3, math.min(10, math.floor(vim.o.lines * 0.24))))
+    else
+      drop(s, 'composer')
+    end
+    if not s.narrow then
+      api.nvim_win_set_width(s.wins.rail, math.min(42, math.floor(total * 0.22)))
+    end
+    if not s.small then
+      local left = total - (M.valid(s, 'rail') and api.nvim_win_get_width(s.wins.rail) + 1 or 0)
+      api.nvim_win_set_width(s.wins.board, math.floor(left * 0.47))
+    end
+    M.status(s)
+  end)
+  s.sizing = false
+  if not ok then
+    vim.notify('Compos layout: ' .. tostring(why), vim.log.levels.WARN)
+  end
+end
+
+-- A native :q or :edit can remove the board independently of :ComposClose.
+-- Never change the current tab or close an unrelated editor window here.
+function M.cleanup(s)
+  if s.page and api.nvim_tabpage_is_valid(s.page) then
+    for _, p in ipairs({ 'composer', 'detail', 'rail' }) do
+      drop(s, p)
+    end
+    if #api.nvim_tabpage_list_wins(s.page) == 1 then
+      local w = api.nvim_tabpage_list_wins(s.page)[1]
+      local b = api.nvim_win_get_buf(w)
+      if vim.tbl_contains(s.buffers, b) and vim.b[b].compos_pane then
+        if #api.nvim_list_tabpages() > 1 then
+          api.nvim_win_close(w, true)
+        else
+          api.nvim_win_set_buf(w, api.nvim_create_buf(true, false))
+        end
+      end
+    end
+  end
+  s.wins = {}
+  s.page = nil
+end
+
+function M.close(s)
+  -- Never close a user-created split or an unrelated file in our tab.
+  local keep = {}
+  for _, w in ipairs(api.nvim_tabpage_list_wins(s.page)) do
+    if not vim.b[api.nvim_win_get_buf(w)].compos_pane then
+      keep[w] = true
+    end
+  end
+  if next(keep) then
+    for _, p in ipairs(panes) do
+      drop(s, p)
+    end
+  elseif #api.nvim_list_tabpages() > 1 then
+    vim.cmd('tabclose')
+  else
+    for _, p in ipairs({ 'composer', 'detail', 'rail' }) do
+      drop(s, p)
+    end
+    vim.cmd('enew')
+  end
+  s.wins = {}
+  s.page = nil
+end
+
+function M.popup(lines)
+  local buf = api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = 'wipe'
+  vim.bo[buf].modeline = false
+  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  local width = math.max(12, math.min(76, vim.o.columns - 6))
+  local height = math.max(2, math.min(#lines, vim.o.lines - 6))
+  local win = api.nvim_open_win(buf, true, {
+    relative = 'editor',
+    border = 'rounded',
+    style = 'minimal',
+    title = ' Compos · keys ',
+    width = width,
+    height = height,
+    row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
+    col = math.max(0, math.floor((vim.o.columns - width) / 2) - 1),
+  })
+  vim.wo[win].winhighlight = 'Normal:ComposNormal,FloatBorder:ComposMint,FloatTitle:ComposAccent'
+  for _, key in ipairs({ 'q', '<Esc>', '?' }) do
+    vim.keymap.set('n', key, function()
+      api.nvim_win_close(win, true)
+    end, { buffer = buf, nowait = true })
+  end
+end
+return M

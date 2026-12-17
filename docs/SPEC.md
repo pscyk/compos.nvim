@@ -1,0 +1,206 @@
+# Compos in Neovim
+
+## Product contract
+
+A workspace is a folder where work can continue for weeks. Someone should be able to open a project, see what is due for review, inspect a running agent, edit its output and resume the conversation after closing Neovim. A job search is one such project. It needs an accurate checklist even when an agent has finished researching a role and nobody has applied.
+
+This document describes the native client in this repository against [Compos v0.9.46](https://github.com/svs/compos/tree/v0.9.46). The acceptance criteria specify the behavior to verify for each release. The final section proposes extensions and is outside the current client.
+
+| Concern | Authority | What survives closing Neovim |
+| --- | --- | --- |
+| Folder membership, group identity and defaults | Compos group records and configuration | The group and its working directory |
+| Tasks, notes, parent relationships and assignment | Compos todos | Saved task records, including closed work |
+| Chats, agents, tools, permissions and routing | Compos chat buffers, archives and agent runtime | Daemon-managed conversations and running turns, subject to daemon lifecycle |
+| Artifacts | Files on the shared local filesystem | Saved file contents |
+| View and selection | Neovim state file per socket | Last workspace, view and eligible selected row |
+| Unsent Neovim text | In-memory composer keyed by workspace, action and target | Drafts survive hiding the composer in the same session. Exiting Neovim discards them. |
+
+Closing the client leaves Compos running. Restarting the daemon has different semantics. After a restart, read fresh state before claiming that a turn resumed. An archived transcript shows past work. An agent marked done tells us about a turn. Neither proves completion of a task or submission of an application.
+
+## Working in a project
+
+### Open a folder and resume work
+
+1. Run `:ComposFolder` in an existing folder, pass it a directory, or use `o` from the board. Resolve the real path. Reuse a matching group. Ask for a name only when registering a new one.
+2. Create a native group with the folder as its working directory. Keep the group's settings in Compos. Reject an occupied name pointing elsewhere. A group with no usable directory can still have tasks and chats worth reading.
+3. Use `c` to create a task such as “Check the exported report”. Use `+` for a child, `N` to append findings, `R` to rename and `u` to change state. Use `d` to complete or reopen an ordinary task after confirmation.
+4. Select the task and press `m` to confirm assignment. A fresh assignment gives the agent its brief through Compos. Repeating the action on a live assignment opens its conversation. Use `i` instead to ask a separate question about a task without changing ownership.
+5. Close the dashboard. On return, `:Compos` reuses the session or loads navigation from disk. Resolve an explicit target by group ID, name or folder. Without a target, prefer the current or remembered group, then the configured default when no group was remembered. Fall back to an available group if the saved choice disappeared. A missing explicit target should leave the workspace picker visible.
+
+### Inspect an agent and talk to it
+
+The Agents view lists the selected group's conversations. Show parent and child relationships when the daemon supplies them. Render each visible chat once even if a parent is missing or links form a cycle. Show the agent's state, model, connector, effort and reason for waiting when available. Follow new text at the bottom and preserve the reader's position when they scroll back.
+
+Use `C` to compose a new conversation or `i` to reply to a selected live chat. In Insert mode, Enter adds a line. Ctrl+S sends from either mode, and Normal mode Enter also sends. Escape followed by `q` hides the draft. Acknowledgment means the daemon accepted an operation. Read subsequent status and transcript updates to observe the outcome.
+
+Keep pending questions, permission decisions and unsent desktop input in Compos. A blocked turn may require opening the desktop. A confirmed `x` requests cancellation of the selected running turn. Only a later status change establishes that it stopped. Reading an archived conversation must leave its runtime untouched.
+
+### Review and edit artifacts
+
+Browse Files from the group's working directory. Enter descends into a directory or opens the selected file, and `..` returns toward the root. The preview reads at most 32 KiB and identifies binary or truncated content. The listing skips hidden entries, control characters, links and special files. Recheck path containment after resolving the target.
+
+Use `e` to edit the actual file in a normal Neovim tab. Check for unsaved Compos edits before opening it. A changed or missing path aborts the open. Save with `:write`, then return to the dashboard. Asking about a file starts with its path in the draft. Save pending edits before asking the agent to read it.
+
+The check at open time cannot prevent a concurrent writer after the file opens. Normal Neovim change detection and conflict handling still apply. The file list shows the directory's contents. It cannot attribute a particular change to an agent.
+
+### Maintain the applications checklist
+
+`:ComposJobs` targets the group named `Job Applications` and opens Pending. Any group containing a task with `project = applications` also gains the application views. Other tasks remain visible in Tasks, Review, Closed and All.
+
+| User action | Result |
+| --- | --- |
+| Add a public HTTPS posting with `a` | Store the title, source and fit-check goal in a native todo. No external request is needed to record a link. |
+| Press `s` | Prepare an editable job-search request. Review its criteria before sending. |
+| Press `f` on an eligible row | Prepare a form-assistance request for review. It asks the agent to preserve answers, clarify unknowns and stop before submission. |
+| Finish a fit check | Keep an unconfirmed completed application in Review. |
+| Press `d` on an unconfirmed application | Require a nonempty receipt reference or personal confirmation. Record the evidence in the task and set its state to done. |
+| Reopen an applied row | Return it to the active checklist. Preserve its notes and history. |
+
+The search and form actions prepare text. Browser availability, skills, identity, permissions and actual execution belong to Compos. Prompt instructions are advisory. The client has no form submission or employer contact action. A confirmation records what the user reports. It does not check an employer's portal.
+
+Reject credentials in the URL authority and common sensitive query parameters. Use publicly shareable links because the source becomes part of the todo record. Check all groups and states for duplicates before creating a task. Ignore fragments and normalize common application suffixes and tracking variants on supported applicant tracking sites. Preserve query distinctions on unrelated sites. Different URLs can still refer to one vacancy.
+
+## Interaction and rendering
+
+The dashboard uses a dedicated tab page with scratch buffers. It has a workspace and agent rail, a board of selectable rows, a detail pane and an optional composer. On a narrow screen Projects replaces the rail. On a smaller screen open details below the board on demand. The same actions must remain reachable across widths.
+
+- Use `j` and `k` for rows, `h` and `l` for views, Tab and Shift+Tab for panes, Enter to open, `gw` for workspaces and `?` for help. Keep actions and help synchronized. Keep ordinary editor buffers and Insert mode free of navigation overrides.
+- Filter the current list with `/` and clear with Escape. Match literal text on available title, name, state, project, source, status and notes. Filter changes are local. Counts for the workspace and the number of visible matches can differ.
+- Render offline, loading, empty, filtered-empty and error states distinctly. Preserve selection by object identity across refreshes. When a row disappears, choose a valid row or clear details.
+- Keep the dashboard read-only outside the composer. Use Neovim display cells for layout and byte offsets for highlights. Treat titles, notes and transcripts as content. Never execute commands embedded in displayed text.
+
+## Data model
+
+| Object | Key | Fields used by the client |
+| --- | --- | --- |
+| Workspace | Native `grp:` ID | Name and directory from the group's configured working directory or record origin |
+| Task | Native todo ID, checked against the group | Title, project, state, parent, assignee, goal, status, notes, source, log and dates. Derive flags for dirty files, duplicate IDs and submission evidence. |
+| Chat | Group ID and stable `chat:` ID | Title, state, kind, message, parent, children, task link, connector, model and effort. Fetch text and truncation only for the selected conversation. |
+| Unsent native chat | Temporary `draft:` identity | Derived from the buffer name until a stable ID is available. Replace it with the acknowledged ID on send. |
+| Archive | Group ID and `archive:` filename | Read only from the group's archive listing. A renamed or reopened archive requires a refresh. |
+| File | Canonical path below the selected root | Display name, directory flag and optional preview. Revalidate before editing. |
+
+Task ownership comes from the native assignee. A related question can carry a separate buffer-local task reference. That reference alone grants no ownership and may be unavailable after restoration. A chat title can change during the first turn. Never use a title or row number as a mutation key.
+
+The board derives mutually exclusive task categories before applying a filter. All includes every task in the selected group.
+
+| Native state | Ordinary task | Application |
+| --- | --- | --- |
+| `inbox`, `todo`, `doing`, `waiting`, `blocked` | Open, or Tasks on a job board | Pending |
+| `review` | Review | Review |
+| `done` | Closed | Applied with recognized evidence, otherwise Review |
+| `cancelled` | Closed | Closed |
+
+Recording a submission writes a note and a confirmation log entry. Scan the log backward for a Neovim or Taskdesk confirmation in the current cycle. A recorded transition from done or cancelled to todo excludes earlier evidence. Older records can also carry a submission note or a limited set of affirmative phrases. Check for negative wording before accepting this fallback. Free text can be ambiguous. Review the record if a classification looks wrong.
+
+## Implementation boundaries
+
+| Module under `lua/compos/` | Responsibility |
+| --- | --- |
+| `init.lua`, `controller.lua` | Session lifecycle, commands from `plugin/`, timer, active workspace, refresh sequencing, selection and draft state |
+| `actions.lua`, `prompts.lua`, `help.lua` | Buffer-local actions, confirmation prompts, editable requests and key descriptions |
+| `state.lua` | Tab projection, filtering, counts and local navigation storage |
+| `layout.lua`, `view.lua`, `view_text.lua`, `style.lua` | Native windows, row and mouse targets, text layout, highlights and status lines |
+| `tasks.lua`, `chats.lua`, `files.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
+| `rpc.lua` | Socket selection, request framing, data encoding, deadlines, decoding and cleanup |
+
+The Lua entry points are `setup(opts)`, `open(target, tab)`, `folder(path)`, `jobs()`, `refresh()`, `close()` and `status()`. The status snapshot exposes navigation, counts, connectivity, busy state and errors for integrations. Keep transient controller tables private. The view consumes snapshots and returns selectable item positions. It performs no RPC.
+
+### Wire contract
+
+The client connects to a trusted local Unix socket. Resolve an explicit `socket` option, then `COMPOS_NVIM_SOCKET`, then the socket under `COMPOS_STATE_DIR`, then the state directory of a nondefault `COMPOS_HOME`, and finally the normal XDG state location for Compos. The client and daemon must see the same filesystem paths.
+
+Use newline-delimited JSON-RPC 2.0 over one connection per request. This example round trip returns the number 42.
+
+```json
+{"jsonrpc":"2.0","id":17,"method":"eval","params":{"code":"(base64-encode (json-encode 42))"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":17,"result":"\"NDI=\""}
+```
+
+Compos returns the printed Scheme value. Decode the envelope, validate the reply ID, decode the quoted string, decode Base64 and parse the inner JSON. The `initialize` method returns an ordinary object with daemon name, version and primer. It can identify a daemon but cannot establish that every Scheme package or optional hook is present.
+
+Construct Scheme only from fixed operation templates. Encode every dynamic string with `rpc.str`, including values received from the daemon. Base64 keeps quotes, newlines and Unicode inside data. It supplies no encryption or authentication. Access to this socket permits arbitrary Scheme evaluation. Keep it local and restricted to a trusted user.
+
+### Adapter contracts and upstream dependencies
+
+Asynchronous adapters accept an error-first callback `cb(error, value)`. Success supplies a nil error. Keep the following boundary intact if a transport is replaced.
+
+| Operation | Result and guard | Upstream implementation in `svs/compos` |
+| --- | --- | --- |
+| `tasks.list`, `tasks.create` | Return real groups or a single resolved group. Serialize registration and seed configuration only for a new group. | `scheme/packages/groups.scm` and `group-config.scm` |
+| `tasks.list_tasks`, `create_task`, `update`, `mark_applied` | Return normalized group rows or the saved row. Read all IDs for ambiguity detection. Use the native todo lock and validate group, parent, dirty buffers and expected state on edits. | `scheme/stdlib/todo/todo.scm` |
+| `chats.list`, `chats.read` | Return group summaries or one transcript. Resolve a live buffer again for each operation. Restrict archive reads to listed entries. | `scheme/stdlib/agent-fleet/agent-fleet.scm` and `scheme/stdlib/chat-mode/chat-mode.scm` |
+| `chats.send` | Return ID, title, delivery and available runtime metadata. Check group, draft, pending images and blocked state. Use group defaults, skill expansion and native send. | `group-chat-make!` in `groups.scm` and `llm-session-send!` in `scheme/stdlib/agent-session/agent-session.scm` |
+| `chats.assign`, `chats.stop` | Resolve an existing owner or assign an open, unassigned task with a group-specific chat and a native `todo--brief`. Request cancellation through `llm-session-cancel!` only for a running or starting runtime. | Native todo, agent and LLM session primitives |
+| `files.list`, `files.preview`, `files.edit` | Local synchronous listing and preview. Asynchronous dirty-buffer check before opening a real path. | Neovim libuv and Compos buffer primitives |
+
+The transport lives in `apps/compos_rpc/lib/compos/rpc/server.ex`. Its eval runs against the last active frame. Use explicit group and buffer identities and avoid changing the desktop's selection. Some helpers, including `todo--via-buffer?`, `todo--kept-live` and `group-config--defaults-text`, are internal Scheme functions. Check these when changing the supported Compos version. Routing remains daemon policy. Model and effort are display metadata. There is no persistent client effort setting.
+
+### Where the upstream GUI and this client meet
+
+The reference checkout is [svs/compos](https://github.com/svs/compos). The shipped desktop is a [Tauri shell](https://github.com/svs/compos/blob/e0911db5/desktop/src-tauri/src/main.rs) that points a WebView at the daemon. The actual [Phoenix LiveView](https://github.com/svs/compos/blob/e0911db5/apps/compos_ui/lib/compos/ui/editor_live.ex) attaches a browser frame, subscribes to frame events and handles key, intent, selection and geometry messages. [app.js](https://github.com/svs/compos/blob/e0911db5/apps/compos_ui/priv/static/app.js) translates browser interactions. [editor.css](https://github.com/svs/compos/blob/e0911db5/apps/compos_ui/priv/static/editor.css) draws the editor and app surfaces.
+
+Neovim owns its own windows, keyboard, scrolling and unsent drafts. It uses the [local JSON-RPC server](https://github.com/svs/compos/blob/v0.9.46/apps/compos_rpc/lib/compos/rpc/server.ex) to operate on explicit task and chat identities. Simulating the GUI's keystrokes on the RPC-selected desktop frame would move the user's cursor. Subscribing to that frame's HTML patches would couple the client's layout to the browser. Neither is appropriate for independent workspaces. The Neovim client polls native records and renders them with extmarks. It does not implement the browser's rich app panels or the terminal protocol.
+
+### Prompt isolation
+
+In 0.9.46 the native desktop helper `agent-send-msg!` builds `agent-editor-context`, which can include selected text from other visible desktop windows. Evaluating it from Neovim would import unrelated text. Instead, free-form sends and assignments use the chat's own `agent-chat-context-once` and `llm-session-send!`. They preserve source attribution, the task wake prefix, fresh-session transcript replay and the native delivery queue. They leave the desktop preamble, pending images and one-shot desktop notes alone. The agent still has the tools, policy and provider configured in Compos. This scope check is not an OS sandbox.
+
+## Asynchronous behavior and recovery
+
+1. Fetch group summaries on connection and manual refresh. After choosing a group, issue todo and chat reads independently. Capture the workspace generation and request sequence. Ignore obsolete results, including a late response after switching away and back.
+2. While the dashboard is active, poll lists on the configured refresh interval and read the selected live chat more frequently. The default list interval is 4.5 seconds, with a one-second timer for chat updates and a 15-second request timeout. Avoid overlapping ordinary refreshes and transcript reads. Recheck the group and chat before painting. A hidden tab pauses polling and leaves the agent alone.
+3. Keep the most recent rows available on a read error and show the connection state. A partial refresh can contain rows from different moments. Disable writes while offline. Reconnect on subsequent reads or with `r`.
+4. Permit one client mutation at a time. Confirm consequential actions, revalidate stale targets on the daemon and refresh after acknowledgment. A Scheme evaluation can have side effects before an error. Locks protect specific operations and provide no general rollback.
+5. Preserve a draft on failure. On success, clear only the submitted version. A later edit or a newly selected conversation must survive a late acknowledgment.
+6. A connection error before dispatch and a lost reply after dispatch have different implications. After dispatch, report an unknown outcome and read back the native record before considering another attempt. Never automatically replay a write. A client timeout does not cancel daemon work.
+7. Stop and close the polling timer on detach. Save navigation through a temporary file and rename it under `stdpath('state')`, keyed by a hash of the socket path. Keep transcript bodies, task notes, file previews, composer text and credentials out of this file.
+
+Current limits include a 7,900-byte encoded request, a 16 MiB reply, up to 60 archive rows and a transcript tail of 48,000 characters. The wire limit includes Scheme and encoding overhead. To fit a long prompt, the adapter stages large Base64 string literals in mode 0600 temporary files and unlinks them on completion, cancellation or timeout. Both processes need access to the same local temporary directory. Abnormal termination may leave temporary files behind. Expressions over 1 MiB are refused before staging. Reference a saved workspace file for longer context. The client polls snapshots and does synchronous directory scans. Large groups, slow filesystems and long replies can increase latency.
+
+## Acceptance criteria
+
+Use disposable groups, synthetic documents and an isolated daemon with a deterministic stub connector for write tests. Record the daemon version, layout dimensions and tests actually run. These scenarios define the release checks, independent of automated test coverage.
+
+| Scenario | Observable result |
+| --- | --- |
+| Register a directory twice, then reuse its name for another directory | The original ID is stable. The conflicting registration fails without retargeting it. |
+| Switch groups during a delayed read, then return | The visible rows, selection and transcript belong to the latest request. An obsolete prompt cannot mutate the new group. |
+| Close Neovim during a turn and reopen | The same group and chat are available from Compos. A reply produced while away appears on refresh. Closing sent no interrupt. |
+| Change a task in Compos before confirming an edit in Neovim | A stale state transition is rejected. Duplicate IDs, unsaved todo buffers and cross-group parents cannot redirect a write. |
+| Complete research, confirm a submission, reopen it and finish a second fit check | The application moves through Review, Applied, Pending and Review. Blank evidence leaves it unchanged. An ordinary completed task stays Closed. |
+| Add a tracking variant of a closed posting | Creation is refused. Two distinct postings identified by query parameters on another site remain distinct. |
+| Assign twice, ask a separate question and inspect linked chats | One assignment brief is sent. The second assignment opens the owner. Asking leaves ownership intact. |
+| Inspect a blocked, archived or draft-bearing chat | No pending input or private archive record appears in the transcript. The client refuses an unsafe reply. Desktop focus is preserved. |
+| Type during a slow send, then drop the next response | New edits survive. The uncertain operation is reported and never repeated by polling. |
+| Edit a normal file, then try a dirty file and an escaping path | The first save changes the intended disk file. The latter two opens are refused. |
+| Resize, filter, move through rows and return to an ordinary editor tab | Every view stays reachable by keyboard. Text entry, unrelated windows and existing editor mappings survive. |
+| Feed malformed, mismatched, fragmented or oversized RPC replies | Each request completes once. A valid fragmented response decodes. Invalid responses produce errors and free the pipe and timer. |
+
+## Proposed path to richer clients
+
+The operations below are proposed interfaces. Compos v0.9.46 does not expose them as JSON-RPC methods. Keep the existing adapter working until a negotiated capability replaces each operation.
+
+1. **Publish a versioned Scheme facade.** Put workspace, todo, chat and agent policy behind named functions. Let Elixir handle transport, framing and subscriptions. Advertise protocol version, supported operations, maximum frame size and optional capabilities during initialization. A client can disable only unsupported actions.
+2. **Make a consistent read model.** Return a workspace snapshot with a revision, task summaries, agent relationships and artifact references. Page full transcripts and archives by opaque cursor. Each event should carry a workspace ID, sequence, object ID, revision and change kind. Fetch the initial snapshot, subscribe after its sequence and resnapshot after a gap, expired cursor or daemon restart.
+3. **Make writes recoverable.** Give every mutation a client-generated operation ID and expected object revision. Store its outcome alongside the change. Return the existing result for a repeated operation ID with the same payload. Reject reuse with different input. Allow a client to query an uncertain outcome before it retries. Surface conflicts with the current record and preserve the user's draft.
+4. **Track artifacts and submissions explicitly.** Link a file revision to the task, chat and turn that produced it. Include relative path, media type, content hash and base revision. A richer client can show a diff before applying edits and reject conflicting saves. Record submission evidence and revocation as explicit events so reopening a task never reuses stale evidence.
+5. **Add richer surfaces behind capabilities.** A desktop or web client could render document previews, permission cards and structured questions from the same records. Bind responses to a pending request ID and reject expired or already answered requests. Keep navigation local to each client. Remote access would require an authenticated, authorized service with a restricted operation set. Never forward the raw eval socket to a browser.
+
+### Candidate operations for the versioned protocol
+
+| Proposed operation | Input | Output or failure mode |
+| --- | --- | --- |
+| `workspace.snapshot` | Workspace ID, optional cursor | Revision, event sequence, rows and next cursor. All pages refer to the same revision. |
+| `workspace.subscribe` | Workspace ID, last consumed sequence | Ordered events or a reset request when history has expired |
+| `chat.page` | Workspace ID, chat ID, cursor and size | Typed turns, tool events, attachment references and an earlier cursor. Exclude private runtime records and unsent input. |
+| `task.update`, `task.assign`, `chat.send` | Workspace ID, operation ID, target, expected revision and payload | Committed revision and resulting IDs, or a conflict with the current revision |
+| `operation.get` | Workspace ID and operation ID | Pending, committed, rejected or unknown. An expired record must remain distinguishable from a rejected write. |
+| `artifact.diff`, `artifact.apply` | Workspace ID, artifact ID, base hash and proposed revision. Apply also requires an operation ID. | Preview or committed content hash. A mismatched base requires rereading the file. |
+
+For example, a client reads a snapshot through sequence 120. It receives events 121 and 122, disconnects and asks to resume after 122. A replay of 122 is harmless. Receiving 124 first means the client missed an update. It must recover 123 or fetch another snapshot before presenting the workspace as current. Events can acknowledge a changed task while its agent continues working.
+
+For each migration, run the same workspace, assignment, evidence, conflict and reconnection scenarios against the old and new adapters. A richer presentation should preserve the native IDs and allow switching clients without copying a project or starting another agent.

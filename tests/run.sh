@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+run() {
+  printf '\n%s\n' "$1"
+  nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' -l "$1"
+}
+run tests/rpc.lua
+run tests/view.lua
+run tests/lifecycle.lua
+if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
+  run tests/tasks.lua
+  run tests/chats.lua
+  run tests/dashboard.lua
+else
+  echo 'Integration tests skipped. Set COMPOS_NVIM_SOCKET to a disposable daemon in a temporary directory.'
+fi

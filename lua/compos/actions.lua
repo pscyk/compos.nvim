@@ -1,0 +1,701 @@
+local api = vim.api
+local layout = require('compos.layout')
+local tasks = require('compos.tasks')
+local chats = require('compos.chats')
+local prompts = require('compos.prompts')
+local files = require('compos.files')
+local M = {}
+
+-- Prompt callbacks may run after the user has changed tabs or groups.
+local function scoped(s, fn)
+  local epoch, seq = s.generation, s.connecting
+  return function(...)
+    if s:active() and epoch == s.generation and seq == s.connecting and not s.resolving then
+      fn(...)
+    end
+  end
+end
+
+local function ask(s, text, fn, extra)
+  local opts = vim.tbl_extend('force', { prompt = text .. ' ' }, extra or {})
+  vim.ui.input(
+    opts,
+    scoped(s, function(v)
+      if v and (v ~= '' or opts.allow_empty) then
+        fn(vim.trim(v))
+      end
+    end)
+  )
+end
+
+local function confirm(s, prompt, fn)
+  vim.ui.select(
+    { 'Cancel', 'Confirm' },
+    { prompt = prompt },
+    scoped(s, function(v)
+      if v == 'Confirm' then
+        fn()
+      end
+    end)
+  )
+end
+
+local function need_group(s)
+  if s.resolving then
+    s:message('Still loading workspaces.', true)
+    return false
+  end
+  if not s.group then
+    s:message('Choose a workspace or press o to add a folder.', true)
+    return false
+  end
+  return true
+end
+
+local function ensure_task(s)
+  if not s.task then
+    s:message('Select a task first.', true)
+    return
+  end
+  if s.task.dirty or s.task.duplicate_id then
+    s:message('Task file has unsaved edits or an ambiguous ID. Check it in Compos.', true)
+    return
+  end
+  return s.task
+end
+
+local function move(s, pane, delta, edge)
+  local entries = s.items[pane] or {}
+  if #entries == 0 then
+    return
+  end
+  local here = s:current(pane)
+  local i = 1
+  for k, e in ipairs(entries) do
+    if e == here then
+      i = k
+    end
+  end
+  i = edge and (delta < 0 and 1 or #entries) or math.max(1, math.min(#entries, i + delta * vim.v.count1))
+  api.nvim_win_set_cursor(s.wins[pane], { entries[i].line, 0 })
+  M.on_cursor(s, pane)
+end
+
+function M.on_cursor(s, pane)
+  if s.rendering or s.sizing or not s:active() or s.wins[pane] ~= api.nvim_get_current_win() then
+    return
+  end
+  if pane == 'detail' then
+    local last = api.nvim_buf_line_count(s.buffers.detail)
+    if s.chat then
+      s.follow = api.nvim_win_get_cursor(s.wins.detail)[1] >= last - 1
+    end
+    return
+  end
+  local e = s:current(pane)
+  if not e then
+    return
+  end
+  if pane == 'rail' then
+    s.rail_pick = e
+    return
+  end
+  if pane == 'board' and (not s.selected or s.selected.kind ~= e.kind or s.selected.id ~= e.id) then
+    if s.composing then
+      s:hide_compose()
+    end
+    s:select(e)
+    s:render()
+  end
+end
+
+local function open_chat(s, id)
+  s:change_tab('Agents', { kind = 'chat', id = id })
+  if not layout.valid(s, 'detail') then
+    s.show_detail = true
+    layout.resize(s)
+    s:render()
+  end
+end
+
+local function edit(s)
+  if not s.file then
+    return s:message('Choose a file in Files.', true)
+  end
+  if s.file.dir then
+    s.directory = s.file.path
+    return s:change_tab('Files')
+  end
+  files.edit(
+    s.group,
+    s.file,
+    scoped(s, function(err, path)
+      if err then
+        return s:message(err, true)
+      end
+      api.nvim_cmd({ cmd = 'tabedit', args = { path }, magic = { bar = false, file = false } }, {})
+    end)
+  )
+end
+
+local function enter(s, pane)
+  local e = s:current(pane)
+  if pane == 'detail' then
+    if e and e.line == api.nvim_win_get_cursor(s.wins[pane])[1] and e.kind == 'chat' then
+      return open_chat(s, e.id)
+    end
+    return layout.focus(s, 'board')
+  end
+  if not e then
+    return
+  end
+  if e.kind == 'group' then
+    for _, g in ipairs(s.groups) do
+      if g.id == e.id then
+        return s:switch(g)
+      end
+    end
+  end
+  if e.kind == 'chat' and pane == 'rail' then
+    return open_chat(s, e.id)
+  end
+  if e.kind == 'file' then
+    return edit(s)
+  end
+  if not layout.valid(s, 'detail') then
+    s.show_detail = true
+    layout.resize(s)
+    s:render()
+  end
+  layout.focus(s, 'detail')
+end
+
+local function show_task(s, t)
+  s.filter = ''
+  local tab
+  if t.project == 'applications' and t.applied then
+    tab = 'Applied'
+  elseif t.state == 'cancelled' or (t.state == 'done' and t.project ~= 'applications') then
+    tab = 'Closed'
+  elseif t.state == 'review' or t.state == 'done' then
+    tab = 'Review'
+  elseif t.project == 'applications' then
+    tab = 'Pending'
+  else
+    tab = s.jobs and 'Tasks' or 'Open'
+  end
+  s:refresh(true, function()
+    s:change_tab(tab, { kind = 'task', id = t.id })
+    s.notice = 'Updated: ' .. t.title
+  end)
+end
+
+local function create(s, source, parent)
+  if not need_group(s) then
+    return
+  end
+  local gid = s.group.id
+  local function title(url)
+    ask(s, url and 'Company and role:' or (parent and 'Child task:' or 'Task title:'), function(v)
+      local data = {
+        title = v,
+        parent = parent and parent.id,
+        project = url and 'applications' or 'tasks',
+        source = url,
+      }
+      if url then
+        data.goal = 'Check fit and eligibility. Leave applications unsubmitted unless explicitly asked.'
+      end
+      s:write(function(cb)
+        tasks.create_task(gid, data, cb)
+      end, function(t)
+        show_task(s, t)
+      end)
+    end)
+  end
+  if source then
+    ask(s, 'Public HTTPS posting URL:', title)
+  else
+    title()
+  end
+end
+
+local function update(s, t, changes)
+  local gid = s.group.id
+  changes.expected_state = t.state
+  s:write(function(cb)
+    tasks.update(gid, t.id, changes, cb)
+  end, function(r)
+    show_task(s, r)
+  end)
+end
+
+local function complete(s)
+  local t = ensure_task(s)
+  if not t then
+    return
+  end
+  if t.project == 'applications' and not t.applied and t.state ~= 'cancelled' then
+    ask(s, 'Already submitted? Enter receipt or personal confirmation (Esc cancels):', function(note)
+      s:write(function(cb)
+        tasks.mark_applied(s.group.id, t.id, note, t.state, cb)
+      end, function(r)
+        show_task(s, r)
+      end)
+    end)
+  else
+    local reopen = t.applied or t.state == 'done' or t.state == 'cancelled'
+    confirm(s, (reopen and 'Reopen ' or 'Complete ') .. t.title .. '?', function()
+      update(s, t, { state = reopen and 'todo' or 'done' })
+    end)
+  end
+end
+
+local function status(s)
+  local t = ensure_task(s)
+  if not t then
+    return
+  end
+  local options = { 'todo', 'review', 'waiting', 'blocked', 'doing', 'inbox', 'cancelled' }
+  if t.project ~= 'applications' then
+    table.insert(options, 'done')
+  end
+  vim.ui.select(
+    options,
+    { prompt = 'Set status for ' .. t.title },
+    scoped(s, function(v)
+      if v then
+        update(s, t, { state = v })
+      end
+    end)
+  )
+end
+
+function M.pick(s)
+  vim.ui.select(
+    s.groups,
+    {
+      prompt = 'Workspace',
+      format_item = function(g)
+        return g.name .. '   ' .. g.dir
+      end,
+    },
+    scoped(s, function(g)
+      if g then
+        s:switch(g)
+      end
+    end)
+  )
+end
+
+function M.folder(s, dir)
+  if not dir or dir == '' then
+    return ask(s, 'Workspace folder:', function(value)
+      M.folder(s, value)
+    end, { completion = 'dir', default = vim.fn.getcwd() .. '/' })
+  end
+  local path = vim.uv.fs_realpath(vim.fs.normalize(dir, { expand_env = false }))
+  if not path or vim.fn.isdirectory(path) == 0 then
+    return s:message('Choose an existing directory.', true)
+  end
+  for _, g in ipairs(s.groups) do
+    if g.dir == path then
+      return s:switch(g)
+    end
+  end
+  local default = vim.fs.basename(path)
+  ask(s, 'Name this workspace:', function(name)
+    s:write(function(cb)
+      tasks.create(name, path, cb)
+    end, function(g)
+      s.groups[#s.groups + 1] = g
+      s:switch(g)
+    end)
+  end, { default = default })
+end
+
+local function compose(s, kind)
+  if not need_group(s) then
+    return
+  end
+  local t, chat, file = s.task, s.chat, s.file
+  local initial, title, id, task_id = ''
+  local key = s.group.id .. '/' .. kind
+  if not s.online then
+    return s:message('Reconnect before starting a draft.', true)
+  end
+  if kind == 'fill' then
+    t = ensure_task(s)
+    if not t then
+      return
+    end
+    local err
+    initial, err = prompts.fill(t)
+    if not initial then
+      return s:message(err, true)
+    end
+    title = 'Prepare · ' .. t.title
+    task_id = t.id
+  elseif kind == 'search' then
+    initial, title = prompts.search(), 'Job search'
+  elseif kind == 'ask' then
+    if chat then
+      if chat.state == 'archived' then
+        return s:message('Archive is read-only. C creates a new chat.', true)
+      end
+      id = chat.id
+      title = chat.title
+    elseif t then
+      task_id = t.id
+      title = t.title
+    elseif file then
+      title = file.name
+      initial = 'About ' .. file.path .. '\n'
+    end
+  end
+  if task_id and (not tasks.valid_id(task_id) or t.dirty or t.duplicate_id) then
+    return s:message('Resolve the task in Compos first.', true)
+  end
+  key = key .. '/' .. (task_id or id or (kind == 'ask' and file and file.path) or '')
+  s:save_draft()
+  s.compose = {
+    key = key,
+    gid = s.group.id,
+    id = id,
+    task_id = task_id,
+    title = title,
+    expected_state = task_id and t.state,
+    anchor = kind ~= 'new' and kind ~= 'search' and s.selected and vim.deepcopy(s.selected) or nil,
+  }
+  s.composing = true
+  layout.resize(s)
+  if not layout.valid(s, 'composer') then
+    s.composing = false
+    return s:message('Increase window height to compose.', true)
+  end
+  local b = s.buffers.composer
+  vim.bo[b].undolevels = -1
+  api.nvim_buf_set_lines(b, 0, -1, false, vim.split(s.drafts[key] or initial, '\n', { plain = true }))
+  s.compose.loaded_tick = api.nvim_buf_get_changedtick(b)
+  vim.bo[b].undolevels = vim.o.undolevels
+  layout.focus(s, 'composer')
+  local count = api.nvim_buf_line_count(b)
+  api.nvim_win_set_cursor(s.wins.composer, { count, #api.nvim_buf_get_lines(b, count - 1, count, false)[1] })
+  s:message((id and 'Reply · ' or 'New chat · ') .. (title or s.group.name))
+  if initial == '' and not s.drafts[key] then
+    vim.cmd('startinsert!')
+  end
+end
+
+local function send(s)
+  local d = s.compose
+  if not d or not s.group or s.group.id ~= d.gid or s.writing then
+    return
+  end
+  local text = table.concat(api.nvim_buf_get_lines(s.buffers.composer, 0, -1, false), '\n')
+  if vim.trim(text) == '' then
+    return s:message('Write a message first.', true)
+  end
+  if d.anchor and (not s.selected or d.anchor.kind ~= s.selected.kind or d.anchor.id ~= s.selected.id) then
+    return s:message('Selection changed. Reopen this draft on its original row.', true)
+  end
+  if d.task_id and (not s.task or s.task.state ~= d.expected_state or not tasks.valid_id(d.task_id)) then
+    return s:message('Task changed. Check it and reopen the draft.', true)
+  end
+  local outgoing = text
+  if d.task_id then
+    outgoing = text .. '\n\nCompos task ' .. d.task_id .. '. Read it with todo-get for context.'
+  end
+  local tick = api.nvim_buf_get_changedtick(s.buffers.composer)
+  vim.cmd('stopinsert')
+  s:write(function(cb)
+    chats.send(
+      d.gid,
+      d.id,
+      outgoing,
+      { title = d.title, task_id = d.task_id, expected_state = d.expected_state },
+      function(err, result)
+        -- Acknowledgement may arrive after the user left this workspace.
+        if not err and s.drafts[d.key] == text then
+          s.drafts[d.key] = nil
+        end
+        cb(err, result)
+      end
+    )
+  end, function(result)
+    -- A draft may have been hidden and reopened while Compos was replying.
+    -- Clear the accepted version only. Never discard an intervening edit.
+    local current = s.compose
+    local same_version = current
+      and current.key == d.key
+      and (
+        (current == d and tick == api.nvim_buf_get_changedtick(s.buffers.composer))
+        or (
+          current ~= d
+          and current.loaded_tick == api.nvim_buf_get_changedtick(s.buffers.composer)
+          and table.concat(api.nvim_buf_get_lines(s.buffers.composer, 0, -1, false), '\n') == text
+        )
+      )
+    if same_version then
+      s:hide_compose()
+      s.drafts[d.key] = nil
+    else
+      s:save_draft()
+      if s.drafts[d.key] == text then
+        s.drafts[d.key] = nil
+      end
+    end
+    s:refresh(true, function()
+      if not s.composing then
+        open_chat(s, result.id)
+      end
+      s.notice = 'Message ' .. (result.delivery or 'accepted') .. ' · ' .. (result.title or result.id)
+    end)
+  end)
+end
+
+local function assign(s)
+  local t = ensure_task(s)
+  if not t then
+    return
+  end
+  local g = s.group.id
+  if t.applied or t.state == 'cancelled' then
+    return s:message('Closed task. Reopen it first.', true)
+  end
+  confirm(s, 'Start or open the agent for ' .. t.title .. '?', function()
+    s:write(function(cb)
+      chats.assign(g, t.id, t.state, cb)
+    end, function(row)
+      s:refresh(true, function()
+        open_chat(s, row.id)
+        s.notice = 'Agent ' .. (row.delivery or 'opened')
+      end)
+    end)
+  end)
+end
+
+local function stop(s)
+  local c = s.chat
+  if not c then
+    return s:message('Choose an agent first.', true)
+  end
+  confirm(s, 'Interrupt this turn in ' .. c.title .. '?', function()
+    s:write(function(cb)
+      chats.stop(s.group.id, c.id, cb)
+    end, function()
+      s:message('Interrupt requested')
+      s:refresh(true)
+    end)
+  end)
+end
+
+local function back(s, pane)
+  if pane == 'composer' then
+    return s:hide_compose()
+  end
+  if pane == 'detail' or pane == 'rail' then
+    layout.focus(s, 'board')
+    if s.small then
+      s.show_detail = false
+      layout.resize(s)
+      s:render()
+    end
+    return
+  end
+  if s.composing then
+    return s:hide_compose()
+  end
+  if s.writing then
+    return s:message('Waiting for Compos. Close after the operation finishes.', true)
+  end
+  s:detach()
+  layout.close(s)
+end
+
+local function cycle(s, pane, delta)
+  local windows = {}
+  for _, p in ipairs({ 'rail', 'board', 'detail', 'composer' }) do
+    if layout.valid(s, p) then
+      table.insert(windows, p)
+    end
+  end
+  for i, p in ipairs(windows) do
+    if p == pane then
+      layout.focus(s, windows[(i - 1 + delta) % #windows + 1])
+      return
+    end
+  end
+end
+
+local function switch(s, delta)
+  for i, t in ipairs(s.tabs) do
+    if t == s.tab then
+      return s:change_tab(s.tabs[(i - 1 + delta) % #s.tabs + 1])
+    end
+  end
+end
+
+function M.maps(s, b, pane)
+  local function map(key, fn, label, mode)
+    vim.keymap.set(
+      mode or 'n',
+      key,
+      fn,
+      { buffer = b, silent = true, nowait = true, desc = 'Compos ' .. label }
+    )
+  end
+  map('q', function()
+    back(s, pane)
+  end, 'back')
+  map('<Tab>', function()
+    cycle(s, pane, 1)
+  end, 'next pane')
+  map('<S-Tab>', function()
+    cycle(s, pane, -1)
+  end, 'previous pane')
+  map('?', function()
+    layout.popup(require('compos.help'))
+  end, 'help')
+  if pane == 'composer' then
+    map('<C-s>', function()
+      send(s)
+    end, 'send', { 'n', 'i' })
+    map('<CR>', function()
+      send(s)
+    end, 'send')
+    return
+  end
+  map('<CR>', function()
+    enter(s, pane)
+  end, 'open')
+  map('<BS>', function()
+    layout.focus(s, 'board')
+  end, 'focus board')
+  map('r', function()
+    s:connect()
+  end, 'refresh')
+  map('o', function()
+    M.folder(s)
+  end, 'open folder')
+  map('gw', function()
+    M.pick(s)
+  end, 'switch workspace')
+  map('h', function()
+    switch(s, -1)
+  end, 'previous view')
+  map('l', function()
+    switch(s, 1)
+  end, 'next view')
+  for i = 1, 9 do
+    map(tostring(i), function()
+      if s.tabs[i] then
+        s:change_tab(s.tabs[i])
+      end
+    end, 'tab ' .. i)
+  end
+  if pane ~= 'detail' then
+    for key, step in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1, G = 1, gg = -1 }) do
+      map(key, function()
+        move(s, pane, step, key == 'G' or key == 'gg')
+      end, 'navigate')
+    end
+  end
+  map('<LeftMouse>', function()
+    local m = vim.fn.getmousepos()
+    if m.winid ~= s.wins[pane] or m.line < 1 then
+      return
+    end
+    if pane == 'board' then
+      for _, hit in ipairs(s.targets or {}) do
+        if hit.line == m.line and m.column - 1 >= hit.first and m.column - 1 < hit.last then
+          return s:change_tab(hit.id)
+        end
+      end
+    end
+    layout.focus(s, pane)
+    api.nvim_win_set_cursor(m.winid, { m.line, 0 })
+    M.on_cursor(s, pane)
+    if pane == 'rail' then
+      enter(s, pane)
+    end
+  end, 'select')
+  if pane == 'rail' then
+    return
+  end
+  map('/', function()
+    ask(s, 'Filter:', function(v)
+      s.filter = v
+      s:render()
+    end, { default = s.filter, allow_empty = true })
+  end, 'filter')
+  map('<Esc>', function()
+    s.filter = ''
+    s.notice = nil
+    s.error = nil
+    s:render()
+  end, 'clear filter')
+  map('a', function()
+    create(s, true)
+  end, 'add link')
+  map('c', function()
+    create(s, false)
+  end, 'add task')
+  map('+', function()
+    local t = ensure_task(s)
+    if t then
+      create(s, false, t)
+    end
+  end, 'add child')
+  map('N', function()
+    local t = ensure_task(s)
+    if t then
+      ask(s, 'Append note:', function(v)
+        update(s, t, { note = v })
+      end)
+    end
+  end, 'note')
+  map('R', function()
+    local t = ensure_task(s)
+    if t then
+      ask(s, 'Rename:', function(v)
+        update(s, t, { title = v })
+      end, { default = t.title })
+    end
+  end, 'rename')
+  map('d', function()
+    complete(s)
+  end, 'complete or reopen')
+  map('u', function()
+    status(s)
+  end, 'change state')
+  map('m', function()
+    assign(s)
+  end, 'assign agent')
+  map('x', function()
+    stop(s)
+  end, 'interrupt agent')
+  map('i', function()
+    compose(s, 'ask')
+  end, 'ask or reply')
+  map('C', function()
+    compose(s, 'new')
+  end, 'new chat')
+  map('s', function()
+    compose(s, 'search')
+  end, 'job search draft')
+  map('f', function()
+    compose(s, 'fill')
+  end, 'application draft')
+  map('e', function()
+    edit(s)
+  end, 'edit file')
+  map('y', function()
+    local v = s.file and s.file.path or s.task and s.task.source
+    if v and v ~= '' then
+      vim.fn.setreg('"', v)
+      s:message('Copied to the unnamed register.')
+    end
+  end, 'yank path or source')
+end
+return M

@@ -1,2 +1,81 @@
 # compos.nvim
-A native Neovim client for the Compos daemon
+
+A native Neovim workspace for the [Compos daemon](https://github.com/svs/compos). Open a folder, move between tasks and agent conversations, and edit the files they produce in your regular Neovim buffers. Close the dashboard while an agent works, then return to its chat.
+
+![A project rail, job queue and linked chat in the Neovim dashboard](docs/board.png)
+
+*Terminal capture from an isolated Compos session with example jobs and scripted agents.*
+
+## Start here
+
+Run `:ComposJobs` to open **Job Applications**, or `:ComposFolder` to connect the current directory to a workspace. `:Compos` returns to your last workspace. The dashboard gets its own tab. All shortcuts are local to the dashboard.
+
+1. Choose a row with **j/k**. Use **h/l** for views and **Tab** to change panes. Press **?** at any time for the full key list.
+2. **c** creates a task. **N** appends a note. **m** offers to start its agent or open an existing assignment. This can run tools and use your configured model.
+3. Open **Agents**, select a conversation and press **i** to reply. **C** starts a new chat draft. Enter adds lines in Insert mode. **Ctrl+s** sends, as does **Enter** in Normal mode. Use **Esc**, then **q**, to hide a draft.
+4. In **Files**, press **Enter** to browse or edit. Save the real file with **:w**. Use **gT** to return to the previous tab and **r** to reload.
+5. Press **q** from the board to close it. Compos owns running tasks, chats and agents. Unsent drafts live only in this Neovim process.
+
+The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.
+
+## Job applications
+
+**a** saves a public HTTPS job link as a native task. **s** prepares a search request. **f** prepares a Firefox form-filling request for a selected job. The requests are editable drafts until you send them. The agent needs the relevant browser integration and the optional `background-forms` skill in Compos. The plugin itself sends no application.
+
+The **Review** view includes completed research with no submission evidence. After you have submitted, use **d** and enter a receipt reference or personal confirmation to record the application. Use **u** to cancel a skipped role. Existing Compos clients can categorize historical records differently.
+
+## Installation
+
+Tested with Neovim 0.12.2 and Compos 0.9.46 on macOS. The plugin uses built-in Neovim Lua APIs and a local Unix socket. Start Compos as usual. Use one installation method.
+
+**Lazy.nvim** can load the plugin from a checkout, or from this repository if you have access.
+
+```lua
+return {
+  'pscyk/compos.nvim',
+  cmd = { 'Compos', 'ComposJobs', 'ComposFolder', 'ComposRefresh', 'ComposClose' },
+  opts = {},
+}
+```
+
+**Local install** from a clean checkout with Python 3 and Git available:
+
+```sh
+./scripts/install-local.sh
+compos-nvim --jobs
+compos-nvim .
+compos-nvim 'Reading list'
+```
+
+The script puts a copy under `~/.local/share/compos.nvim/releases`, updates the `current` symlink and links the plugin into Neovim's site directory. It installs the launcher in `~/.local/bin`. Existing unmanaged entries are left alone. Start a new Neovim process after upgrading. The script respects `XDG_DATA_HOME`, `NVIM_APPNAME` and `COMPOS_NVIM_BIN`.
+
+## Commands
+
+| Command | Result |
+| --- | --- |
+| `:Compos` or `:Compos Reading list` | Resume the dashboard or choose a named workspace |
+| `:ComposJobs` | Open the applications queue |
+| `:ComposFolder [directory]` | Reuse the group for a folder or prompt for a name |
+| `:ComposRefresh` | Fetch the current workspace and records |
+| `:ComposClose` | Close just this dashboard |
+| `:checkhealth compos` | Verify daemon capabilities and optional skill discovery |
+
+The default socket follows the Compos state directory. Set `COMPOS_NVIM_SOCKET` for a different local instance. In a plugin manager, or before opening a dashboard, customize only the options you need.
+
+```lua
+require('compos').setup({
+  default_workspace = 'Job Applications',
+  refresh_ms = 4500,
+  chat_ms = 1000,
+  timeout_ms = 15000,
+})
+```
+
+## What stays in Compos
+
+- The daemon selects connectors, models, reasoning effort and permissions. Review questions and permission cards in the desktop client. The plugin does not change those settings.
+- Archived chats can be read here. Restore them in Compos to continue. The active transcript shows the most recent 48,000 characters and updates by polling.
+- Files are local to the workspace. The client checks for pending Compos edits before opening a file. Avoid simultaneous writes in two editors.
+- Use only your own trusted local Compos socket. Its Scheme evaluation API has the authority of your editor. The client does not open a network listener.
+
+See [the specification](docs/SPEC.md) for state, interactions and protocol details. [The handoff](docs/HANDOFF.md) covers testing, deployment, known limits and future work.

@@ -1,0 +1,455 @@
+-- The controller owns navigation, server calls and input. The view consumes
+-- snapshots only, and returns the buffer lines mapped to navigable objects.
+local text = require('compos.view_text')
+local api = vim.api
+local style = require('compos.style')
+local M = {}
+
+local function present(s)
+  return type(s) == 'string' and s:find('%S') ~= nil
+end
+
+local function name(s, fallback)
+  return present(s) and text.clean(s) or fallback
+end
+
+local function matches(selection, kind, id)
+  return selection and selection.kind == kind and selection.id == id
+end
+
+local function entry(kind, id, label)
+  return { kind = kind, id = id, label = label }
+end
+
+local states = {
+  -- role, color, short marker
+  inbox = { 'inbox', 'Blue', '○' },
+  todo = { 'to do', 'Dim', '○' },
+  pending = { 'pending', 'Dim', '○' },
+  review = { 'review', 'Warn', '◐' },
+  doing = { 'in progress', 'Cyan', '●' },
+  waiting = { 'waiting', 'Violet', '◷' },
+  blocked = { 'blocked', 'Error', '!' },
+  done = { 'done', 'Mint', '✓' },
+  applied = { 'applied', 'Mint', '✓' },
+  cancelled = { 'cancelled', 'Muted', '×' },
+  idle = { 'idle', 'Muted', '○' },
+  working = { 'working', 'Cyan', '●' },
+  running = { 'running', 'Cyan', '●' },
+  observing = { 'observing', 'Violet', '◉' },
+  failed = { 'failed', 'Error', '!' },
+  stopped = { 'stopped', 'Muted', '■' },
+  archived = { 'archived', 'Muted', '◇' },
+}
+
+local function status(row, agent)
+  local key = name(row.state, agent and 'idle' or 'todo'):lower()
+  if not agent and row.project == 'applications' then
+    if row.applied == true then
+      key = 'applied'
+    elseif key == 'todo' then
+      key = 'pending'
+    end
+  end
+  return states[key] or { key, 'Dim', '·' }
+end
+
+local function section(f, title, count)
+  f:pair({ title:upper(), 'Section' }, count and { tostring(count), 'Muted' })
+end
+
+local function message(f, title, hint)
+  f:line({ { title, 'Dim' } })
+  if hint and f.height > 8 then
+    f:wrap(hint, 'Muted')
+  end
+end
+
+local function render_group(f, group, s)
+  local active = s.group and group.id == s.group.id
+  local title = name(group.name, 'Untitled workspace')
+  f:line(
+    { { active and '▸ ' or '  ', 'Mint' }, { title, active and 'Accent' or 'Dim' } },
+    entry('group', group.id, title),
+    active
+  )
+end
+
+local function chat_title(c)
+  local title = name(c.title, 'Untitled chat')
+  return title:gsub('^%*chat:.-:(%d+)%*$', 'Chat %1')
+end
+
+-- Render each chat at most once. Restored sessions can have missing parents,
+-- or old relationships which no longer form a tree.
+local function render_chats(f, chats, s)
+  local index, children, drawn = {}, {}, {}
+  for _, c in ipairs(chats) do
+    index[c.id] = true
+    if present(c.parent) then
+      local bucket = children[c.parent] or {}
+      bucket[#bucket + 1] = c
+      children[c.parent] = bucket
+    end
+  end
+  local function visit(c, depth)
+    if drawn[c.id] then
+      return
+    end
+    drawn[c.id] = true
+    local st = status(c, true)
+    local title = chat_title(c)
+    local active = matches(s.selected, 'chat', c.id)
+    local indent = string.rep('  ', math.min(depth, 3))
+    local right = f.width - #indent >= 29 and { st[1], st[2] }
+    f:pair(
+      { title, active and 'Title' or nil },
+      right,
+      entry('chat', c.id, title),
+      active,
+      { indent .. st[3] .. ' ', st[2] }
+    )
+    for _, sub in ipairs(children[c.id] or {}) do
+      visit(sub, depth + 1)
+    end
+  end
+  for _, c in ipairs(chats) do
+    if not index[c.parent] then
+      visit(c, 0)
+    end
+  end
+  for _, c in ipairs(chats) do
+    visit(c, 0)
+  end
+end
+
+local function rail(f, s)
+  local groups, chats = s.groups or {}, s.chats or {}
+  local link = s.online == false and { '○ Offline', 'Error' }
+    or s.busy and { '◌ Syncing', 'Warn' }
+    or { '● Online', 'Mint' }
+  f:pair({ 'COMPOS', 'Accent' }, link)
+  f:rule()
+  section(f, 'Workspaces', #groups)
+  for _, group in ipairs(groups) do
+    render_group(f, group, s)
+  end
+  if #groups == 0 then
+    message(f, 'No workspaces')
+  end
+  f:line()
+  section(f, 'Agents', #chats)
+  render_chats(f, chats, s)
+  if #chats == 0 then
+    message(f, 'No open chats')
+  end
+end
+
+-- Center the visible range around the active tab. Leave a chevron wherever
+-- h or l would reveal a hidden tab; truncate only on exceptionally small panes.
+local function tabs(f, s, hits)
+  local labels, widths, selected = {}, {}, 1
+  local names = s.tabs or {}
+  if #names == 0 then
+    return
+  end
+  for i, tab in ipairs(names) do
+    if tab == s.tab then
+      selected = i
+    end
+    labels[i] = ' ' .. tab .. (tab == s.tab and ' ' .. #s.rows or '') .. ' '
+    widths[i] = text.width(labels[i])
+  end
+  local first, last, used = selected, selected, widths[selected]
+  local function extent(a, b)
+    return (a > 1 and text.width('‹ ') or 0) + (b < #names and text.width(' ›') or 0)
+  end
+  while true do
+    local left = first > 1 and used + widths[first - 1] + extent(first - 1, last) <= f.width
+    local right = last < #names and used + widths[last + 1] + extent(first, last + 1) <= f.width
+    if right and (not left or last - selected <= selected - first) then
+      last = last + 1
+      used = used + widths[last]
+    elseif left then
+      first = first - 1
+      used = used + widths[first]
+    else
+      break
+    end
+  end
+  local runs, col = {}, #f.pad
+  local function put(label, face, id)
+    runs[#runs + 1] = { label, face }
+    hits[#hits + 1] = { id = id, line = #f.lines + 1, first = col, last = col + #label }
+    col = col + #label
+  end
+  if used + extent(first, last) > f.width then
+    put(text.fit(names[selected], f.width), 'Tab', names[selected])
+  else
+    if first > 1 then
+      put('‹ ', 'Muted', names[first - 1])
+    end
+    for i = first, last do
+      put(labels[i], selected == i and 'Tab' or 'Dim', names[i])
+    end
+    if last < #names then
+      put(' ›', 'Muted', names[last + 1])
+    end
+  end
+  f:line(runs)
+end
+
+local function board(f, s, hits)
+  local title = s.group and name(s.group.name, 'Workspace') or 'Workspaces'
+  local counter
+  if s.online == false then
+    counter = { 'Offline', 'Error' }
+  elseif s.busy then
+    counter = { 'Syncing', 'Muted' }
+  elseif s.counts and s.counts.Review then
+    local counts = s.counts
+    local summary = s.jobs
+        and string.format('%d pending · %d applied', counts.Pending or 0, counts.Applied or 0)
+      or string.format('%d open · %d review', counts.Open or 0, counts.Review)
+    if text.width(title .. '   ' .. summary) <= f.width then
+      counter = { summary, 'Dim' }
+    elseif counts.Review > 0 and text.width(title) + 12 < f.width then
+      counter = { counts.Review .. ' review', 'Warn' }
+    end
+  end
+  f:pair({ title, 'Title' }, counter)
+  f:rule()
+  tabs(f, s, hits)
+  if present(s.filter) then
+    f:line({ { '/ ', 'Mint' }, { s.filter, 'Cyan' } })
+  end
+  if present(s.error) then
+    f:wrap(s.error, 'Error')
+  elseif present(s.notice) then
+    f:line({ { s.notice, 'Dim' } })
+  end
+  if f.height > 11 then
+    f:line()
+  end
+
+  if #s.rows == 0 then
+    if present(s.filter) then
+      message(f, 'No matches', 'Change the filter with /')
+    elseif s.busy then
+      message(f, 'Loading…')
+    elseif s.online == false then
+      message(f, 'Disconnected', 'Start Compos and refresh')
+    elseif s.tab == 'Pending' then
+      message(f, 'No pending jobs', 'Press a to add a posting')
+    elseif s.tab == 'Open' then
+      message(f, 'No open tasks', 'Press c to create a task')
+    elseif s.tab == 'Applied' then
+      message(f, 'No recorded submissions')
+    elseif s.tab == 'Agents' then
+      message(f, 'No open chats')
+    elseif s.tab == 'Files' then
+      message(f, 'No files in this directory')
+    else
+      message(f, 'No items here')
+    end
+  elseif s.tab == 'Agents' then
+    render_chats(f, s.rows, s)
+  elseif s.tab == 'Projects' then
+    for _, group in ipairs(s.rows) do
+      render_group(f, group, s)
+    end
+  elseif s.tab == 'Files' then
+    for _, row in ipairs(s.rows) do
+      local active = matches(s.selected, 'file', row.id)
+      local dir = row.dir == true
+      local label = name(row.name, name(row.path, 'Untitled'))
+      f:line(
+        { { dir and '▸ ' or '  ', 'Cyan' }, { label, active and 'Title' or dir and 'Blue' or nil } },
+        entry('file', row.id, label),
+        active
+      )
+    end
+  else
+    for _, row in ipairs(s.rows) do
+      local active = matches(s.selected, 'task', row.id)
+      local st = status(row)
+      local label = name(row.title, 'Untitled task')
+      local indent = present(row.parent) and '  ' or ''
+      f:pair(
+        { label, active and 'Title' or nil },
+        f.width >= 24 and { st[1], st[2] },
+        entry('task', row.id, label),
+        active,
+        { indent .. st[3] .. '  ', st[2] }
+      )
+    end
+  end
+end
+
+local function detail_header(f, label, title, badge)
+  f:pair({ label:upper(), 'Accent' }, badge)
+  f:rule()
+  f:wrap(title, 'Title')
+end
+
+local function field(f, label, value, face)
+  if not present(value) then
+    return
+  end
+  f:line()
+  section(f, label)
+  for _, line in ipairs(vim.split(value, '\n', { plain = true })) do
+    local ink = line:match('^https?://') and 'Link' or line:match('^%- %[[xX]%]') and 'Mint' or face
+    f:wrap(line, ink)
+  end
+end
+
+local function task(f, t, s)
+  local st = status(t)
+  detail_header(f, name(t.project, 'Task'), name(t.title, 'Untitled task'), { st[3] .. ' ' .. st[1], st[2] })
+  if present(t.id) then
+    f:line({ { t.id, 'Muted' } })
+  end
+  if t.project == 'applications' and t.state == 'done' and t.applied ~= true then
+    f:wrap('Task complete · submission unconfirmed', 'Warn')
+  end
+  field(f, 'Status', t.status)
+  field(f, 'Goal', t.goal)
+  field(f, 'Notes', t.notes)
+  if present(t.source) and not (present(t.notes) and t.notes:find(t.source, 1, true)) then
+    field(f, 'Source', t.source, 'Link')
+  end
+  local linked = {}
+  for _, c in ipairs(s.chats or {}) do
+    if c.task_id == t.id or c.id == t.assignee then
+      linked[#linked + 1] = c
+    end
+  end
+  if #linked > 0 then
+    f:line()
+    section(f, 'Linked chats', #linked)
+    render_chats(f, linked, s)
+  elseif present(t.assignee) then
+    field(f, 'Assigned to', t.assignee, 'Dim')
+  end
+end
+
+local function conversation(f, c)
+  local st = status(c, true)
+  detail_header(f, 'Chat', chat_title(c), { st[3] .. ' ' .. st[1], st[2] })
+  local meta = {}
+  for _, key in ipairs({ 'model', 'effort', 'connector' }) do
+    if present(c[key]) then
+      meta[#meta + 1] = c[key]
+    end
+  end
+  if #meta > 0 then
+    f:wrap(table.concat(meta, ' · '), 'Dim')
+  end
+  if present(c.message) then
+    f:wrap(c.message, st[2])
+  end
+  if c.truncated == true then
+    f:line({ { 'Earlier messages omitted', 'Muted' } })
+  end
+  f:line()
+  if not present(c.text) then
+    message(f, 'No messages yet')
+    return
+  end
+  local fenced = false
+  for _, line in ipairs(vim.split(c.text, '\n', { plain = true })) do
+    local user = not fenced and line:match('^>>> you:%s*(.*)')
+    if user then
+      f:line({ { 'YOU', 'Cyan' } })
+      f:wrap(user)
+    elseif line:match('^%s*```') then
+      fenced = not fenced
+      f:line({ { line, 'Muted' } })
+    elseif fenced then
+      f:wrap(line, 'Code')
+    elseif line:match('^▸') or line:match('^turn %d') then
+      f:wrap(line, 'Muted')
+    elseif line:match('^%[error') then
+      f:wrap(line, 'Error')
+    else
+      f:wrap(line)
+    end
+  end
+end
+
+local function file(f, item)
+  local dir = item.dir == true
+  detail_header(f, dir and 'Directory' or 'Preview', name(item.name, 'File'))
+  if present(item.path) then
+    f:wrap(vim.fn.fnamemodify(item.path, ':~'), 'Dim')
+  end
+  f:line()
+  if dir then
+    message(f, 'Enter to browse')
+    return
+  end
+  if not present(item.text) then
+    message(f, name(item.message, 'No preview available'))
+    return
+  end
+  local lines = vim.split(item.text, '\n', { plain = true })
+  local digits = #tostring(#lines)
+  for i, line in ipairs(lines) do
+    local num = f.width > 16 and string.format('%' .. digits .. 'd  ', i) or ''
+    f:line({ { num, 'Muted' }, { line:gsub('\t', '  '), line:match('^#+ ') and 'Blue' or nil } })
+  end
+  if item.truncated == true then
+    f:line({ { 'Preview truncated', 'Muted' } })
+  end
+end
+
+local function detail(f, s)
+  if s.chat then
+    conversation(f, s.chat)
+  elseif s.task then
+    task(f, s.task, s)
+  elseif s.file then
+    file(f, s.file)
+  elseif s.group then
+    local group = s.group
+    if s.selected and s.selected.kind == 'group' then
+      for _, g in ipairs(s.groups or {}) do
+        if g.id == s.selected.id then
+          group = g
+          break
+        end
+      end
+    end
+    detail_header(f, 'Workspace', name(group.name, 'Untitled'))
+    if present(group.dir) then
+      f:wrap(vim.fn.fnamemodify(group.dir, ':~'), 'Dim')
+    end
+    f:line()
+    message(f, 'Select a task, chat or file', 'Use h and l to switch tabs')
+  else
+    message(f, 'Select a workspace')
+  end
+end
+
+function M.render(buf, pane, state, width, height)
+  if not api.nvim_buf_is_loaded(buf) then
+    return {}, {}
+  end
+  style.setup()
+  local f = text.frame(math.max(1, width), math.max(1, height))
+  local hits = {}
+  if pane == 'rail' then
+    rail(f, state)
+  elseif pane == 'board' then
+    board(f, state, hits)
+  elseif pane == 'detail' then
+    detail(f, state)
+  else
+    error('Unknown Compos pane ' .. tostring(pane))
+  end
+  f:paint(buf)
+  return f.entries, hits
+end
+
+return M
