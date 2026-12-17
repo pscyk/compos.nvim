@@ -126,7 +126,8 @@ s.chat = {
   truncated = true,
 }
 local _, _, reply = render('detail', 42)
-assert(table.concat(reply, ' '):find('medium'))
+assert(table.concat(reply, ' '):find('stream'))
+assert(require('compos.chatbar').footer(s, 80):find('medium'))
 s.chat.text = s.chat.text .. 'next chunk'
 local _, _, more = render('detail', 42)
 assert(more[#more]:find('next chunk'))

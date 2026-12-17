@@ -25,6 +25,7 @@ local function colors()
     Status = { fg = text, bg = bar },
     StatusKey = { fg = mint, bg = bar, bold = true },
     StatusDim = { fg = muted, bg = bar },
+    BarAlert = { fg = '#eda0aa', bg = bar, bold = true },
     StatusActive = { fg = paper, bg = mint, bold = true },
     Accent = { fg = mint, bold = true },
     Title = { fg = white, bold = true },

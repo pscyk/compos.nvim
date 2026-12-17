@@ -726,6 +726,13 @@ function M.maps(s, b, pane)
     end, 'tab ' .. i)
   end
   if pane == 'detail' then
+    for _, step in ipairs({ { ']v', 'next' }, { '[v', 'prev' } }) do
+      map(step[1], function()
+        if s.chat then
+          require('compos.chatbar').choose(s, step[2])
+        end
+      end, step[2] .. ' chat view')
+    end
     map('za', function()
       toggle_tool(s)
     end, 'toggle tool result')
@@ -738,6 +745,12 @@ function M.maps(s, b, pane)
   end
   map('<LeftMouse>', function()
     local m = vim.fn.getmousepos()
+    if s.chat and m.winid == s.wins.detail and m.line == 0 and m.winrow == 1 then
+      -- Let Neovim dispatch the winbar's native click regions. Remapping
+      -- this event would recurse into our dashboard row handler.
+      api.nvim_feedkeys(vim.keycode('<LeftMouse>'), 'ni', false)
+      return
+    end
     if m.winid ~= s.wins[pane] or m.line < 1 then
       return
     end

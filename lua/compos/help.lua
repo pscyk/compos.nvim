@@ -18,6 +18,7 @@ return {
   '',
   '  CHATS AND FILES',
   '  i           Reply or ask about this row   C                 New chat',
+  '  [v / ]v     Previous / next chat view     Summary · Info · Log',
   '  Enter / za  Expand or collapse tool calls and results in chat',
   '  i           Answer a pending question     Ctrl+S            Review answer',
   '  x           Interrupt a working agent after confirmation',

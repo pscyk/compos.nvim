@@ -91,11 +91,27 @@ function C:select(item)
     elseif item.kind == 'chat' then
       local row = get(self.chats, item.id)
       if row then
-        -- Carry only the transcript across list snapshots. A resolved
-        -- question no longer has a kind or prompt to overwrite the old one.
+        -- Keep single-chat metadata across list refreshes without carrying
+        -- the old question or permission after it has been resolved.
         local old = self.chat or {}
-        self.chat =
-          vim.tbl_extend('force', { text = old.text, parts = old.parts, truncated = old.truncated }, row)
+        local retained = {}
+        for _, key in ipairs({
+          'text',
+          'parts',
+          'truncated',
+          'read_error',
+          'bytes',
+          'summary',
+          'turns',
+          'cwd',
+          'default_model',
+        }) do
+          retained[key] = old[key]
+        end
+        if row.state == 'archived' then
+          retained.model, retained.effort, retained.connector = old.model, old.effort, old.connector
+        end
+        self.chat = vim.tbl_extend('force', retained, row)
         if changed then
           self:read_chat()
         end
@@ -115,6 +131,9 @@ function C:draw(pane)
   if pane == 'detail' and self.chat and not self.follow then
     anchor = self:current(pane)
     offset = anchor and api.nvim_win_get_cursor(w)[1] - anchor.line
+  end
+  if pane == 'detail' and not self.rendering then
+    layout.status(self, pane)
   end
   local entries, targets = view.render(b, pane, self, api.nvim_win_get_width(w), api.nvim_win_get_height(w))
   entries = entries or {}
@@ -221,7 +240,8 @@ function C:read_chat()
     end
     if err then
       self.chat.parts = nil
-      self.chat.text = 'Unable to read the current chat. ' .. err
+      self.chat.text = nil
+      self.chat.read_error = 'Unable to read the current chat. ' .. err
     else
       self.chat = row
     end
@@ -354,7 +374,7 @@ function C:refresh(force, after)
         after()
       end
       self:render()
-      if self.chat and not self.chat.text then
+      if self.chat and (force or not self.chat.text) then
         self:read_chat()
       end
       if not problem and gen == self.generation and serial == self.serial then

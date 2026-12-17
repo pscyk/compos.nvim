@@ -94,17 +94,10 @@ local function calls(f, parts, i, opened)
   end
   if last > i and type(parts[i][3]) == 'string' then
     local key = parts[i][3]
-    local names, seen = {}, {}
-    for j = i, last do
-      local name = parts[j][2]:match('^([^:]+)') or 'tool'
-      if not seen[name] then
-        seen[name] = true
-        names[#names + 1] = name
-      end
-    end
+    local latest = parts[last][2]
     local expanded = opened.calls[key]
     f:pair(
-      { (last - i + 1) .. ' tool calls  ·  ' .. table.concat(names, ', '), 'Dim' },
+      { (last - i + 1) .. ' tool calls  ·  ' .. latest, 'Dim' },
       { 'done', 'Mint' },
       { kind = 'calls', id = key },
       false,
@@ -120,7 +113,76 @@ local function calls(f, parts, i, opened)
   return last
 end
 
-function M.render(f, chat, opened)
+-- Never ask a model to summarize on a view change. For chats without
+-- native status blocks, label the excerpt as an excerpt, not a summary.
+local function summary(f, chat)
+  local stored, reply, prompted = false, nil, false
+  local function show(kind, body)
+    if body and body:find('%S') then
+      label(f, kind, kind == 'YOU' and 'Cyan' or 'Accent')
+      prose(f, vim.trim(body))
+    end
+  end
+  if chat.parts then
+    for _, p in ipairs(chat.parts) do
+      local kind, body = p[1], p[2]
+      if kind == 'status' then
+        show('SUMMARY', body)
+        stored = true
+      elseif (kind == 'user' and not p[3]) or kind == 'queued' then
+        label(f, kind == 'queued' and 'QUEUED' or 'YOU', 'Cyan')
+        f:wrap((body:gsub('^\n>>> you: ', '')))
+        prompted = true
+        reply = nil
+      elseif kind == 'question' or kind == 'permission' or kind == 'filed-question' then
+        show(kind:upper():gsub('-', ' '), body)
+      elseif kind == 'prose' and body:find('%S') then
+        reply = body
+      end
+    end
+  else
+    -- The archive projection ends before the private serialized record.
+    local role, lines, fence = nil, {}
+    for _, line in ipairs(vim.split((chat.text or '') .. '\n### End', '\n', { plain = true })) do
+      local marker = line:match('^%s*(```+)') or line:match('^%s*(~~~+)')
+      if marker then
+        fence = not fence
+      end
+      local next_role = not fence and line:match('^### (%a+)$')
+      if next_role and vim.tbl_contains({ 'You', 'Assistant', 'Status', 'End' }, next_role) then
+        local body = table.concat(lines, '\n')
+        if role == 'You' then
+          show('YOU', body)
+          prompted = prompted or body:find('%S') ~= nil
+        elseif role == 'Assistant' then
+          reply = body
+        elseif role == 'Status' then
+          show('SUMMARY', body)
+          stored = true
+        end
+        role, lines = next_role, {}
+      else
+        lines[#lines + 1] = line
+      end
+    end
+  end
+  if not stored then
+    if chat.summary then
+      show('SUMMARY', chat.summary)
+    elseif reply then
+      local clip =
+        require('compos.view_text').fit(vim.trim(reply):gsub('%s+', ' '), math.max(96, f.width * 3))
+      show('REPLY EXCERPT', clip)
+    elseif not prompted then
+      f:wrap('No saved summary yet. Switch to Info for the transcript.', 'Muted')
+    end
+  end
+end
+
+function M.render(f, chat, opened, level)
+  if level == 'summary' then
+    return summary(f, chat)
+  end
   if not chat.parts then
     -- Archived .chat files end in an empty prompt.
     return prose(f, (chat.text:gsub('\n### You%s*$', '')), true)
@@ -135,7 +197,7 @@ function M.render(f, chat, opened)
       if previous ~= 'tool' then
         gap(f)
       end
-      if p[4] == 'done' then
+      if level ~= 'log' and p[4] == 'done' then
         i = calls(f, parts, i, opened)
       else
         tool(f, p, opened.results)

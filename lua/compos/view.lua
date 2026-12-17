@@ -366,26 +366,18 @@ end
 
 local function conversation(f, c, s)
   local q = questions.current(s)
-  local st = status(c, true)
-  detail_header(f, 'Chat', chat_title(c), { st[3] .. ' ' .. st[1], st[2] })
-  local meta = {}
-  for _, key in ipairs({ 'model', 'effort', 'connector' }) do
-    if present(c[key]) then
-      meta[#meta + 1] = c[key]
-    end
-  end
-  if #meta > 0 then
-    f:wrap(table.concat(meta, ' · '), 'Dim')
-  end
+  local level = require('compos.chatbar').level(s)
   if not q and present(c.message) then
-    f:wrap(c.message, st[2])
+    f:wrap(c.message, status(c, true)[2])
   end
   if c.truncated == true then
     f:line({ { 'Earlier messages omitted', 'Muted' } })
   end
   f:line()
-  if present(c.text) then
-    require('compos.transcript').render(f, c, s.opened_tools)
+  if c.read_error then
+    f:wrap(c.read_error, 'Error')
+  elseif present(c.text) or (level == 'summary' and c.summary) then
+    require('compos.transcript').render(f, c, s.opened_tools, level)
   elseif not q then
     message(f, 'No messages yet')
   end

@@ -20,7 +20,17 @@ The board adapts to terminal width. In a narrow terminal use **Projects** or **g
 
 ## Reading an agent chat
 
-Open **Agents**, select a conversation and press **Enter** to focus the right pane. Successful calls between replies share a single row. Running and failed calls stay visible. Use **Enter** or **za** on a chevron to show or hide its contents. Expand a group, move down to a call and expand again to inspect that result. Use **G** to follow new replies and **Backspace** to return to the board.
+Open **Agents** and press **Enter** on a conversation. The pinned header shows the chat name, turn count, state and a clickable view selector. Use **[v** and **]v** to cycle views or run `:ComposView summary`, `:ComposView info` or `:ComposView log`. Each chat keeps its own selection for this Neovim session. Desktop Compos stays independent.
+
+| View | What appears |
+| --- | --- |
+| Summary | Prompts, saved summaries and pending questions. A labeled reply excerpt appears when no saved summary exists. Switching views never calls a model. |
+| Info | The default transcript, with consecutive successful calls folded under the latest title. |
+| Log | Each individual call and its timing, with results still collapsed until opened. |
+
+The **CHAT** status line shows the model, effort and connector. If the agent reports no model, the configured default is labeled explicitly. Wider panes also show the chat directory, committed size, cursor location and progress. Task and file previews retain their **DETAIL** label.
+
+Running and failed calls stay visible. Use **Enter** or **za** on a chevron to show or hide its contents. Expand a group, move down to a call and expand again to inspect that result. Use **G** to follow new replies and **Backspace** to return to the board.
 
 The client uses Neovim’s Tree-sitter Markdown parser, highlights and native links. Place the cursor on a linked role and press **gx** to open the posting. Wide tables stack vertically in the chat pane. JSON results use **jq** on demand. Run `:checkhealth compos` to check both dependencies. Without jq, chat and tool summaries still work. Expanded output is a preview of up to 8 KiB. Large encoded values, binary content and media are omitted.
 
@@ -51,7 +61,7 @@ Tested with Neovim 0.12.2 and Compos 0.9.46 on macOS. The plugin uses built-in N
 ```lua
 return {
   'pscyk/compos.nvim',
-  cmd = { 'Compos', 'ComposJobs', 'ComposFolder', 'ComposRefresh', 'ComposClose' },
+  cmd = { 'Compos', 'ComposJobs', 'ComposFolder', 'ComposView', 'ComposRefresh', 'ComposClose' },
   opts = {},
 }
 ```
@@ -84,6 +94,7 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | `:Compos` or `:Compos Reading list` | Resume the dashboard or choose a named workspace |
 | `:ComposJobs` | Open the applications queue |
 | `:ComposFolder [directory]` | Reuse the group for a folder or prompt for a name |
+| `:ComposView summary\|info\|log` | Set the active transcript view |
 | `:ComposRefresh` | Fetch the current workspace and records |
 | `:ComposClose` | Close just this dashboard |
 | `:checkhealth compos` | Verify daemon capabilities and optional skill discovery |
