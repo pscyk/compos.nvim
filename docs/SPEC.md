@@ -33,7 +33,9 @@ The Agents view lists the selected group's conversations. Show parent and child 
 
 Use `C` to compose a new conversation or `i` to reply to a selected live chat. In Insert mode, Enter adds a line. Ctrl+S sends from either mode, and Normal mode Enter also sends. Escape followed by `q` hides the draft. Acknowledgment means the daemon accepted an operation. Read subsequent status and transcript updates to observe the outcome.
 
-Keep pending questions, permission decisions and unsent desktop input in Compos. A blocked turn may require opening the desktop. A confirmed `x` requests cancellation of the selected running turn. Only a later status change establishes that it stopped. Reading an archived conversation must leave its runtime untouched.
+Show a single notification on the first successful, visible workspace refresh with pending questions. Use the daemon's `questions-open` projection for filed questions and explicit task blockers only. It already excludes parent blockers covered by filed questions. Subsequent refreshes alert only on arrivals, changed questions and observed reopenings. Preserve per-workspace IDs and prompt hashes in memory across refreshes and tab changes. Failed or hidden refreshes must not consume or reset alerts.
+
+Keep question responses, permission decisions and unsent desktop input in Compos. A blocked turn may require opening the desktop. A confirmed `x` requests cancellation of the selected running turn. Only a later status change establishes that it stopped. Reading an archived conversation must leave its runtime untouched.
 
 ### Review and edit artifacts
 
@@ -102,6 +104,7 @@ Recording a submission writes a note and a confirmation log entry. Scan the log 
 | `state.lua` | Tab projection, filtering, counts and local navigation storage |
 | `layout.lua`, `view.lua`, `view_text.lua`, `style.lua` | Native windows, row and mouse targets, text layout, highlights and status lines |
 | `transcript.lua`, `chat_markdown.lua`, `tool_output.lua` | Chat layout, Tree-sitter inline marks and asynchronous jq decoding of expanded results |
+| `questions.lua` | Group transient notifications for new pending task questions without changing focus or creating chats |
 | `tasks.lua`, `chats.lua`, `files.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
 | `rpc.lua` | Socket selection, request framing, data encoding, deadlines, decoding and cleanup |
 

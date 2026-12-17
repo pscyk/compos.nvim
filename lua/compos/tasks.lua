@@ -183,6 +183,9 @@ local function scoped(group, body)
   ]]):format(str(group), body)
 end
 
+-- Compos groups blocked tasks with their filed questions. Reuse its list
+-- in the same RPC and ignore live chat and permission cards. An unavailable
+-- question list is distinct from a successful snapshot with no questions.
 function M.list_tasks(group, cb)
   if not group_id(group) then
     return cb('Select a workspace')
@@ -191,8 +194,18 @@ function M.list_tasks(group, cb)
     group,
     [[
     (let* ((all (todo-tasks))
-           (rows (filter (lambda (t) (equal? (plist-get t 'group) g)) all)))
-      (list 'ids (map (lambda (t) (plist-get t 'id)) all)
+           (rows (filter (lambda (t) (equal? (plist-get t 'group) g)) all))
+           (questions (and (boundp 'questions-open) (ignore-errors (lambda ()
+             (map (lambda (q)
+                    (let ((refs (plist-get q 'todos)))
+                      (list 'id (plist-get q 'id) 'question (plist-get q 'question)
+                            'task (if (eq? (plist-get q 'kind) 'blocked)
+                                      (plist-get q 'id) (and (pair? refs) (car refs))))))
+                  (filter (lambda (q)
+                            (and (equal? (plist-get q 'group) g)
+                                 (member (plist-get q 'kind) '(filed blocked))))
+                          (questions-open))))))))
+      (list 'questions questions 'ids (map (lambda (t) (plist-get t 'id)) all)
             'rows (map (lambda (t) (plist-put t 'dirty (todo--via-buffer? (plist-get t 'file)))) rows))) ]]
   )
   return rpc.request(expr, function(err, result)
@@ -210,7 +223,7 @@ function M.list_tasks(group, cb)
         t.id = 'missing/' .. tostring(t.from)
       end
     end
-    cb(nil, result.rows)
+    cb(nil, result.rows, result.questions)
   end)
 end
 

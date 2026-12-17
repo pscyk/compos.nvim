@@ -300,9 +300,9 @@ function C:refresh(force, after)
   self.serial = (self.serial or 0) + 1
   local serial, gen, gid = self.serial, self.generation, self.group.id
   self.refreshing = true
-  local remaining, problem = 2
+  local remaining, problem, questions = 2
   local function receive(field)
-    return function(err, val)
+    return function(err, val, open_questions)
       if gen ~= self.generation or serial ~= self.serial then
         return
       end
@@ -310,6 +310,9 @@ function C:refresh(force, after)
         problem = problem or err
       else
         self[field] = val
+        if field == 'tasks' then
+          questions = open_questions
+        end
       end
       remaining = remaining - 1
       if remaining ~= 0 then
@@ -347,6 +350,9 @@ function C:refresh(force, after)
       self:render()
       if self.chat and not self.chat.text then
         self:read_chat()
+      end
+      if not problem and gen == self.generation and serial == self.serial then
+        require('compos.questions').update(self, questions)
       end
     end
   end

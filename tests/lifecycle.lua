@@ -76,6 +76,54 @@ end
 -- A group can contain applications even when its name is not Job Applications.
 compos.open(jobs.name, 'Applied')
 assert(session.tab == 'Applied' and session.task.id == 'b')
+-- The entire question batch makes one notification even if the filtered
+-- board has no matching rows. Only successful, visible snapshots count.
+local notices = {}
+local old_notify, old_list = package.loaded.notify, tasks.list_tasks
+package.loaded.notify = {
+  notify = function(body, _, opts)
+    assert(opts.timeout >= 4000 and opts.hide_from_history)
+    table.insert(notices, body)
+  end,
+}
+local one = { id = 'one', question = 'Which day?', task = 'a' }
+local two = { id = 'two', question = 'Which time?', task = 'a' }
+local open = { one, one, two }
+tasks.list_tasks = function(id, cb)
+  cb(nil, roles, open)
+end
+local win = api.nvim_get_current_win()
+session:refresh(true)
+assert(#notices == 1 and notices[1]:find('2 questions') and notices[1]:find('2  Pending'))
+assert(api.nvim_get_current_win() == win and session.tab == 'Applied')
+open = { two, one }
+session:refresh(true)
+open = nil
+session:refresh(true)
+open = { one, two }
+session:refresh(true)
+assert(#notices == 1)
+open = {}
+session:refresh(true)
+open = { two }
+api.nvim_set_current_tabpage(original)
+session:refresh(true)
+assert(#notices == 1)
+api.nvim_set_current_tabpage(session.page)
+session:refresh(true)
+assert(#notices == 2 and notices[2]:find(two.question, 1, true))
+open = { two, { id = 'one', question = 'New prompt?', task = 'a' } }
+local old_chats = chats.list
+chats.list = function(_, cb)
+  cb('offline')
+end
+session:refresh(true)
+assert(#notices == 2)
+chats.list = old_chats
+session:refresh(true)
+assert(#notices == 3 and notices[3]:find('New prompt?', 1, true))
+tasks.list_tasks, package.loaded.notify = old_list, old_notify
+
 -- Repeated polls must leave unchanged window-local status bars alone.
 -- OptionSet also fires when the same string is assigned a second time.
 local writes = 0
