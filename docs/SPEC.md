@@ -91,7 +91,7 @@ The board derives mutually exclusive task categories before applying a filter. A
 | `done` | Closed | Applied with recognized evidence, otherwise Review |
 | `cancelled` | Closed | Closed |
 
-Recording a submission writes a note and a confirmation log entry. Scan the log backward for a Neovim or Taskdesk confirmation in the current cycle. A recorded transition from done or cancelled to todo excludes earlier evidence. Older records can also carry a submission note or a limited set of affirmative phrases. Check for negative wording before accepting this fallback. Free text can be ambiguous. Review the record if a classification looks wrong.
+Recording a submission writes a note and a confirmation log entry. Scan the log backward for a Neovim or Taskdesk confirmation in the current cycle. A recorded transition from done or cancelled to todo resets the earlier manual confirmation. A preserved note that explicitly records an employer portal confirming receipt can count again once the same task closes, unless the newer status contradicts it. Older records can also carry a submission note or a limited set of affirmative phrases. Check for negative wording before accepting this fallback. Free text can be ambiguous. Review the record if a classification looks wrong.
 
 ## Implementation boundaries
 
