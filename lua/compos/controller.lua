@@ -123,6 +123,9 @@ end
 
 -- Do not shift the user's transcript scroll position on background polls.
 function C:draw(pane)
+  if pane == 'detail' and self.permission_card then
+    require('compos.permission_ui').sync(self)
+  end
   if not self:active() or not layout.valid(self, pane) then
     return
   end
@@ -240,6 +243,7 @@ function C:read_chat()
     end
     if err then
       self.chat.parts = nil
+      self.chat.permission = nil
       self.chat.text = nil
       self.chat.read_error = 'Unable to read the current chat. ' .. err
     else
@@ -551,6 +555,9 @@ function C:detach()
   self.reviewing_answer = nil
   self.opened_tools = nil
   self.generation = self.generation + 1
+  if self.permission_card then
+    require('compos.permission_ui').sync(self)
+  end
   self.serial = (self.serial or 0) + 1
   self.read_serial = (self.read_serial or 0) + 1
   self.reading, self.refreshing, self.next_action = nil, nil, nil

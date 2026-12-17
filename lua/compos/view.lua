@@ -367,7 +367,7 @@ end
 local function conversation(f, c, s)
   local q = questions.current(s)
   local level = require('compos.chatbar').level(s)
-  if not q and present(c.message) then
+  if not q and not c.permission and present(c.message) then
     f:wrap(c.message, status(c, true)[2])
   end
   if c.truncated == true then
@@ -378,10 +378,18 @@ local function conversation(f, c, s)
     f:wrap(c.read_error, 'Error')
   elseif present(c.text) or (level == 'summary' and c.summary) then
     require('compos.transcript').render(f, c, s.opened_tools, level)
-  elseif not q then
+  elseif not q and not c.permission then
     message(f, 'No messages yet')
   end
-  if q then
+  if c.permission then
+    local p = c.permission
+    f:line()
+    f:rule()
+    f:line({ { 'PERMISSION REQUEST', 'Warn' } })
+    f:wrap(text.clean(p.title), 'Title')
+    f:wrap('Ctrl+C  Review permission', 'Mint')
+    f:wrap((p.allow and 'Ctrl+Y  Allow once    ' or '') .. (p.deny and 'Ctrl+N  Deny once' or ''), 'Dim')
+  elseif q then
     question_card(f, s, q, true)
   end
 end

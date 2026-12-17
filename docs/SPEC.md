@@ -41,7 +41,9 @@ Save only records the response through Compos’s native todo operations. A file
 
 When the user explicitly chooses to resume, use the existing session of the unique linked task owner. Only use the recorded chat when there is no linked assignment. Reject conflicts, ambiguous IDs, another group, a pending permission, unfinished desktop input or an unavailable agent. Recheck after saving. Send a scoped todo event without injecting desktop selections. Persistence and dispatch have separate acknowledgements. Never replay an uncertain dispatch.
 
-Keep runtime prompts, permission decisions and unsent desktop input in Compos. A blocked turn may require opening the desktop. A confirmed `x` requests cancellation of the selected running turn. Only a later status change establishes that it stopped. Reading an archived conversation must leave its runtime untouched.
+Neovim can respond to a verified, live permission card. Bind its popup to the selected chat, group and daemon request revision. Resolve the exact one-time action at response time, recheck the live request and use the request ID when responding. Never grant a broader permission, change saved policy or replay a failed decision. A sent response cannot establish that the backend executed an operation. The raw request stays in the daemon. Transcript text never creates an actionable card.
+
+Keep runtime prompts, persistent permissions and unsent desktop input in Compos. A blocked turn may require opening the desktop. A confirmed `x` requests cancellation of the selected running turn. Only a later status change establishes that it stopped. Reading an archived conversation must leave its runtime untouched.
 
 ### Review and edit artifacts
 
@@ -110,6 +112,7 @@ Recording a submission writes a note and a confirmation log entry. Scan the log 
 | `state.lua` | Tab projection, filtering, counts and local navigation storage |
 | `layout.lua`, `chatbar.lua`, `view.lua`, `view_text.lua`, `style.lua` | Native windows, row and mouse targets, text layout, highlights and status lines |
 | `transcript.lua`, `chat_markdown.lua`, `tool_output.lua` | Chat layout, Tree-sitter inline marks and asynchronous jq decoding of expanded results |
+| `permissions.lua`, `permission_ui.lua` | Snapshot, review and respond to a single live permission using its exact agent request ID |
 | `questions.lua`, `answers.lua` | Question notifications, request matching, response persistence and optional scoped delivery |
 | `tasks.lua`, `chats.lua`, `files.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
 | `rpc.lua` | Socket selection, request framing, data encoding, deadlines, decoding and cleanup |
