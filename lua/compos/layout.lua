@@ -75,6 +75,23 @@ local function status(s, pane)
       .. text
       .. 'hide',
   })[pane]
+  if s.tab == 'Files' and pane == 'board' then
+    hint = ' r '
+      .. text
+      .. 'rename  '
+      .. keys
+      .. 'd '
+      .. text
+      .. 'delete  '
+      .. keys
+      .. 'E '
+      .. text
+      .. 'tree  '
+      .. keys
+      .. 'R '
+      .. text
+      .. 'refresh'
+  end
   local label = ({
     rail = 'SPACES',
     board = 'BOARD',

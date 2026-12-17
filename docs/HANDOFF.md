@@ -19,12 +19,13 @@ The reference installation was Compos 0.9.46, commit `c0617e9d`, and Neovim 0.12
 
 Run `./scripts/preview.sh` from a worktree to try its UI in a fresh, separate Neovim process. It leaves the installed release untouched. A preview still connects to the configured daemon. For disposable tests, set `COMPOS_NVIM_SOCKET` and isolate `XDG_STATE_HOME`.
 
-Use a feature worktree branched from freshly fetched origin/main. Keep the main checkout clean. The runtime has no package-manager dependencies.
+Use a feature worktree branched from freshly fetched origin/main. Keep the main checkout clean. File management reuses an optional Snacks installation. Set `COMPOS_SNACKS` to its checkout path to run the file manager tests against a disposable folder with system Trash disabled for that test process.
 
 ```sh
 git fetch origin
 git worktree add ../compos.nvim-wt-next -b feat/next origin/main
 cd ../compos.nvim-wt-next
+export COMPOS_SNACKS="$HOME/.local/share/nvim/lazy/snacks.nvim"
 ./tests/run.sh
 ./scripts/test-daemon.sh
 ```

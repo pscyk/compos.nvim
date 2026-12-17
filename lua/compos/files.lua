@@ -79,19 +79,25 @@ function M.preview(group, file)
   return data:gsub('\r\n', '\n'):gsub('[%z\1-\8\11-\31]', ' ')
 end
 
-function M.edit(group, file, cb)
+function M.edit(group, file, cb, destination)
   local target, err = M.resolve(group, file.path)
   if not target or target ~= file.path or (uv.fs_stat(target) or {}).type ~= 'file' then
-    return cb(err or 'File changed. Refresh the list.')
+    return cb(not target and err or 'File changed. Refresh the list.')
   end
   local rpc = require('compos.rpc')
-  local code = '(let ((p ' .. rpc.str(target) .. ')) (and (buffer-known? p) (buffer-modified? p)))'
+  local function dirty_expr(path)
+    return '(let ((p ' .. rpc.str(path) .. ')) (and (buffer-known? p) (buffer-modified? p)))'
+  end
+  local code = dirty_expr(target)
+  if destination then
+    code = '(or ' .. code .. ' ' .. dirty_expr(destination) .. ')'
+  end
   rpc.request(code, function(e, dirty)
     if e then
       return cb(e)
     end
     if dirty then
-      return cb('Compos has unsaved edits here. Save them before opening in Neovim.')
+      return cb('Compos has unsaved edits here. Save them before continuing.')
     end
     if target ~= M.resolve(group, target) then
       return cb('File moved. Refresh the list.')
@@ -99,4 +105,10 @@ function M.edit(group, file, cb)
     cb(nil, target)
   end)
 end
+
+-- Keep atypical filenames literal and leave all dashboard panes attached.
+function M.tabedit(path)
+  vim.api.nvim_cmd({ cmd = 'tabedit', args = { path }, magic = { bar = false, file = false } }, {})
+end
+
 return M

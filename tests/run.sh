@@ -10,6 +10,9 @@ run tests/view.lua
 run tests/chat_views.lua
 run tests/tool_output.lua
 run tests/lifecycle.lua
+if [ -n "${COMPOS_SNACKS:-}" ]; then
+  run tests/file_actions.lua
+fi
 run tests/question_ui.lua
 run tests/permission_ui.lua
 if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then

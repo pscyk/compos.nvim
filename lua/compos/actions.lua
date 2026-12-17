@@ -135,7 +135,7 @@ local function edit(s)
       if err then
         return s:message(err, true)
       end
-      api.nvim_cmd({ cmd = 'tabedit', args = { path }, magic = { bar = false, file = false } }, {})
+      files.tabedit(path)
     end)
   )
 end
@@ -710,8 +710,11 @@ function M.maps(s, b, pane)
     layout.focus(s, 'board')
   end, 'focus board')
   map('r', function()
+    if pane ~= 'rail' and s.tab == 'Files' then
+      return require('compos.file_actions').modify(s, 'rename')
+    end
     s:connect()
-  end, 'refresh')
+  end, 'refresh or rename file')
   map('o', function()
     M.folder(s)
   end, 'open folder')
@@ -777,6 +780,14 @@ function M.maps(s, b, pane)
   if pane == 'rail' then
     return
   end
+  if pane == 'board' then
+    map('E', function()
+      if s.tab == 'Files' then
+        return require('compos.file_actions').explore(s)
+      end
+      vim.cmd.normal({ args = { vim.v.count1 .. 'E' }, bang = true })
+    end, 'open Snacks Explorer from Files')
+  end
   map('/', function()
     ask(s, 'Filter:', function(v)
       s.filter = v
@@ -810,16 +821,22 @@ function M.maps(s, b, pane)
     end
   end, 'note')
   map('R', function()
+    if s.tab == 'Files' then
+      return s:connect()
+    end
     local t = ensure_task(s)
     if t then
       ask(s, 'Rename:', function(v)
         update(s, t, { title = v })
       end, { default = t.title })
     end
-  end, 'rename')
+  end, 'rename task or refresh files')
   map('d', function()
+    if s.tab == 'Files' then
+      return require('compos.file_actions').modify(s, 'delete')
+    end
     complete(s)
-  end, 'complete or reopen')
+  end, 'complete task, reopen task or delete file')
   map('u', function()
     status(s)
   end, 'change state')

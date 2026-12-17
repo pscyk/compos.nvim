@@ -51,6 +51,8 @@ Browse Files from the group's working directory. Enter descends into a directory
 
 Use `e` to edit the actual file in a normal Neovim tab. Check for unsaved Compos edits before opening it. A changed or missing path aborts the open. Save with `:write`, then return to the dashboard. Asking about a file starts with its path in the draft. Save pending edits before asking the agent to read it.
 
+In Files, use `r` to rename a regular file, `d` to confirm deletion and `R` to refresh. The direct actions use Snacks' LSP-aware rename and Explorer trash handling. They recheck the selected entry, file identity and both editors' pending edits after prompting. `E` on the board opens a floating Snacks Explorer rooted at the workspace. It retains native folder and bulk operations. Closing the popup refreshes the listing without changing the editor's working directory.
+
 The check at open time cannot prevent a concurrent writer after the file opens. Normal Neovim change detection and conflict handling still apply. The file list shows the directory's contents. It cannot attribute a particular change to an agent.
 
 ### Maintain the applications checklist
@@ -114,7 +116,7 @@ Recording a submission writes a note and a confirmation log entry. Scan the log 
 | `transcript.lua`, `chat_markdown.lua`, `tool_output.lua` | Chat layout, Tree-sitter inline marks and asynchronous jq decoding of expanded results |
 | `permissions.lua`, `permission_ui.lua` | Snapshot, review and respond to a single live permission using its exact agent request ID |
 | `questions.lua`, `answers.lua` | Question notifications, request matching, response persistence and optional scoped delivery |
-| `tasks.lua`, `chats.lua`, `files.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
+| `tasks.lua`, `chats.lua`, `files.lua`, `file_actions.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
 | `rpc.lua` | Socket selection, request framing, data encoding, deadlines, decoding and cleanup |
 
 The Lua entry points are `setup(opts)`, `open(target, tab)`, `folder(path)`, `jobs()`, `refresh()`, `close()` and `status()`. The status snapshot exposes navigation, counts, connectivity, busy state and errors for integrations. Keep transient controller tables private. The view consumes snapshots and returns selectable item positions. It performs no RPC.
@@ -181,7 +183,7 @@ In 0.9.46 the native desktop helper `agent-send-msg!` builds `agent-editor-conte
 
 1. Fetch group summaries on connection and manual refresh. After choosing a group, issue todo and chat reads independently. Capture the workspace generation and request sequence. Ignore obsolete results, including a late response after switching away and back.
 2. While the dashboard is active, poll lists on the configured refresh interval and read the selected live chat more frequently. The default list interval is 4.5 seconds, with a one-second timer for chat updates and a 15-second request timeout. Avoid overlapping ordinary refreshes and transcript reads. Recheck the group and chat before painting. A hidden tab pauses polling and leaves the agent alone.
-3. Keep the most recent rows available on a read error and show the connection state. A partial refresh can contain rows from different moments. Disable writes while offline. Reconnect on subsequent reads or with `r`.
+3. Keep the most recent rows available on a read error and show the connection state. A partial refresh can contain rows from different moments. Disable writes while offline. Reconnect on subsequent reads or with `r` outside Files and `R` in Files.
 4. Permit one client mutation at a time. Confirm consequential actions, revalidate stale targets on the daemon and refresh after acknowledgment. A Scheme evaluation can have side effects before an error. Locks protect specific operations and provide no general rollback.
 5. Preserve a draft on failure. On success, clear only the submitted version. A later edit or a newly selected conversation must survive a late acknowledgment.
 6. A connection error before dispatch and a lost reply after dispatch have different implications. After dispatch, report an unknown outcome and read back the native record before considering another attempt. Never automatically replay a write. A client timeout does not cancel daemon work.
