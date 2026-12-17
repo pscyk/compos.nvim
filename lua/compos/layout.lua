@@ -41,6 +41,7 @@ end
 local function status(s, pane)
   local keys = '%#ComposStatusKey#'
   local text = '%#ComposStatus#'
+  local answering = s.compose and s.compose.question
   local hint = ({
     rail = ' Tab ' .. text .. 'focus  ' .. keys .. 'o ' .. text .. 'folder',
     board = ' h/l '
@@ -58,12 +59,13 @@ local function status(s, pane)
       .. '? '
       .. text
       .. 'keys',
-    detail = s.chat
-        and (' Enter ' .. text .. 'tools  ' .. keys .. 'i ' .. text .. 'reply  ' .. keys .. 'q ' .. text .. 'back')
+    detail = require('compos.questions').current(s)
+        and (' i ' .. text .. 'answer  ' .. keys .. 'q ' .. text .. 'back')
+      or s.chat and (' Enter ' .. text .. 'tools  ' .. keys .. 'i ' .. text .. 'reply  ' .. keys .. 'q ' .. text .. 'back')
       or ' i ' .. text .. 'chat  ' .. keys .. 'e ' .. text .. 'edit  ' .. keys .. 'q ' .. text .. 'back',
     composer = ' Ctrl+s '
       .. text
-      .. 'send  '
+      .. (answering and 'review  ' or 'send  ')
       .. keys
       .. 'Esc '
       .. text
@@ -73,7 +75,12 @@ local function status(s, pane)
       .. text
       .. 'hide',
   })[pane]
-  local label = ({ rail = 'SPACES', board = 'BOARD', detail = 'DETAIL', composer = 'DRAFT' })[pane]
+  local label = ({
+    rail = 'SPACES',
+    board = 'BOARD',
+    detail = 'DETAIL',
+    composer = answering and 'ANSWER' or 'DRAFT',
+  })[pane]
   return '%#ComposStatusActive# ' .. label .. ' ' .. keys .. hint .. '%=' .. text .. ' '
 end
 

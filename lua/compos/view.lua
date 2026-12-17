@@ -3,6 +3,7 @@
 local text = require('compos.view_text')
 local api = vim.api
 local style = require('compos.style')
+local questions = require('compos.questions')
 local M = {}
 
 local function present(s)
@@ -304,11 +305,40 @@ local function field(f, label, value, face)
   end
 end
 
+-- Put the prompt below the transcript so it stays visible while following
+-- a long conversation, including a chat with no previous messages.
+local function question_card(f, s, q, show_prompt)
+  local destination = questions.destination(s, q)
+  f:line()
+  f:rule()
+  f:pair({ 'NEEDS YOUR ANSWER', 'Warn' }, { 'i  answer', 'Mint' })
+  if show_prompt then
+    f:wrap(q.question, 'Title')
+  end
+  for i, option in ipairs(q.options or {}) do
+    f:wrap(('%d. %s'):format(i, option[1]), 'Cyan')
+    if present(option[2]) then
+      f:wrap(option[2], 'Dim', '   ')
+    end
+  end
+  f:line()
+  if destination then
+    f:wrap('Linked agent · ' .. chat_title(destination), 'Dim')
+    f:wrap('Ctrl+s to review. Save only or resume this agent.', 'Mint')
+  else
+    f:wrap('Ctrl+s to review and save without resuming an agent.', 'Mint')
+  end
+end
+
 local function task(f, t, s)
   local st = status(t)
   detail_header(f, name(t.project, 'Task'), name(t.title, 'Untitled task'), { st[3] .. ' ' .. st[1], st[2] })
   if present(t.id) then
     f:line({ { t.id, 'Muted' } })
+  end
+  local q = questions.current(s)
+  if q then
+    question_card(f, s, q, q.kind == 'blocked')
   end
   if t.project == 'applications' and t.state == 'done' and t.applied ~= true then
     f:wrap('Task complete · submission unconfirmed', 'Warn')
@@ -334,7 +364,8 @@ local function task(f, t, s)
   end
 end
 
-local function conversation(f, c, opened)
+local function conversation(f, c, s)
+  local q = questions.current(s)
   local st = status(c, true)
   detail_header(f, 'Chat', chat_title(c), { st[3] .. ' ' .. st[1], st[2] })
   local meta = {}
@@ -346,18 +377,21 @@ local function conversation(f, c, opened)
   if #meta > 0 then
     f:wrap(table.concat(meta, ' · '), 'Dim')
   end
-  if present(c.message) then
+  if not q and present(c.message) then
     f:wrap(c.message, st[2])
   end
   if c.truncated == true then
     f:line({ { 'Earlier messages omitted', 'Muted' } })
   end
   f:line()
-  if not present(c.text) then
+  if present(c.text) then
+    require('compos.transcript').render(f, c, s.opened_tools)
+  elseif not q then
     message(f, 'No messages yet')
-    return
   end
-  require('compos.transcript').render(f, c, opened)
+  if q then
+    question_card(f, s, q, true)
+  end
 end
 
 local function file(f, item)
@@ -388,7 +422,7 @@ end
 
 local function detail(f, s)
   if s.chat then
-    conversation(f, s.chat, s.opened_tools)
+    conversation(f, s.chat, s)
   elseif s.task then
     task(f, s.task, s)
   elseif s.file then

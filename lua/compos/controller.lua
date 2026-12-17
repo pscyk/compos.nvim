@@ -91,7 +91,11 @@ function C:select(item)
     elseif item.kind == 'chat' then
       local row = get(self.chats, item.id)
       if row then
-        self.chat = vim.tbl_extend('force', self.chat or {}, row)
+        -- Carry only the transcript across list snapshots. A resolved
+        -- question no longer has a kind or prompt to overwrite the old one.
+        local old = self.chat or {}
+        self.chat =
+          vim.tbl_extend('force', { text = old.text, parts = old.parts, truncated = old.truncated }, row)
         if changed then
           self:read_chat()
         end
@@ -260,6 +264,7 @@ function C:switch(group, initial_tab)
   self.reconnect = nil
   self.group = group
   self.directory = nil
+  self.questions = nil
   self.tasks, self.chats, self.files, self.filter = {}, {}, {}, ''
   self.error, self.notice = nil, nil
   self.opened_tools = nil
@@ -344,6 +349,7 @@ function C:refresh(force, after)
           self.files, self.error = files.list(self.group, self.directory)
         end
       end
+      self.questions = not problem and questions or nil
       if after and not problem then
         after()
       end
@@ -522,6 +528,7 @@ function C:open(target, tab, after)
 end
 
 function C:detach()
+  self.reviewing_answer = nil
   self.opened_tools = nil
   self.generation = self.generation + 1
   self.serial = (self.serial or 0) + 1

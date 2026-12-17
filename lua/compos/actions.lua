@@ -2,6 +2,8 @@ local api = vim.api
 local layout = require('compos.layout')
 local tasks = require('compos.tasks')
 local chats = require('compos.chats')
+local questions = require('compos.questions')
+local view_text = require('compos.view_text')
 local prompts = require('compos.prompts')
 local files = require('compos.files')
 local M = {}
@@ -365,11 +367,17 @@ local function compose(s, kind)
   end
   local t, chat, file = s.task, s.chat, s.file
   local initial, title, id, task_id = ''
+  if kind == 'ask' and (s.busy or not s.selected or (s.tab == 'Agents' and not chat)) then
+    return s:message('Select a loaded task or chat before replying.', true)
+  end
+  local question = kind == 'ask' and questions.current(s) or nil
   local key = s.group.id .. '/' .. kind
   if not s.online then
     return s:message('Reconnect before starting a draft.', true)
   end
-  if kind == 'fill' then
+  if question then
+    title = question.question
+  elseif kind == 'fill' then
     t = ensure_task(s)
     if not t then
       return
@@ -385,12 +393,24 @@ local function compose(s, kind)
     initial, title = prompts.search(), 'Job search'
   elseif kind == 'ask' then
     if chat then
+      if chat.kind == 'permission' or chat.attention then
+        return s:message('This live request needs a response in desktop Compos.', true)
+      end
+      if chat.state == 'blocked' then
+        return s:message('Open the exact question in Tasks, or check M-x questions in Compos.', true)
+      end
       if chat.state == 'archived' then
         return s:message('Archive is read-only. C creates a new chat.', true)
       end
       id = chat.id
       title = chat.title
     elseif t then
+      if
+        vim.tbl_contains(t.tags or {}, 'question')
+        or (t.state == 'blocked' and vim.startswith(t.status or '', 'Blocked on your answer: '))
+      then
+        return s:message('No open question here. Refresh with r to check its status.', true)
+      end
       task_id = t.id
       title = t.title
     elseif file then
@@ -401,13 +421,15 @@ local function compose(s, kind)
   if task_id and (not tasks.valid_id(task_id) or t.dirty or t.duplicate_id) then
     return s:message('Resolve the task in Compos first.', true)
   end
-  key = key .. '/' .. (task_id or id or (kind == 'ask' and file and file.path) or '')
+  key = question and questions.key(s.group.id, question)
+    or key .. '/' .. (task_id or id or (kind == 'ask' and file and file.path) or '')
   s:save_draft()
   s.compose = {
     key = key,
     gid = s.group.id,
     id = id,
     task_id = task_id,
+    question = question,
     title = title,
     expected_state = task_id and t.state,
     anchor = kind ~= 'new' and kind ~= 'search' and s.selected and vim.deepcopy(s.selected) or nil,
@@ -426,10 +448,60 @@ local function compose(s, kind)
   layout.focus(s, 'composer')
   local count = api.nvim_buf_line_count(b)
   api.nvim_win_set_cursor(s.wins.composer, { count, #api.nvim_buf_get_lines(b, count - 1, count, false)[1] })
-  s:message((id and 'Reply · ' or 'New chat · ') .. (title or s.group.name))
+  s:message((question and 'Answer · ' or id and 'Reply · ' or 'New chat · ') .. (title or s.group.name))
   if initial == '' and not s.drafts[key] then
     vim.cmd('startinsert!')
   end
+end
+
+local function review_answer(s, d, tick, submit)
+  local q = d.question
+  local function valid()
+    if
+      s.compose ~= d
+      or not layout.valid(s, 'composer')
+      or tick ~= api.nvim_buf_get_changedtick(s.buffers.composer)
+    then
+      return false
+    end
+    local current = questions.current(s)
+    if not current or current.id ~= q.id or current.revision ~= q.revision then
+      s:message(
+        'This question changed or closed. Your draft was kept. Reopen the question to review it.',
+        true
+      )
+      return false
+    end
+    return true
+  end
+  if s.reviewing_answer or not valid() then
+    return
+  end
+  local destination = questions.destination(s, q)
+  local choices = { 'Save answer only' }
+  if destination then
+    table.insert(choices, 'Save and resume · ' .. view_text.clean(destination.title))
+  end
+  table.insert(choices, 'Cancel')
+  s.reviewing_answer = d
+  vim.ui.select(choices, {
+    prompt = view_text.fit(view_text.clean(q.question), 76),
+  }, function(choice)
+    if s.reviewing_answer ~= d then
+      return
+    end
+    s.reviewing_answer = nil
+    if not choice or choice == 'Cancel' or not s:active() or s.writing or not valid() then
+      return
+    end
+    local answer = vim.deepcopy(q)
+    if destination and choice == choices[2] then
+      answer.resume = destination.id
+    elseif choice ~= choices[1] then
+      return
+    end
+    submit(answer)
+  end)
 end
 
 local function send(s)
@@ -453,50 +525,64 @@ local function send(s)
   end
   local tick = api.nvim_buf_get_changedtick(s.buffers.composer)
   vim.cmd('stopinsert')
-  s:write(function(cb)
-    chats.send(
-      d.gid,
-      d.id,
-      outgoing,
-      { title = d.title, task_id = d.task_id, expected_state = d.expected_state },
-      function(err, result)
-        -- Acknowledgement may arrive after the user left this workspace.
+  local function submit(answer)
+    s:write(function(cb)
+      local function ack(err, result)
         if not err and s.drafts[d.key] == text then
           s.drafts[d.key] = nil
         end
         cb(err, result)
       end
-    )
-  end, function(result)
-    -- A draft may have been hidden and reopened while Compos was replying.
-    -- Clear the accepted version only. Never discard an intervening edit.
-    local current = s.compose
-    local same_version = current
-      and current.key == d.key
-      and (
-        (current == d and tick == api.nvim_buf_get_changedtick(s.buffers.composer))
-        or (
-          current ~= d
-          and current.loaded_tick == api.nvim_buf_get_changedtick(s.buffers.composer)
-          and table.concat(api.nvim_buf_get_lines(s.buffers.composer, 0, -1, false), '\n') == text
-        )
+      if answer then
+        return require('compos.answers').send(d.gid, answer, text, ack)
+      end
+      chats.send(
+        d.gid,
+        d.id,
+        outgoing,
+        { title = d.title, task_id = d.task_id, expected_state = d.expected_state },
+        ack
       )
-    if same_version then
-      s:hide_compose()
-      s.drafts[d.key] = nil
-    else
-      s:save_draft()
-      if s.drafts[d.key] == text then
+    end, function(result)
+      -- A draft may have been hidden and reopened while Compos was replying.
+      -- Clear the accepted version only. Never discard an intervening edit.
+      local current = s.compose
+      local same_version = current
+        and current.key == d.key
+        and (
+          (current == d and tick == api.nvim_buf_get_changedtick(s.buffers.composer))
+          or (
+            current ~= d
+            and current.loaded_tick == api.nvim_buf_get_changedtick(s.buffers.composer)
+            and table.concat(api.nvim_buf_get_lines(s.buffers.composer, 0, -1, false), '\n') == text
+          )
+        )
+      if same_version then
+        s:hide_compose()
         s.drafts[d.key] = nil
+      else
+        s:save_draft()
+        if s.drafts[d.key] == text then
+          s.drafts[d.key] = nil
+        end
       end
-    end
-    s:refresh(true, function()
-      if not s.composing then
-        open_chat(s, result.id)
+      if answer then
+        s.notice = result.message
+        s:refresh(true)
+        return
       end
-      s.notice = 'Message ' .. (result.delivery or 'accepted') .. ' · ' .. (result.title or result.id)
+      s:refresh(true, function()
+        if not s.composing then
+          open_chat(s, result.id)
+        end
+        s.notice = 'Message ' .. (result.delivery or 'accepted') .. ' · ' .. (result.title or result.id)
+      end)
     end)
-  end)
+  end
+  if d.question then
+    return review_answer(s, d, tick, submit)
+  end
+  submit()
 end
 
 local function assign(s)

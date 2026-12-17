@@ -35,7 +35,13 @@ Use `C` to compose a new conversation or `i` to reply to a selected live chat. I
 
 Show a single notification on the first successful, visible workspace refresh with pending questions. Use the daemon's `questions-open` projection for filed questions and explicit task blockers only. It already excludes parent blockers covered by filed questions. Subsequent refreshes alert only on arrivals, changed questions and observed reopenings. Preserve per-workspace IDs and prompt hashes in memory across refreshes and tab changes. Failed or hidden refreshes must not consume or reset alerts.
 
-Keep question responses, permission decisions and unsent desktop input in Compos. A blocked turn may require opening the desktop. A confirmed `x` requests cancellation of the selected running turn. Only a later status change establishes that it stopped. Reading an archived conversation must leave its runtime untouched.
+For an open task question, `i` drafts an answer keyed by workspace, question ID and a hash of the native task rendering. In a chat, require a unique match on both the recorded chat ID and displayed prompt. A live runtime request cannot use this path. A question row binds directly to its task ID. Show the prompt, options and eligible recipient. On Ctrl+s present an explicit review menu. Never infer an answer from a typed message addressed to a different turn.
+
+Save only records the response through Compos’s native todo operations. A filed question is closed and its referenced tasks receive a note. A direct task blocker returns to todo. Revalidate the workspace, original question, revision, state and references under the todo lock. These writes are not a rollback transaction. If interrupted, check the task before retrying.
+
+When the user explicitly chooses to resume, use the existing session of the unique linked task owner. Only use the recorded chat when there is no linked assignment. Reject conflicts, ambiguous IDs, another group, a pending permission, unfinished desktop input or an unavailable agent. Recheck after saving. Send a scoped todo event without injecting desktop selections. Persistence and dispatch have separate acknowledgements. Never replay an uncertain dispatch.
+
+Keep runtime prompts, permission decisions and unsent desktop input in Compos. A blocked turn may require opening the desktop. A confirmed `x` requests cancellation of the selected running turn. Only a later status change establishes that it stopped. Reading an archived conversation must leave its runtime untouched.
 
 ### Review and edit artifacts
 
@@ -104,7 +110,7 @@ Recording a submission writes a note and a confirmation log entry. Scan the log 
 | `state.lua` | Tab projection, filtering, counts and local navigation storage |
 | `layout.lua`, `view.lua`, `view_text.lua`, `style.lua` | Native windows, row and mouse targets, text layout, highlights and status lines |
 | `transcript.lua`, `chat_markdown.lua`, `tool_output.lua` | Chat layout, Tree-sitter inline marks and asynchronous jq decoding of expanded results |
-| `questions.lua` | Group transient notifications for new pending task questions without changing focus or creating chats |
+| `questions.lua`, `answers.lua` | Question notifications, request matching, response persistence and optional scoped delivery |
 | `tasks.lua`, `chats.lua`, `files.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
 | `rpc.lua` | Socket selection, request framing, data encoding, deadlines, decoding and cleanup |
 

@@ -1,8 +1,60 @@
--- A transient notice, independent of the board's filters and chat selection.
--- Keep IDs per workspace for this Neovim session only. A question can be
--- filed twice with new notes without needing another alert.
+-- Native question identity, routing and workspace notifications.
 local text = require('compos.view_text')
 local M = {}
+
+-- chat-state presents a single cached prompt, not its question ID. Match
+-- both the recorded chat and the prompt; ambiguous rows must use Tasks.
+function M.current(s)
+  local c, task = s.chat, s.task
+  if c and (c.kind ~= 'question' or c.attention) then
+    return
+  end
+  local found
+  for _, q in ipairs(s.questions or {}) do
+    if (task and task.id == q.id) or (c and q.chat == c.id and c.message == q.question) then
+      if found then
+        return nil
+      end
+      found = q
+    end
+  end
+  return found
+end
+
+-- The filing chat may be a blank desktop buffer. Offer the linked task's
+-- owner when unique and verify it again on the daemon at commit time.
+function M.destination(s, q)
+  local owner
+  local ids = q.kind == 'blocked' and { q.id } or q.todos
+  for _, id in ipairs(ids) do
+    local task
+    for _, item in ipairs(s.tasks) do
+      if item.id == id then
+        task = item
+        break
+      end
+    end
+    if not task or task.dirty or task.duplicate_id then
+      return
+    end
+    if task.assignee then
+      if owner and owner ~= task.assignee then
+        return
+      end
+      owner = task.assignee
+    end
+  end
+  owner = owner or q.chat
+  for _, chat in ipairs(s.chats) do
+    if chat.id == owner and chat.can_resume and not chat.attention and chat.kind ~= 'permission' then
+      return chat
+    end
+  end
+end
+
+function M.key(gid, q)
+  return gid .. '/answer/' .. q.id .. '/' .. q.revision
+end
 
 local function show(group, tasks, pending)
   local titles = {}
@@ -38,7 +90,7 @@ local function show(group, tasks, pending)
       end
     end
   end
-  lines[#lines + 1] = 'Answer in Compos with M-x questions'
+  lines[#lines + 1] = 'Press i on a question to answer'
   local title = 'Compos · ' .. text.fit(text.clean(group.name), 28)
   local ok, notify = pcall(require, 'notify')
   if ok then
@@ -51,7 +103,7 @@ local function show(group, tasks, pending)
       end,
     })
   else
-    vim.notify(title .. ' · ' .. lines[1] .. ' · M-x questions', vim.log.levels.INFO)
+    vim.notify(title .. ' · ' .. lines[1] .. ' · i to answer', vim.log.levels.INFO)
   end
 end
 
