@@ -1,0 +1,155 @@
+local api = vim.api
+local rpc = require('compos.rpc')
+local layout = require('compos.layout')
+local M = {}
+local session
+local defaults =
+  { refresh_ms = 4500, chat_ms = 1000, timeout_ms = 15000, default_workspace = 'Job Applications' }
+
+local function attach(s)
+  local id = api.nvim_create_augroup('ComposNvim', { clear = true })
+  local function on(names, fn)
+    api.nvim_create_autocmd(names, { group = id, callback = fn })
+  end
+  on('CursorMoved', function(ev)
+    local pane = vim.b[ev.buf].compos_pane
+    if pane and s.buffers[pane] == ev.buf then
+      require('compos.actions').on_cursor(s, pane)
+    end
+  end)
+  on('TabLeave', function()
+    if layout.active(s) then
+      s:save_draft()
+      require('compos.state').save(s.memory)
+    end
+  end)
+  on('TabEnter', function()
+    if s:active() then
+      vim.schedule(function()
+        if s:active() then
+          layout.resize(s)
+          s:render()
+          s.next_sync = 0
+          s:tick()
+        end
+      end)
+    end
+  end)
+  on({ 'VimResized', 'WinResized' }, function()
+    if not s.sizing and s:active() and not s.resize_pending then
+      s.resize_pending = true
+      local cols = vim.o.columns
+      vim.schedule(function()
+        s.resize_pending = false
+        if not s:active() then
+          return
+        end
+        if s.cols ~= cols then
+          layout.resize(s)
+          s.cols = cols
+        end
+        s:render()
+      end)
+    end
+  end)
+  on({ 'TabClosed', 'WinClosed', 'BufWinLeave' }, function()
+    if s.sizing or not s.page then
+      return
+    end
+    vim.schedule(function()
+      if not s.page or s.sizing then
+        return
+      end
+      if not api.nvim_tabpage_is_valid(s.page) or not layout.valid(s, 'board') then
+        s:detach()
+        layout.cleanup(s)
+      elseif s.composing and not layout.valid(s, 'composer') then
+        s:hide_compose()
+      end
+    end)
+  end)
+  on('VimLeavePre', function()
+    if s.page then
+      s:detach()
+    end
+  end)
+end
+
+function M.setup(opts)
+  local cfg = vim.tbl_extend('force', defaults, opts or {})
+  cfg.refresh_ms = math.max(1000, cfg.refresh_ms)
+  cfg.chat_ms = math.max(300, cfg.chat_ms)
+  if session and session.page then
+    error('Close the Compos tab before reconfiguring')
+  end
+  rpc.setup(cfg)
+  session = require('compos.controller').new(cfg)
+  attach(session)
+end
+
+local function client()
+  if not session then
+    M.setup()
+  end
+  return session
+end
+
+function M.open(target, tab)
+  local s = client()
+  if s.writing then
+    return vim.notify('A Compos action is still pending', vim.log.levels.WARN)
+  end
+  s:open(target, tab)
+end
+
+function M.jobs()
+  M.open('Job Applications', 'Pending')
+end
+function M.folder(path)
+  local s = client()
+  if s.writing then
+    return
+  end
+  local expanded = path and path ~= '' and vim.fs.normalize(path, { expand_env = false }) or vim.fn.getcwd()
+  local abs = vim.uv.fs_realpath(expanded)
+  if not abs or vim.fn.isdirectory(abs) == 0 then
+    return vim.notify('Choose an existing folder', vim.log.levels.WARN)
+  end
+  s:open(nil, nil, function()
+    require('compos.actions').folder(s, abs)
+  end)
+end
+
+function M.close()
+  if session and session:active() and not session.writing then
+    session:detach()
+    layout.close(session)
+  end
+end
+
+function M.status()
+  if not session then
+    return { active = false }
+  end
+  local s = session
+  return {
+    active = s:active() or false,
+    online = s.online,
+    group = s.group and s.group.name,
+    tab = s.tab,
+    selected = s.selected and vim.deepcopy(s.selected),
+    busy = s.busy or s.writing or false,
+    counts = vim.deepcopy(s.counts or {}),
+    error = s.error,
+  }
+end
+
+function M.refresh()
+  if session and session:active() then
+    session:connect()
+  else
+    M.open()
+  end
+end
+
+return M

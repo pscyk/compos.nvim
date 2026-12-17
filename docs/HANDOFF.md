@@ -1,0 +1,81 @@
+# Engineering handoff
+
+## Start in one minute
+
+1. Start the existing Compos daemon. Check `:checkhealth compos` from a fresh Neovim process.
+2. Run `:ComposJobs` or `:ComposFolder`. Use `j/k` for rows and `h/l` for views. Confirm you see the expected workspace before assigning anything.
+3. Open **Agents**, select a conversation and press `i`. Type a question, then press Escape and `q` to leave it unsent. Return to the same chat and press `i`. The draft should still be there.
+4. In a disposable workspace, use `c` to create a task, `N` to add a note and `d` to close it. Check the desktop's Todo view. Both clients read the same native record.
+
+Read the [product and protocol spec](SPEC.md) for acceptance criteria. Use the [GitHub issue tracker](https://github.com/pscyk/compos.nvim/issues) for active work.
+
+## Ownership
+
+The only shipped changes are in this client. No Compos fork, migration, extra service, database or hosted endpoint is required. The client reads the user-selected local daemon. It neither starts the daemon nor installs or changes the user's model configuration. The desktop retains ownership of agent sessions, permission cards, interactive questions and browser skills.
+
+The reference installation was Compos 0.9.46, commit `c0617e9d`, and Neovim 0.12.2 on macOS. Upstream main at implementation time was `e0911db5`. The client is coupled to the Scheme APIs in [the reference release](https://github.com/svs/compos/tree/v0.9.46), including private helpers. Treat new releases as compatibility work until the integration suite passes.
+
+## Development loop
+
+Use a feature worktree branched from freshly fetched origin/main. Keep the main checkout clean. The runtime has no package-manager dependencies.
+
+```sh
+git fetch origin
+git worktree add ../compos.nvim-wt-next -b feat/next origin/main
+cd ../compos.nvim-wt-next
+./tests/run.sh
+./scripts/test-daemon.sh
+```
+
+The first command suite runs RPC, view and lifecycle tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs all six suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
+
+**Never point the integration suites at a working daemon.** They create groups and test files, install a stub connector and modify summary and compaction behavior in the disposable process. A fixture deliberately creates conflicting IDs. Tests verify the temporary home before writing. The native RPC socket is privileged. Keep it local.
+
+Run manually from a worktree against an already running disposable daemon:
+
+```sh
+COMPOS_NVIM_SOCKET=/path/to/test/state/sock \
+  nvim -u NONE -i NONE -n --cmd 'set rtp^=.' -c 'runtime plugin/compos.lua' -c Compos
+```
+
+Formatting uses StyLua and the tracked `.stylua.toml`. Run `stylua --check lua plugin tests` before merging. The test entry point uses Neovim's Lua runtime.
+
+## Verification record
+
+| Check | Evidence and scope |
+| --- | --- |
+| Read-only compatibility | Listed real groups and task states through the same local Unix socket used by the desktop. No live application was started by a test. |
+| Real chat | In a private test workspace an agent accepted a prompt, Neovim exited, and a later client read the completed reply. A separate assigned task returned the requested reply and saved its review through Compos. These are small connectivity checks. |
+| Native UI | Exercised the board in a detached terminal, including resizing, composing and sending a follow-up to a local scripted backend. The README image comes from a terminal capture of that fixture. |
+| Model choice | The build team used persistent effort for longer implementation and audit work. The client follows daemon routing. An early isolated experiment explicitly tested persistent effort, then the override was removed. |
+| Independent review | The Codex account rejected the requested Neon model at xhigh. The fallback reviewer ran on GPT-6.3 Astra at xhigh. The review found cross-workspace prompt context and two callback races. Both paths have regression coverage. |
+| Configuration | A copy of the existing Lazy.nvim and Carbonfox setup loaded the client via the site path. No edit to the user's Neovim git checkout is needed. |
+
+## Failure guide
+
+| Symptom | Check first |
+| --- | --- |
+| Offline | Check `:checkhealth compos`, the effective socket path and Compos daemon status. The dashboard can retry reads. It never repeats a failed mutation. |
+| Unknown result | Reopen the task or chat and check the native record before trying a write again. A timeout cannot prove a rejected operation. |
+| Agent not starting | Set the working folder in Compos. Resolve dirty task files, conflicting assignees and existing drafts there. Look for a pending permission or question. |
+| Stale conversation | Inspect the desktop runtime and archive. Restoring a conversation is distinct from resuming the original model session. |
+| Different Applied counts | The Neovim view requires affirmative evidence. A desktop plugin that treats every completed application as submitted can overcount. Keep eligibility research in Review. |
+| Dashboard command missing | Check `:verbose command ComposJobs` and `:set runtimepath?`. The old standalone job reader can define the same command if manually sourced. Avoid loading it alongside this plugin. |
+| Form skill unavailable | The skill must exist in the selected Compos instance. The Neovim client drafts the request. It cannot provide browser credentials, grant approvals or confirm submission on its own. |
+
+## Installation and rollback
+
+Build from a clean detached worktree at the merged commit. Run `./scripts/install-local.sh` there. It copies runtime files, docs and the launcher into a versioned user data directory and installs three links. The data root defaults to `~/.local/share`. The installed links are `nvim/site/lua/compos`, `nvim/site/plugin/compos.lua` and `~/.local/bin/compos-nvim`. A fresh editor uses the release selected by `compos.nvim/current`.
+
+Reinstall a previous clean commit to roll back. For removal, inspect each link with `readlink` and unlink only links targeting this installation. Leave daemon state and workspace folders untouched. The Neovim navigation cache lives in `stdpath('state')/compos.nvim`. Removing that cache resets saved navigation only.
+
+## Next maintainer
+
+- [#6](https://github.com/pscyk/compos.nvim/issues/6) covers structured questions and approvals. Preserve explicit human decisions and immutable request IDs.
+- [#7](https://github.com/pscyk/compos.nvim/issues/7) covers paged history and safe archive resume.
+- [#8](https://github.com/pscyk/compos.nvim/issues/8) covers conflict handling once a native file has been opened.
+- [#9](https://github.com/pscyk/compos.nvim/issues/9) covers push events and resumable snapshots. Preserve the current client as a fallback.
+
+### Paste-ready continuation
+
+> Continue work on pscyk/compos.nvim from a fresh feature worktree. Read docs/SPEC.md, docs/HANDOFF.md and the open issues. Reproduce the issue you choose against an isolated Compos daemon before making changes. Keep task state and agent routing in Compos. Preserve Neovim input and never move the desktop frame or copy its selection into model prompts. Test fragmented replies, stale IDs, retries and keyboard navigation. Run the full disposable suite, document any daemon version constraint and link the issue in your PR. Do not submit a real application or message anyone as a test.

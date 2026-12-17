@@ -1,0 +1,240 @@
+-- nvim --headless -u NONE -i NONE -n --cmd 'set rtp^=.' -l tests/lifecycle.lua
+-- The daemon and navigation storage are mocked. Actual tabs, mappings and
+-- autocommands exercise Neovim's close, resize and callback ordering.
+local api = vim.api
+local compos = require('compos')
+local controller = require('compos.controller')
+local layout = require('compos.layout')
+local tasks = require('compos.tasks')
+local chats = require('compos.chats')
+local state = require('compos.state')
+require('compos.rpc').request = function()
+  error('Unexpected daemon request')
+end
+state.load = function()
+  return { groups = {} }
+end
+state.save = function()
+  return true
+end
+
+local jobs = { id = 'grp:one', name = 'Openings', dir = '' }
+local other = { id = 'grp:two', name = 'Practice', dir = '' }
+local groups = { jobs, other }
+local roles = {
+  { id = 'a', title = 'Pending', project = 'applications', state = 'todo' },
+  { id = 'b', title = 'Earlier', project = 'applications', state = 'done', applied = true },
+  { id = 'c', title = 'Later', project = 'applications', state = 'done', applied = true },
+}
+local thread = { id = 'chat:one', title = 'Original', state = 'done' }
+tasks.list = function(cb)
+  cb(nil, groups)
+end
+tasks.list_tasks = function(id, cb)
+  cb(nil, id == jobs.id and roles or {})
+end
+chats.list = function(_, cb)
+  cb(nil, { thread })
+end
+chats.read = function(_, id, cb)
+  cb(nil, { id = id, text = 'Transcript' })
+end
+
+vim.cmd('runtime plugin/compos.lua')
+vim.o.columns, vim.o.lines = 185, 42
+local original = api.nvim_get_current_tabpage()
+-- Capture the controller to advance polling explicitly between timer ticks.
+local session, new = nil, controller.new
+controller.new = function(opts)
+  session = new(opts)
+  return session
+end
+compos.setup({ refresh_ms = 60000, chat_ms = 30000 })
+controller.new = new
+
+local function press(pane, key)
+  assert(layout.focus(session, pane), 'Missing pane ' .. pane)
+  local map = vim.fn.maparg(key, 'n', false, true)
+  assert(map.callback, 'Missing key ' .. key .. ' in ' .. pane)
+  map.callback()
+  vim.cmd('stopinsert')
+end
+
+local function wait_for(label, predicate)
+  assert(vim.wait(1000, predicate, 5), label)
+end
+
+local function detached()
+  wait_for('Dashboard still attached', function()
+    return not session.page and not session.timer
+  end)
+  for _, w in ipairs(api.nvim_list_wins()) do
+    assert(not vim.b[api.nvim_win_get_buf(w)].compos_pane, 'Orphaned Compos window')
+  end
+end
+
+-- A group can contain applications even when its name is not Job Applications.
+compos.open(jobs.name, 'Applied')
+assert(session.tab == 'Applied' and session.task.id == 'b')
+press('board', 'j')
+assert(session.task.id == 'c')
+session:switch(other)
+session:switch(jobs)
+assert(session.tab == 'Applied' and session.task.id == 'c', 'Lost selection on group switch')
+
+-- A delayed group lookup must not let a prompt escape to the old workspace.
+local list_tasks, old_poll = tasks.list_tasks
+tasks.list_tasks = function(_, cb)
+  old_poll = cb
+end
+session:refresh(true)
+tasks.list_tasks = list_tasks
+local list, pending = tasks.list, {}
+tasks.list = function(cb)
+  pending[#pending + 1] = cb
+end
+compos.open(other.name)
+press('board', 'r')
+assert(#pending == 1, 'Refresh replaced an in-flight target')
+press('board', 'C')
+assert(not session.composing, 'Opened a draft for the previous workspace')
+session:write(function()
+  error('Wrong workspace for write')
+end)
+pending[1]('Temporary outage')
+assert(not session.online)
+old_poll(nil, roles)
+assert(not session.online, 'Old workspace poll made a failed target writable')
+session:write(function()
+  error('Stale poll enabled a write')
+end)
+compos.refresh()
+session.next_connect = 0
+session:tick()
+assert(#pending == 2, 'Started overlapping reconnects')
+pending[2](nil, groups)
+assert(session.online and session.group.id == other.id and not session.error)
+
+-- Keep a folder request through reconnect. Do not open UI on another tab.
+local prompts = 0
+vim.ui.input = function(_, cb)
+  prompts = prompts + 1
+  cb(nil)
+end
+compos.folder(vim.uv.os_tmpdir())
+pending[3]('Another outage')
+session.next_connect = 0
+session:tick()
+api.nvim_set_current_tabpage(original)
+pending[4](nil, groups)
+assert(prompts == 0, 'Prompt interrupted an unrelated tab')
+api.nvim_set_current_tabpage(session.page)
+wait_for('Folder prompt was lost on reconnect', function()
+  return prompts == 1
+end)
+tasks.list = list
+
+-- A poll may replace the selected row while a user is typing.
+session:change_tab('Agents')
+press('board', 'i')
+api.nvim_buf_set_lines(0, 0, -1, false, { 'Unsent reply' })
+local first = thread
+thread = { id = 'chat:two', title = 'Replacement', state = 'idle' }
+session:refresh(true)
+assert(not session.composing and session.chat.id == thread.id)
+press('board', 'i')
+assert(vim.fn.getline(1) == '', 'Reply leaked to a different chat')
+press('composer', 'q')
+thread = first
+session:refresh(true)
+press('board', 'i')
+assert(vim.fn.getline(1) == 'Unsent reply', 'Lost original reply')
+
+-- An uncertain send retains the draft but polling never retries it.
+local sends, reply, late_read = 0
+chats.send = function(gid, id, text, _, cb)
+  assert(gid == other.id and id == first.id and text == 'Unsent reply')
+  sends = sends + 1
+  reply = cb
+end
+press('composer', '<C-s>')
+reply('Compos timed out. Result unknown.')
+assert(session.error and session.composing and vim.fn.getline(1) == 'Unsent reply')
+session:tick()
+assert(sends == 1 and not session.writing, 'Retried an uncertain send')
+
+-- A successful reply also clears a draft reopened during the request.
+press('composer', '<C-s>')
+press('composer', 'q')
+press('board', 'i')
+assert(vim.fn.getline(1) == 'Unsent reply')
+reply(nil, { id = first.id, delivery = 'sent' })
+assert(not session.composing, 'Already acknowledged draft is still displayed')
+press('board', 'i')
+assert(vim.fn.getline(1) == '', 'Reopening recovered an acknowledged message')
+api.nvim_buf_set_lines(0, 0, -1, false, { 'Unsent reply' })
+press('composer', '<C-s>')
+press('composer', 'q')
+press('board', 'i')
+api.nvim_buf_set_lines(0, 0, -1, false, { 'Another draft' })
+reply(nil, { id = first.id, delivery = 'sent' })
+assert(session.composing and vim.fn.getline(1) == 'Another draft', 'Late acknowledgement erased an edit')
+api.nvim_buf_set_lines(0, 0, -1, false, { 'Unsent reply' })
+
+-- Closing the tab during a send should neither reopen it nor resend a draft.
+chats.read = function(_, _, cb)
+  late_read = cb
+end
+session:read_chat()
+press('composer', '<C-s>')
+assert(sends == 4)
+vim.cmd('tabclose')
+detached()
+late_read(nil, { id = first.id, text = 'Stale transcript' })
+reply(nil, { id = first.id, delivery = 'sent' })
+assert(not compos.status().active and not session.writing)
+assert(not session.chat or session.chat.text ~= 'Stale transcript')
+compos.open(other.name, 'Agents')
+press('board', 'i')
+assert(vim.fn.getline(1) == '', 'Sent reply came back as an unsent draft')
+press('composer', 'q')
+
+-- The detail split moves below a narrow board, then back alongside it.
+vim.o.columns = 82
+vim.cmd('doautocmd VimResized')
+wait_for('Narrow layout', function()
+  return session.small
+end)
+press('board', '<CR>')
+assert(vim.fn.winlayout()[1] == 'col')
+vim.o.columns = 185
+vim.cmd('doautocmd VimResized')
+wait_for('Wide layout', function()
+  return not session.small
+end)
+assert(vim.fn.winlayout()[1] == 'row')
+
+-- Native window commands can remove the board without :ComposClose.
+assert(layout.focus(session, 'board'))
+vim.cmd('quit')
+detached()
+assert(api.nvim_get_current_tabpage() == original)
+compos.open(jobs.name)
+vim.cmd('enew')
+local replacement = api.nvim_get_current_buf()
+api.nvim_buf_set_lines(replacement, 0, -1, false, { 'Keep this edit' })
+detached()
+assert(api.nvim_get_current_buf() == replacement and vim.fn.getline(1) == 'Keep this edit')
+assert(api.nvim_tabpage_is_valid(original))
+
+-- Cleanup triggered in the background must leave the current tab alone.
+compos.open(jobs.name)
+local board = session.wins.board
+api.nvim_set_current_tabpage(original)
+api.nvim_win_close(board, true)
+detached()
+assert(api.nvim_get_current_tabpage() == original)
+assert(
+  vim.bo[replacement].modified and api.nvim_buf_get_lines(replacement, 0, 1, false)[1] == 'Keep this edit'
+)
+print('compos.nvim lifecycle tests passed')
