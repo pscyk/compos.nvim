@@ -1,5 +1,6 @@
 local api = vim.api
 local style = require('compos.style')
+local chatbar = require('compos.chatbar')
 local M = {}
 local panes = { 'rail', 'board', 'detail', 'composer' }
 
@@ -61,7 +62,6 @@ local function status(s, pane)
       .. 'keys',
     detail = require('compos.questions').current(s)
         and (' i ' .. text .. 'answer  ' .. keys .. 'q ' .. text .. 'back')
-      or s.chat and (' Enter ' .. text .. 'tools  ' .. keys .. 'i ' .. text .. 'reply  ' .. keys .. 'q ' .. text .. 'back')
       or ' i ' .. text .. 'chat  ' .. keys .. 'e ' .. text .. 'edit  ' .. keys .. 'q ' .. text .. 'back',
     composer = ' Ctrl+s '
       .. text
@@ -84,14 +84,22 @@ local function status(s, pane)
   return '%#ComposStatusActive# ' .. label .. ' ' .. keys .. hint .. '%=' .. text .. ' '
 end
 
-function M.status(s)
+-- Only rewrite the bars that actually changed. Board refreshes and
+-- streaming transcript updates run at different intervals.
+function M.status(s, only)
   for _, pane in ipairs(panes) do
-    if M.valid(s, pane) then
-      -- Assigning the same value still triggers OptionSet and a redraw.
-      local window = vim.wo[s.wins[pane]]
-      local desired = status(s, pane)
-      if window.statusline ~= desired then
-        window.statusline = desired
+    if (not only or only == pane) and M.valid(s, pane) then
+      local w = s.wins[pane]
+      local window = vim.wo[w]
+      local chat = pane == 'detail' and s.chat
+      local width = api.nvim_win_get_width(w)
+      local header = chat and chatbar.header(s, width) or ''
+      local footer = chat and chatbar.footer(s, width) or status(s, pane)
+      if window.winbar ~= header then
+        window.winbar = header
+      end
+      if window.statusline ~= footer then
+        window.statusline = footer
       end
     end
   end
@@ -117,7 +125,7 @@ local function configure(s, pane, w)
   o.winbar = ''
   o.winhighlight = style.winhighlight
   o.scrolloff = 2
-  o.statusline = status(s, pane)
+  M.status(s, pane)
 end
 
 function M.active(s)

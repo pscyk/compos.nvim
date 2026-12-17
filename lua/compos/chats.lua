@@ -65,8 +65,8 @@ local rows = [[
             'task_id (or (task-id id)
                          (let ((key (buffer-local-value 'nvim-task-id b)))
                            (and key (find (lambda (t) (equal? key (plist-get t 'id))) tasks) key)))))))
-  (saved (lambda (p)
-    (let* ((header (car (chats-archived-header p))) (id (stable (plist-get header 'slug))))
+  (saved (lambda (p header)
+    (let* ((id (stable (plist-get header 'slug))))
       (list 'id (arch-id p) 'group g 'title (or (plist-get header 'title) (file-name-nondirectory p))
             'state "archived" 'connector (plist-get header 'connector) 'children '()
             'model (plist-get header 'model) 'effort (plist-get header 'effort) 'task_id (task-id id)))))
@@ -175,11 +175,14 @@ local live_page = [[
                (blocks (agent-blocks b)) (pending (buffer-local-value 'agent-prose-from b))
                (body (buffer-text b)))
           (if (and (= version (buffer-version b)) (<= 0 end) (<= end (string-byte-length body)))
-              (page body end blocks pending)
+              (append (page body end blocks pending) (list 'bytes end))
               (snapshot (- remaining 1))))
         (let* ((s (or (chat-flatten b) "")) (n (string-length s)))
-          (list 'text (substring s (max 0 (- n 48000)) n) 'truncated (> n 48000)))))))
-  (append row result))]]
+          (list 'text (substring s (max 0 (- n 48000)) n) 'bytes (string-byte-length s) 'truncated (> n 48000)))))))
+  (append row result
+    (list 'cwd (buffer-directory b) 'turns (chat-turn-count b)
+          'summary (chats-summary b)
+          'default_model (plist-get (llm-chat-bundle g) 'model))))]]
 
 function M.read(gid, id, cb)
   local archived = vim.startswith(id, 'archive:')
@@ -190,11 +193,15 @@ function M.read(gid, id, cb)
       .. '(p (find (lambda (path) (equal? (arch-id path) '
       .. str(id)
       .. [[)) archives))
-      (row (if p (saved p) (error "Archive moved or reopened. Refresh the chat list.")))
-      (body (cadr (chats-archived-header p)))
+      (archive (if p (chats-archived-header p) (error "Archive moved or reopened. Refresh the chat list.")))
+      (header (car archive))
+      (row (saved p header))
+      (body (cadr archive))
       (text (substring-bytes body 0 (or (chat-file-record-at body) (string-byte-length body))))
       (n (string-length text)) (start (max 0 (- n 48000))))
-      (append row (list 'text (substring text start n) 'truncated (> start 0))))]]
+      (append row (list 'text (substring text start n) 'truncated (> start 0)
+                        'bytes (string-byte-length text)
+                        'summary (plist-get header 'summary) 'cwd (plist-get header 'directory))))]]
   else
     expr = expr
       .. '(b (lookup '

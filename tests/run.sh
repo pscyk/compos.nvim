@@ -7,6 +7,7 @@ run() {
 }
 run tests/rpc.lua
 run tests/view.lua
+run tests/chat_views.lua
 run tests/tool_output.lua
 run tests/lifecycle.lua
 run tests/question_ui.lua

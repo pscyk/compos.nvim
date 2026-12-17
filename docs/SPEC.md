@@ -108,7 +108,7 @@ Recording a submission writes a note and a confirmation log entry. Scan the log 
 | `init.lua`, `controller.lua` | Session lifecycle, commands from `plugin/`, timer, active workspace, refresh sequencing, selection and draft state |
 | `actions.lua`, `prompts.lua`, `help.lua` | Buffer-local actions, confirmation prompts, editable requests and key descriptions |
 | `state.lua` | Tab projection, filtering, counts and local navigation storage |
-| `layout.lua`, `view.lua`, `view_text.lua`, `style.lua` | Native windows, row and mouse targets, text layout, highlights and status lines |
+| `layout.lua`, `chatbar.lua`, `view.lua`, `view_text.lua`, `style.lua` | Native windows, row and mouse targets, text layout, highlights and status lines |
 | `transcript.lua`, `chat_markdown.lua`, `tool_output.lua` | Chat layout, Tree-sitter inline marks and asynchronous jq decoding of expanded results |
 | `questions.lua`, `answers.lua` | Question notifications, request matching, response persistence and optional scoped delivery |
 | `tasks.lua`, `chats.lua`, `files.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
@@ -157,6 +157,10 @@ The reference checkout is [svs/compos](https://github.com/svs/compos). The shipp
 Neovim owns its own windows, keyboard, scrolling and unsent drafts. It uses the [local JSON-RPC server](https://github.com/svs/compos/blob/v0.9.46/apps/compos_rpc/lib/compos/rpc/server.ex) to operate on explicit task and chat identities. Simulating the GUI's keystrokes on the RPC-selected desktop frame would move the user's cursor. Subscribing to that frame's HTML patches would couple the client's layout to the browser. Neither is appropriate for independent workspaces. The Neovim client polls native records and renders them with extmarks. It does not implement the browser's rich app panels or the terminal protocol.
 
 ### Chat display and result expansion
+
+The chat winbar exposes Summary, Info and Log. Switch locally with the mouse, `[v`, `]v` or `:ComposView`. Store the choice by workspace and chat ID in memory. The default Info view folds consecutive successful tools under the last title. Log exposes all compact call rows. Neither view requests a result until explicit expansion. Summary shows prompts, decisions and stored status blocks. If none exist, use the native saved summary or a labeled latest reply excerpt. Never request a summary model turn or change desktop verbosity.
+
+The bottom bar uses CHAT for a chat and DETAIL for other previews. Show the per-chat model and actual connector first. A configured model is labeled as a default if no session model is reported. Include reasoning effort, directory, committed byte count and Neovim position as space permits. Escape all status-format tokens supplied by the daemon. The byte count uses the snapshot boundary before the live input or the archive text before private records.
 
 Compos stores text, tool input and output, and the user's unsent draft in one buffer. Poll the public `agent-blocks` list and the pending prose offset alongside the input boundary and buffer text. Reject a snapshot when the buffer version changes during the read. Retry up to three times and use the portable conversation if reads keep racing. Preserve saved user text and skip stale ranges that overlap newer messages. Never copy the gaps between blocks. A running tool can append results there. Parallel tool ranges can overlap even when both calls succeeded.
 

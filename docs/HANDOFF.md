@@ -17,6 +17,8 @@ The reference installation was Compos 0.9.46, commit `c0617e9d`, and Neovim 0.12
 
 ## Development loop
 
+Run `./scripts/preview.sh` from a worktree to try its UI in a fresh, separate Neovim process. It leaves the installed release untouched. A preview still connects to the configured daemon. For disposable tests, set `COMPOS_NVIM_SOCKET` and isolate `XDG_STATE_HOME`.
+
 Use a feature worktree branched from freshly fetched origin/main. Keep the main checkout clean. The runtime has no package-manager dependencies.
 
 ```sh
@@ -27,7 +29,7 @@ cd ../compos.nvim-wt-next
 ./scripts/test-daemon.sh
 ```
 
-The first command suite runs RPC, view, tool output, lifecycle and question UI tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs all nine suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
+The first command suite runs RPC, view, chat view, tool output, lifecycle and question UI tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs all ten suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
 
 **Never point the integration suites at a working daemon.** They create groups and test files, install a stub connector and modify summary and compaction behavior in the disposable process. A fixture deliberately creates conflicting IDs. Tests verify the temporary home before writing. The native RPC socket is privileged. Keep it local.
 

@@ -87,6 +87,21 @@ function M.setup(opts)
   attach(session)
 end
 
+function M.chat_view(level)
+  if session and session:active() and session.chat then
+    require('compos.chatbar').choose(session, level)
+    return true
+  end
+  return false
+end
+
+-- Neovim calls winbar click functions without focusing the clicked window.
+function _G.ComposChatViewClick(index, _, button)
+  if session and button == 'l' and vim.fn.getmousepos().winid == session.wins.detail then
+    M.chat_view(require('compos.chatbar').levels[index])
+  end
+end
+
 local function client()
   if not session then
     M.setup()
@@ -137,6 +152,7 @@ function M.status()
     online = s.online,
     group = s.group and s.group.name,
     tab = s.tab,
+    chat_view = s.chat and require('compos.chatbar').level(s) or nil,
     selected = s.selected and vim.deepcopy(s.selected),
     busy = s.busy or s.writing or false,
     counts = vim.deepcopy(s.counts or {}),
