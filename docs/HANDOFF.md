@@ -11,7 +11,7 @@ Read the [product and protocol spec](SPEC.md) for acceptance criteria. Use the [
 
 ## Ownership
 
-The only shipped changes are in this client. No Compos fork, migration, extra service, database or hosted endpoint is required. The client reads the user-selected local daemon. It neither starts the daemon nor installs or changes the user's model configuration. The desktop retains ownership of agent sessions, permission cards, interactive questions and browser skills.
+The only shipped changes are in this client. No Compos fork, migration, extra service, database or hosted endpoint is required. The client reads the user-selected local daemon. It neither starts the daemon nor installs or changes the user's model configuration. The desktop retains ownership of agent sessions, permission cards, live runtime prompts and browser skills.
 
 The reference installation was Compos 0.9.46, commit `c0617e9d`, and Neovim 0.12.2 on macOS. Upstream main at implementation time was `e0911db5`. The client is coupled to the Scheme APIs in [the reference release](https://github.com/svs/compos/tree/v0.9.46), including private helpers. Treat new releases as compatibility work until the integration suite passes.
 
@@ -27,7 +27,7 @@ cd ../compos.nvim-wt-next
 ./scripts/test-daemon.sh
 ```
 
-The first command suite runs RPC, view, tool output and lifecycle tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs all seven suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
+The first command suite runs RPC, view, tool output, lifecycle and question UI tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs all nine suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
 
 **Never point the integration suites at a working daemon.** They create groups and test files, install a stub connector and modify summary and compaction behavior in the disposable process. A fixture deliberately creates conflicting IDs. Tests verify the temporary home before writing. The native RPC socket is privileged. Keep it local.
 
@@ -58,6 +58,7 @@ Formatting uses StyLua and the tracked `.stylua.toml`. Run `stylua --check lua p
 | --- | --- |
 | Offline | Check `:checkhealth compos`, the effective socket path and Compos daemon status. The dashboard can retry reads. It never repeats a failed mutation. |
 | Unknown result | Reopen the task or chat and check the native record before trying a write again. A timeout cannot prove a rejected operation. |
+| Question response | Check the ANSWER label and the recipient in the review menu. Use `tests/question_ui.lua` for the draft and confirmation paths. `tests/answers.lua` uses a disposable daemon and an offline connector for persistence and delivery. |
 | Agent not starting | Set the working folder in Compos. Resolve dirty task files, conflicting assignees and existing drafts there. Look for a pending permission or question. |
 | Stale conversation | Inspect the desktop runtime and archive. Restoring a conversation is distinct from resuming the original model session. |
 | Different Applied counts | The Neovim view requires affirmative evidence. A desktop plugin that treats every completed application as submitted can overcount. Keep eligibility research in Review. |
@@ -72,7 +73,7 @@ Reinstall a previous clean commit to roll back. For removal, inspect each link w
 
 ## Next maintainer
 
-- [#6](https://github.com/pscyk/compos.nvim/issues/6) covers structured questions and approvals. Preserve explicit human decisions and immutable request IDs.
+- [#6](https://github.com/pscyk/compos.nvim/issues/6) still covers runtime prompts and approvals. Filed task answers are supported. Preserve explicit human decisions and immutable request IDs.
 - [#7](https://github.com/pscyk/compos.nvim/issues/7) covers paged history and safe archive resume.
 - [#8](https://github.com/pscyk/compos.nvim/issues/8) covers conflict handling once a native file has been opened.
 - [#9](https://github.com/pscyk/compos.nvim/issues/9) covers push events and resumable snapshots. Preserve the current client as a fallback.

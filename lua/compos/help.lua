@@ -19,11 +19,12 @@ return {
   '  CHATS AND FILES',
   '  i           Reply or ask about this row   C                 New chat',
   '  Enter / za  Expand or collapse tool calls and results in chat',
+  '  i           Answer a pending question     Ctrl+S            Review answer',
   '  x           Interrupt a working agent after confirmation',
   '  e           Edit selected file in Neovim  y                 Copy link/path',
   '  Ctrl+S      Send the draft                Enter in Insert   New line',
   '  Esc then q  Hide the draft without sending it',
   '',
   '  Your desktop session stays independent. Closing this tab never stops',
-  '  an agent. Open the Compos desktop for permission and question cards.',
+  '  an agent. Use desktop Compos for permissions and live prompts.',
 }

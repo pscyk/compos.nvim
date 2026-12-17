@@ -24,9 +24,15 @@ Open **Agents**, select a conversation and press **Enter** to focus the right pa
 
 The client uses Neovim’s Tree-sitter Markdown parser, highlights and native links. Place the cursor on a linked role and press **gx** to open the posting. Wide tables stack vertically in the chat pane. JSON results use **jq** on demand. Run `:checkhealth compos` to check both dependencies. Without jq, chat and tool summaries still work. Expanded output is a preview of up to 8 KiB. Large encoded values, binary content and media are omitted.
 
-### Question notifications
+### Answering questions
 
-When you open a workspace, Compos shows pending task questions in a single notification. New and reopened questions appear on the next dashboard refresh. The client groups them by task and leaves your cursor where it is. Answer them in desktop Compos with `M-x questions`.
+When you open a workspace, Compos shows pending task questions in a single notification. New and reopened questions appear on the next dashboard refresh. The client groups them by task and leaves your cursor where it is.
+
+1. Select a question in **Tasks** or the chat displaying it in **Agents**. Press **i**. The composer should say **ANSWER**. When several questions share one chat, select the individual task for the exact question you want.
+2. Type your answer. **Ctrl+s** or Normal-mode **Enter** opens the review menu.
+3. **Save answer only** records the response and leaves the agent idle. **Save and resume** sends it to the named agent so it can continue working. Check that name before choosing it. Escape cancels review and keeps your draft.
+
+If the question changed or closed while you were typing, the client keeps your text and refuses to submit it. A missing, busy or ambiguous agent can prevent resumption. If delivery is unconfirmed, check the task before retrying.
 
 If [nvim-notify](https://github.com/rcarriga/nvim-notify) is available, the popup lasts eight seconds. Otherwise Neovim displays a short notice. To opt out, set `question_notifications = false` in `require('compos').setup`.
 
@@ -95,7 +101,7 @@ require('compos').setup({
 
 ## What stays in Compos
 
-- The daemon selects connectors, models, reasoning effort and permissions. Review questions and permission cards in the desktop client. The plugin does not change those settings.
+- The daemon selects connectors, models, reasoning effort and permissions. Review permission cards and live runtime prompts in the desktop client. The plugin does not change those settings.
 - Archived chats can be read here. Restore them in Compos to continue. The active transcript shows up to 400 recent blocks and 48,000 characters of messages and tool titles. It updates by polling.
 - Files are local to the workspace. The client checks for pending Compos edits before opening a file. Avoid simultaneous writes in two editors.
 - Use only your own trusted local Compos socket. Its Scheme evaluation API has the authority of your editor. The client does not open a network listener.

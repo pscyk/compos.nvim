@@ -53,6 +53,10 @@ local rows = [[
                         (else (plist-get info 'state)))))
       (list 'id id 'group g 'title (or (chat-title-of b) b)
             'state (symbol->string state) 'kind (plist-get info 'kind) 'message (plist-get info 'msg)
+            'attention (eq? runtime 'needs_attention)
+            'can_resume (and (memq runtime '(idle api))
+                             (not (buffer-local-value 'chat-turn-active b))
+                             (equal? s (chat-runtime-slug b)))
             'parent (and s (stable (subagent-parent s)))
             'children (if s (map stable (subagent-children s)) '())
             'connector (buffer-local-value 'agent-connector b)
@@ -258,6 +262,10 @@ local scoped_send = [[
       (llm-session-send! slug (string-append prefix context raw) raw '()))))
 ]]
 
+-- Question replies use the same scoped delivery path after explicit consent.
+M.owner_check = owner_check
+M.scoped_send = scoped_send
+
 local send = [[
   (when (or (not (equal? "" (chat-input-text b))) (pair? (buffer-local-value 'chat-pending-images b)))
     (error "This chat has an unsent Compos draft. Finish it there first."))
@@ -331,7 +339,11 @@ function M.send(gid, id, text, opts, cb)
       .. '))'
   end
   if opts.task_id then
-    body = tasks.task_expr(opts.task_id, opts.expected_state, body)
+    local guard = [[
+    (when (or (questions--filed? t) (questions--blocked? t))
+      (error "Open the question and press i to answer it."))
+    ]]
+    body = tasks.task_expr(opts.task_id, opts.expected_state, guard .. body)
   end
   return rpc.request(group(gid, expr .. body .. ')'), response(cb))
 end

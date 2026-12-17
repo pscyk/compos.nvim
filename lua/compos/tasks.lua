@@ -190,15 +190,16 @@ function M.list_tasks(group, cb)
   if not group_id(group) then
     return cb('Select a workspace')
   end
-  local expr = scoped(
-    group,
-    [[
+  local expr = scoped(group, [[
     (let* ((all (todo-tasks))
            (rows (filter (lambda (t) (equal? (plist-get t 'group) g)) all))
            (questions (and (boundp 'questions-open) (ignore-errors (lambda ()
              (map (lambda (q)
                     (let ((refs (plist-get q 'todos)))
                       (list 'id (plist-get q 'id) 'question (plist-get q 'question)
+                            'revision (]] .. require('compos.answers').revision .. [[ q)
+                            'chat (plist-get q 'chat) 'kind (symbol->string (plist-get q 'kind))
+                            'todos refs 'options (plist-get q 'options)
                             'task (if (eq? (plist-get q 'kind) 'blocked)
                                       (plist-get q 'id) (and (pair? refs) (car refs))))))
                   (filter (lambda (q)
@@ -206,8 +207,7 @@ function M.list_tasks(group, cb)
                                  (member (plist-get q 'kind) '(filed blocked))))
                           (questions-open))))))))
       (list 'questions questions 'ids (map (lambda (t) (plist-get t 'id)) all)
-            'rows (map (lambda (t) (plist-put t 'dirty (todo--via-buffer? (plist-get t 'file)))) rows))) ]]
-  )
+            'rows (map (lambda (t) (plist-put t 'dirty (todo--via-buffer? (plist-get t 'file)))) rows))) ]])
   return rpc.request(expr, function(err, result)
     if err then
       return cb(err)
