@@ -13,10 +13,20 @@ Run `:ComposJobs` to open **Job Applications**, or `:ComposFolder` to connect th
 1. Choose a row with **j/k**. Use **h/l** for views and **Tab** to change panes. Press **?** at any time for the full key list.
 2. **c** creates a task. **N** appends a note. **m** offers to start its agent or open an existing assignment. This can run tools and use your configured model.
 3. Open **Agents**, select a conversation and press **i** to reply. **C** starts a new chat draft. Enter adds lines in Insert mode. **Ctrl+s** sends, as does **Enter** in Normal mode. Use **Esc**, then **q**, to hide a draft.
-4. In **Files**, press **Enter** to browse or edit. Save the real file with **:w**. Use **gT** to return to the previous tab and **r** to reload.
+4. In **Files**, press **Enter** to browse or edit. Save the real file with **:w**. Use **gT** to return to the board. **r** renames a file, **d** asks before deleting it and **R** refreshes the list. **E** opens Snacks Explorer.
 5. Press **q** from the board to close it. Compos owns running tasks, chats and agents. Unsent drafts live only in this Neovim process.
 
 The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.
+
+## Managing workspace files
+
+The Files board uses your existing [Snacks](https://github.com/folke/snacks.nvim) installation for file management. Enable its `picker`, `explorer` and `input` modules. Browsing, previewing and editing with **Enter** work without Snacks.
+
+- Press **r** on a file, edit the name and press **Enter**. The file stays in the same folder. Existing destinations and unsaved changes in either editor block the operation.
+- Press **d** and explicitly select **Yes** to delete. Snacks uses the system Trash when configured and available. Otherwise deletion is permanent.
+- Press **E** on the board to open the full Snacks Explorer at the workspace root. Use it for folders and other native actions. **q** closes the popup and refreshes the board. **Enter** on a file opens it in a separate tab.
+
+The Files shortcuts apply to this view only. **r** still refreshes other views.
 
 ## Reading an agent chat
 
