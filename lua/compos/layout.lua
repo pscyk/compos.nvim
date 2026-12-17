@@ -58,7 +58,9 @@ local function status(s, pane)
       .. '? '
       .. text
       .. 'keys',
-    detail = ' i ' .. text .. 'chat  ' .. keys .. 'e ' .. text .. 'edit  ' .. keys .. 'q ' .. text .. 'back',
+    detail = s.chat
+        and (' Enter ' .. text .. 'tools  ' .. keys .. 'i ' .. text .. 'reply  ' .. keys .. 'q ' .. text .. 'back')
+      or ' i ' .. text .. 'chat  ' .. keys .. 'e ' .. text .. 'edit  ' .. keys .. 'q ' .. text .. 'back',
     composer = ' Ctrl+s '
       .. text
       .. 'send  '
@@ -149,11 +151,20 @@ function M.resize(s)
   local ok, why = pcall(function()
     local total = vim.o.columns
     local was_small = s.small
+    local focused = api.nvim_get_current_win()
+    local restore
     s.narrow = total < 138
     s.small = total < 96
     if was_small ~= nil and was_small ~= s.small then
-      drop(s, 'composer')
-      drop(s, 'detail')
+      for _, pane in ipairs({ 'composer', 'detail' }) do
+        if s.wins[pane] == focused and M.valid(s, pane) then
+          restore = { pane, api.nvim_win_get_cursor(focused) }
+          if pane == 'detail' then
+            s.show_detail = true
+          end
+        end
+        drop(s, pane)
+      end
     end
     if s.narrow then
       drop(s, 'rail')
@@ -178,6 +189,9 @@ function M.resize(s)
     if not s.small then
       local left = total - (M.valid(s, 'rail') and api.nvim_win_get_width(s.wins.rail) + 1 or 0)
       api.nvim_win_set_width(s.wins.board, math.floor(left * 0.47))
+    end
+    if restore and M.focus(s, restore[1]) then
+      api.nvim_win_set_cursor(s.wins[restore[1]], restore[2])
     end
     M.status(s)
   end)

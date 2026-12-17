@@ -111,14 +111,37 @@ function Frame:pair(left, right, entry, active, lead)
   }, entry, active)
 end
 
-function Frame:wrap(input, hl, indent)
+function Frame:wrap(input, hl, indent, marks)
   indent = M.fit(indent or '', math.max(0, self.width - 3))
   local max = self.width - M.width(indent)
   for _, raw in ipairs(vim.split(input, '\n', { plain = true })) do
     local line = M.clean(raw:gsub('\t', '  '))
     -- Tool output often contains large single-line JSON payloads. Read one
     -- bounded chunk at a time to avoid repeatedly scanning the entire tail.
-    local start = 1
+    local start, mark = 1, 1
+    local function emit(head)
+      self:line({ indent, { head, hl } })
+      if not marks then
+        return
+      end
+      local row = #self.lines
+      local offset = #self.pad + #indent
+      local from, to = start - 1, start - 1 + #head
+      while marks[mark] and marks[mark][2] <= from do
+        mark = mark + 1
+      end
+      for j = mark, #marks do
+        local m = marks[j]
+        if m[1] >= to then
+          break
+        end
+        local a = offset + math.max(0, m[1] - from)
+        local b = offset + math.min(#head, m[2] - from)
+        if b > a and b <= #self.lines[row] then
+          table.insert(self.spans[row], { a, b, 'Compos' .. m[3], m[4] })
+        end
+      end
+    end
     while #line - start + 1 > max do
       local chunk = line:sub(start, start + max * 8 + 31)
       if start + #chunk <= #line then
@@ -136,13 +159,13 @@ function Frame:wrap(input, hl, indent)
         -- Even one wide glyph won't fit an exceptionally narrow split.
         head = vim.fn.strcharpart(chunk, 0, 1, 1)
       end
-      self:line({ indent, { head, hl } })
+      emit(head)
       start = start + #head
       while line:byte(start) == 32 do
         start = start + 1
       end
     end
-    self:line({ indent, { line:sub(start), hl } })
+    emit(line:sub(start))
   end
 end
 
@@ -205,7 +228,8 @@ function Frame:paint(buf)
       api.nvim_buf_set_extmark(buf, ns, i - 1, span[1], {
         end_col = span[2],
         hl_group = span[3],
-        priority = 110,
+        url = span[4],
+        priority = span[4] and 120 or 110,
       })
     end
   end

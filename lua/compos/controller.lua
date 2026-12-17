@@ -74,6 +74,7 @@ function C:select(item)
   self.task, self.file = nil, nil
   if changed then
     self.chat = nil
+    self.opened_tools = nil
     self.scroll_top = true
     self.follow = true
     self.read_serial = (self.read_serial or 0) + 1
@@ -106,6 +107,11 @@ function C:draw(pane)
     return
   end
   local w, b = self.wins[pane], self.buffers[pane]
+  local anchor, offset
+  if pane == 'detail' and self.chat and not self.follow then
+    anchor = self:current(pane)
+    offset = anchor and api.nvim_win_get_cursor(w)[1] - anchor.line
+  end
   local entries, targets = view.render(b, pane, self, api.nvim_win_get_width(w), api.nvim_win_get_height(w))
   entries = entries or {}
   self.items[pane] = entries
@@ -118,6 +124,11 @@ function C:draw(pane)
       line = api.nvim_buf_line_count(b)
     elseif self.scroll_top then
       line = 1
+    elseif anchor then
+      local found = entries[index(entries, anchor)]
+      if found then
+        line = math.min(found.line + offset, found.last or found.line)
+      end
     end
     self.scroll_top = false
   else
@@ -205,6 +216,7 @@ function C:read_chat()
       return
     end
     if err then
+      self.chat.parts = nil
       self.chat.text = 'Unable to read the current chat. ' .. err
     else
       self.chat = row
@@ -250,6 +262,7 @@ function C:switch(group, initial_tab)
   self.directory = nil
   self.tasks, self.chats, self.files, self.filter = {}, {}, {}, ''
   self.error, self.notice = nil, nil
+  self.opened_tools = nil
   self.chat, self.file, self.task, self.selected = nil, nil, nil, nil
   self.read_serial = (self.read_serial or 0) + 1
   self.reading = nil
@@ -503,6 +516,7 @@ function C:open(target, tab, after)
 end
 
 function C:detach()
+  self.opened_tools = nil
   self.generation = self.generation + 1
   self.serial = (self.serial or 0) + 1
   self.read_serial = (self.read_serial or 0) + 1

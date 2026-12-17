@@ -179,7 +179,7 @@ rpc.request = function(expr, cb)
   return request([[(let* ((read-text buffer-text) (stream #t)
       (buffer-text (lambda (b)
         (let ((body (read-text b)))
-          (when stream (set! stream #f) (chat-render! b "chunk ✓"))
+          (when stream (set! stream #f) (agent-prose-note! b (chat-render! b "chunk ✓")))
           body))))
     ]] .. expr .. ')', cb)
 end
@@ -275,5 +275,40 @@ for _, row in ipairs(all) do
   seen[row.id] = true
 end
 assert(seen[new.id] and seen[assignment.id] and seen[closed.id] and not seen[foreign_id])
+-- Simulate two parallel calls with overlapping raw ranges, a large result,
+-- an uncommitted tool chunk, a stale meta range and a private input. The
+-- exact outputs are available by ID. Raw tool bytes never enter the page.
+local fixture = query('(let ((b (group-chat-make! g))) (chat-stable-id! b))')
+local data = [[{"_meta":null,"content":[{"text":"one\ntwo","type":"text"}],"structuredContent":null}]]
+local left = data .. data
+local right = 'other result'
+local packed = str(left) .. ') (r ' .. str(right) .. ') (large ' .. str(string.rep('ab ', 19000))
+assert(query('(let* ((b (chat-buffer ' .. str(fixture) .. ')) (l ' .. packed .. [[))
+  (let* ((s (chat-render! b ">>> you: real question ✓\n"))
+         (a (chat-render! b "call 1\n"))
+         (aa (chat-render! b large))
+         (z (chat-render! b "call 2\n"))
+         (zz (chat-render! b (string-append l r)))
+         (e (chat-mark b)))
+    (agent-block-push! b s a "user" (list "real question ✓"))
+    (agent-block-push! b a e "tool" (list "one" "read-file" "mcp" "done" aa 82))
+    (agent-block-push! b z e "tool" (list "two" "search" "mcp" "done" zz 141))
+    (chat-record-push! b "assistant" (list (list "tool-result" "one" l #f)
+                                         (list "tool-result" "two" r #f)) "private-wire")
+    (let* ((extra (chat-render! b "stale content"))
+           (p (chat-render! b "final answer ✓")))
+      (agent-block-push! b extra (chat-mark b) "meta" '())
+      (agent-block-push! b p (chat-mark b) "prose" '()))
+    (chat-render! b l)
+    (with-current-buffer b (lambda () (chat-replace-input! b "sensitive input")))
+    #t))]]))
+local page = ok(chats.read, gid, fixture)
+assert(not page.truncated and #page.parts == 4)
+equal(page.text, 'real question ✓\nread-file\nsearch\nfinal answer ✓')
+equal(ok(chats.tool_result, gid, fixture, 'one').text, left)
+equal(ok(chats.tool_result, gid, fixture, 'two').text, right)
+reject('workspace', chats.tool_result, other.id, fixture, 'two')
+reject('No unique', chats.tool_result, gid, fixture, 'missing')
+
 equal(before, eval(view))
 print('compos.nvim chat integration passed')

@@ -27,7 +27,7 @@ cd ../compos.nvim-wt-next
 ./scripts/test-daemon.sh
 ```
 
-The first command suite runs RPC, view and lifecycle tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs all six suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
+The first command suite runs RPC, view, tool output and lifecycle tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs all seven suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
 
 **Never point the integration suites at a working daemon.** They create groups and test files, install a stub connector and modify summary and compaction behavior in the disposable process. A fixture deliberately creates conflicting IDs. Tests verify the temporary home before writing. The native RPC socket is privileged. Keep it local.
 
@@ -47,6 +47,7 @@ Formatting uses StyLua and the tracked `.stylua.toml`. Run `stylua --check lua p
 | Read-only compatibility | Listed real groups and task states through the same local Unix socket used by the desktop. No live application was started by a test. |
 | Real chat | In a private test workspace an agent accepted a prompt, Neovim exited, and a later client read the completed reply. A separate assigned task returned the requested reply and saved its review through Compos. These are small connectivity checks. |
 | Native UI | Exercised the board in a detached terminal, including resizing, composing and sending a follow-up to a local scripted backend. The README image comes from a terminal capture of that fixture. |
+| Chat regression | Exercise `tests/view.lua`, `tests/lifecycle.lua`, `tests/tool_output.lua` and the isolated daemon. Check a long chat on screen with tools collapsed and expanded, including a wrapped employer link, before releasing. The December 17 verification used eight live conversations and 220 completed calls read-only. |
 | Model choice | The build team used persistent effort for longer implementation and audit work. The client follows daemon routing. An early isolated experiment explicitly tested persistent effort, then the override was removed. |
 | Independent review | The Codex account rejected the requested Neon model at xhigh. The fallback reviewer ran on GPT-6.3 Astra at xhigh. The review found cross-workspace prompt context and two callback races. Both paths have regression coverage. |
 | Configuration | A copy of the existing Lazy.nvim and Carbonfox setup loaded the client via the site path. No edit to the user's Neovim git checkout is needed. |

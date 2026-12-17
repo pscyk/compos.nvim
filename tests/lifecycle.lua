@@ -134,6 +134,88 @@ wait_for('Folder prompt was lost on reconnect', function()
 end)
 tasks.list = list
 
+-- Read a real detail buffer through the public keys. An old response may
+-- arrive after collapse or after the entire chat has been replaced.
+local output, call_count = nil, 0
+local previous_reader = chats.read
+chats.read = function(_, id, cb)
+  cb(nil, {
+    id = id,
+    text = 'preview',
+    parts = {
+      { 'user', 'assignment body', 'agent', 0 },
+      { 'prose', string.rep('A long paragraph before the tools. ', 12), 15 },
+      { 'tool', 'first tool', '1', 'done', 46 },
+      { 'tool', 'second tool', '2', 'done', 2100 },
+      { 'tool', 'failed call', '3', 'failed', 5 },
+      { 'prose', 'Final answer', 609 },
+    },
+  })
+end
+chats.tool_result = function(_, _, id, cb)
+  assert(id == '1')
+  output, call_count = cb, call_count + 1
+end
+local function detail()
+  return table.concat(api.nvim_buf_get_lines(session.buffers.detail, 0, -1, false), '\n')
+end
+local function focus_item(kind)
+  assert(layout.focus(session, 'detail'))
+  for _, e in ipairs(session.items.detail) do
+    if e.kind == kind then
+      api.nvim_win_set_cursor(0, { e.line, 0 })
+      require('compos.actions').on_cursor(session, 'detail')
+      return
+    end
+  end
+  error('Missing entry ' .. kind)
+end
+session:change_tab('Agents')
+assert(detail():find('2 tool calls') and detail():find('failed call') and not detail():find('46ms'))
+focus_item('notice')
+press('detail', 'za')
+assert(detail():find('│ assignment body'))
+press('detail', '<CR>')
+focus_item('calls')
+press('detail', '<CR>')
+assert(detail():find('first tool') and call_count == 0)
+focus_item('tool')
+press('detail', 'za')
+assert(detail():find('Loading result'))
+press('detail', 'za')
+output(nil, { text = 'obsolete' })
+assert(not detail():find('obsolete'))
+press('detail', '<CR>')
+output(
+  nil,
+  { text = [[{"_meta":null,"content":[{"text":"alpha\nbeta","type":"text"}],"structuredContent":null}]] }
+)
+wait_for('Tool result', function()
+  return detail():find('│ alpha')
+end)
+assert(detail():find('│ alpha') and detail():find('│ beta') and not detail():find('structuredContent'))
+session:read_chat()
+assert(detail():find('│ beta') and call_count == 2)
+for _, size in ipairs({ 82, 185 }) do
+  vim.o.columns = size
+  vim.cmd('doautocmd VimResized')
+  wait_for('Reflow', function()
+    return session.small == (size < 96)
+  end)
+  assert(
+    api.nvim_get_current_win() == session.wins.detail and vim.fn.getline('.'):find('first tool'),
+    'Lost tool focus on reflow'
+  )
+end
+api.nvim_win_set_cursor(0, { vim.fn.line('.') + 2, 0 })
+press('detail', 'za')
+assert(not detail():find('│ beta') and vim.fn.getline('.'):find('first tool'))
+press('detail', 'za')
+session:change_tab('Applied')
+output(nil, { text = 'wrong chat' })
+chats.read = previous_reader
+assert(not detail():find('wrong chat') and not session.opened_tools)
+
 -- A poll may replace the selected row while a user is typing.
 session:change_tab('Agents')
 press('board', 'i')

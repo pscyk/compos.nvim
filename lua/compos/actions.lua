@@ -138,9 +138,54 @@ local function edit(s)
   )
 end
 
+-- Expansion state belongs to this selection, never to a saved workspace.
+-- Key by native call ID so a delayed read cannot expand a different row.
+local function toggle_tool(s)
+  local e = s:current('detail')
+  local cursor = api.nvim_win_get_cursor(s.wins.detail)[1]
+  if not s.chat or not e or e.kind == 'message' or cursor > (e.last or e.line) then
+    return false
+  end
+  s.follow = false
+  s.opened_tools = s.opened_tools or { results = {}, calls = {}, notice = {} }
+  local opened = s.opened_tools
+  if e.kind == 'calls' or e.kind == 'notice' then
+    opened[e.kind][e.id] = not opened[e.kind][e.id]
+    api.nvim_win_set_cursor(s.wins.detail, { e.line, 0 })
+  elseif opened.results[e.id] then
+    opened.results[e.id] = nil
+    api.nvim_win_set_cursor(s.wins.detail, { e.line, 0 })
+  else
+    local result = { text = 'Loading result…' }
+    opened.results[e.id] = result
+    chats.tool_result(s.group.id, s.chat.id, e.id, function(err, row)
+      if s.opened_tools ~= opened or opened.results[e.id] ~= result then
+        return
+      end
+      result.error = err
+      if err then
+        result.text = err
+      else
+        return require('compos.tool_output').decode(row.text, function(text)
+          if s.opened_tools == opened and opened.results[e.id] == result then
+            result.text = text .. (row.truncated and '\nResult truncated' or '')
+            s:draw('detail')
+          end
+        end)
+      end
+      s:draw('detail')
+    end)
+  end
+  s:draw('detail')
+  return true
+end
+
 local function enter(s, pane)
   local e = s:current(pane)
   if pane == 'detail' then
+    if toggle_tool(s) then
+      return
+    end
     if e and e.line == api.nvim_win_get_cursor(s.wins[pane])[1] and e.kind == 'chat' then
       return open_chat(s, e.id)
     end
@@ -594,7 +639,11 @@ function M.maps(s, b, pane)
       end
     end, 'tab ' .. i)
   end
-  if pane ~= 'detail' then
+  if pane == 'detail' then
+    map('za', function()
+      toggle_tool(s)
+    end, 'toggle tool result')
+  else
     for key, step in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1, G = 1, gg = -1 }) do
       map(key, function()
         move(s, pane, step, key == 'G' or key == 'gg')
