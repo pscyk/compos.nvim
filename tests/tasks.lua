@@ -145,5 +145,19 @@ ok(tasks.update, g.id, job.id, { state = 'todo', expected_state = 'done' })
 local child = ok(tasks.create_task, g.id, { title = 'Follow up', project = 'outreach', parent = job.id })
 assert(child.parent == job.id and not child.applied)
 rejected('application', tasks.mark_applied, g.id, child.id, 'test')
+-- A user may reopen a job to inspect it. The employer receipt still
+-- describes the same application when they close the task again.
+local function reclose(notes)
+  local t =
+    ok(tasks.create_task, g.id, { title = 'Receipt fixture', project = 'applications', notes = notes })
+  ok(tasks.update, g.id, t.id, { state = 'done' })
+  assert(not ok(tasks.update, g.id, t.id, { state = 'todo' }).applied)
+  return ok(tasks.update, g.id, t.id, { state = 'done' })
+end
+local received = reclose('Employer portal confirmed Application already received for Engineer.')
+assert(received.applied, 'Employer receipt disappeared on re-close')
+assert(not ok(tasks.update, g.id, received.id, { status = 'No submission.' }).applied)
+assert(not reclose('The employer portal has not confirmed application received.').applied)
+assert(not reclose('User reported submitting the application.').applied)
 assert(vim.deep_equal(before, ok(rpc.request, frame)), 'Compos desktop changed')
 print('compos.nvim task integration passed')

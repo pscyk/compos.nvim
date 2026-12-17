@@ -92,8 +92,8 @@ local function submitted(t)
   if t.project ~= 'applications' or t.state ~= 'done' then
     return false
   end
-  -- Receipts stay in the history after a reopen. Only the current cycle's
-  -- confirmation counts, including one recorded in the desktop Taskdesk app.
+  -- Reopening resets the user confirmation. A receipt issued by the
+  -- employer for the same application is still useful on re-close.
   local reopened, new_status = false, false
   for i = #t.log, 1, -1 do
     local l = t.log[i]
@@ -110,9 +110,18 @@ local function submitted(t)
       new_status = true
     end
   end
-  local notes = not reopened and (t.notes or ''):lower() or ''
-  if ('\n' .. notes):find('\napplication submitted — %S') then
+  local notes = (t.notes or ''):lower()
+  if not reopened and ('\n' .. notes):find('\napplication submitted — %S') then
     return true
+  end
+  if reopened then
+    local receipts = {}
+    for sentence in notes:gmatch('[^.!?\n]+') do
+      if sentence:find('%f[%a]employer portal confirmed application%f[%A]') then
+        receipts[#receipts + 1] = sentence
+      end
+    end
+    notes = table.concat(receipts, '\n')
   end
   local status = (not reopened or new_status) and t.status or ''
   local s = (notes .. '\n' .. status .. '\n' .. (not reopened and t.goal or '')):lower()
