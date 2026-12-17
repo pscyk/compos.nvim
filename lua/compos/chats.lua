@@ -54,6 +54,7 @@ local rows = [[
       (list 'id id 'group g 'title (or (chat-title-of b) b)
             'state (symbol->string state) 'kind (plist-get info 'kind) 'message (plist-get info 'msg)
             'attention (eq? runtime 'needs_attention)
+            'permission (and (eq? runtime 'needs_attention) (]] .. require('compos.permissions').snapshot .. [[ b))
             'can_resume (and (memq runtime '(idle api))
                              (not (buffer-local-value 'chat-turn-active b))
                              (equal? s (chat-runtime-slug b)))
@@ -150,7 +151,7 @@ local live_page = [[
           (let* ((x (car bs)) (a (car x)) (z (cadr x)) (k (nth 2 x))
                  (tool (equal? k "tool"))
                  (say (member k '("user" "queued" "prose" "meta" "plan" "question"
-                                  "filed-question" "permission" "status" "eval")))
+                                  "filed-question" "status" "eval")))
                  (user (member k '("user" "queued")))
                  (saved (and user (> (length x) 3) (string? (nth 3 x)) (nth 3 x)))
                  (valid (and (<= 0 a) (<= a z) (<= z end) (or saved tool (<= z edge)))))

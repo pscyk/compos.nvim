@@ -29,7 +29,7 @@ cd ../compos.nvim-wt-next
 ./scripts/test-daemon.sh
 ```
 
-The first command suite runs RPC, view, chat view, tool output, lifecycle and question UI tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs all ten suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
+The first command suite runs RPC, view, chat view, tool output, lifecycle, question UI and permission UI tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs all twelve suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
 
 **Never point the integration suites at a working daemon.** They create groups and test files, install a stub connector and modify summary and compaction behavior in the disposable process. A fixture deliberately creates conflicting IDs. Tests verify the temporary home before writing. The native RPC socket is privileged. Keep it local.
 
@@ -75,7 +75,7 @@ Reinstall a previous clean commit to roll back. For removal, inspect each link w
 
 ## Next maintainer
 
-- [#6](https://github.com/pscyk/compos.nvim/issues/6) still covers runtime prompts and approvals. Filed task answers are supported. Preserve explicit human decisions and immutable request IDs.
+- [#6](https://github.com/pscyk/compos.nvim/issues/6) covers runtime prompts and approvals. Filed questions and one-time permission decisions are supported. Preserve explicit human decisions and immutable request IDs.
 - [#7](https://github.com/pscyk/compos.nvim/issues/7) covers paged history and safe archive resume.
 - [#8](https://github.com/pscyk/compos.nvim/issues/8) covers conflict handling once a native file has been opened.
 - [#9](https://github.com/pscyk/compos.nvim/issues/9) covers push events and resumable snapshots. Preserve the current client as a fallback.

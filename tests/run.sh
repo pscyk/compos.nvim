@@ -11,10 +11,12 @@ run tests/chat_views.lua
 run tests/tool_output.lua
 run tests/lifecycle.lua
 run tests/question_ui.lua
+run tests/permission_ui.lua
 if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/tasks.lua
   run tests/chats.lua
   run tests/answers.lua
+  run tests/permissions.lua
   run tests/dashboard.lua
 else
   echo 'Integration tests skipped. Set COMPOS_NVIM_SOCKET to a disposable daemon in a temporary directory.'

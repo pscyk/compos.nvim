@@ -393,6 +393,9 @@ local function compose(s, kind)
     initial, title = prompts.search(), 'Job search'
   elseif kind == 'ask' then
     if chat then
+      if chat.permission then
+        return s:message('Press Ctrl+C to review this permission request.')
+      end
       if chat.kind == 'permission' or chat.attention then
         return s:message('This live request needs a response in desktop Compos.', true)
       end
@@ -676,6 +679,9 @@ function M.maps(s, b, pane)
       { buffer = b, silent = true, nowait = true, desc = 'Compos ' .. label }
     )
   end
+  map('<C-c>', function()
+    require('compos.permission_ui').review(s, pane)
+  end, 'review permission')
   map('q', function()
     back(s, pane)
   end, 'back')

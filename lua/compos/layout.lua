@@ -268,7 +268,7 @@ function M.close(s)
   s.page = nil
 end
 
-function M.popup(lines)
+function M.popup(lines, title)
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = 'wipe'
   vim.bo[buf].modeline = false
@@ -280,17 +280,18 @@ function M.popup(lines)
     relative = 'editor',
     border = 'rounded',
     style = 'minimal',
-    title = ' Compos · keys ',
+    title = title or ' Compos · keys ',
     width = width,
     height = height,
     row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
     col = math.max(0, math.floor((vim.o.columns - width) / 2) - 1),
   })
   vim.wo[win].winhighlight = 'Normal:ComposNormal,FloatBorder:ComposMint,FloatTitle:ComposAccent'
-  for _, key in ipairs({ 'q', '<Esc>', '?' }) do
+  for _, key in ipairs({ 'q', '<Esc>', '?', '<C-c>' }) do
     vim.keymap.set('n', key, function()
       api.nvim_win_close(win, true)
     end, { buffer = buf, nowait = true })
   end
+  return win, buf
 end
 return M
