@@ -24,6 +24,12 @@ Open **Agents**, select a conversation and press **Enter** to focus the right pa
 
 The client uses Neovim’s Tree-sitter Markdown parser, highlights and native links. Place the cursor on a linked role and press **gx** to open the posting. Wide tables stack vertically in the chat pane. JSON results use **jq** on demand. Run `:checkhealth compos` to check both dependencies. Without jq, chat and tool summaries still work. Expanded output is a preview of up to 8 KiB. Large encoded values, binary content and media are omitted.
 
+### Question notifications
+
+When you open a workspace, Compos shows pending task questions in a single notification. New and reopened questions appear on the next dashboard refresh. The client groups them by task and leaves your cursor where it is. Answer them in desktop Compos with `M-x questions`.
+
+If [nvim-notify](https://github.com/rcarriga/nvim-notify) is available, the popup lasts eight seconds. Otherwise Neovim displays a short notice. To opt out, set `question_notifications = false` in `require('compos').setup`.
+
 ## Job applications
 
 **a** saves a public HTTPS job link as a native task. **s** prepares a search request. **f** prepares a Firefox form-filling request for a selected job. The requests are editable drafts until you send them. The agent needs the relevant browser integration and the optional `background-forms` skill in Compos. The plugin itself sends no application.

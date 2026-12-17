@@ -159,5 +159,47 @@ assert(received.applied, 'Employer receipt disappeared on re-close')
 assert(not ok(tasks.update, g.id, received.id, { status = 'No submission.' }).applied)
 assert(not reclose('The employer portal has not confirmed application received.').applied)
 assert(not reclose('User reported submitting the application.').applied)
+-- A blocked parent covered by a filed question counts only once. Compos
+-- also distinguishes ordinary blocked work from an explicit todo-block.
+local parent = ok(tasks.create_task, g.id, { title = 'Sample company' })
+local manual = ok(tasks.create_task, g.id, { title = 'Ordinary blocker' })
+ok(tasks.update, g.id, manual.id, { state = 'blocked' })
+local function questions()
+  local done, failure, open
+  tasks.list_tasks(g.id, function(err, _, snapshot)
+    done, failure, open = true, err, snapshot
+  end)
+  assert(vim.wait(5000, function()
+    return done
+  end, 10))
+  assert(not failure and type(open) == 'table', failure or 'Missing question list')
+  return open
+end
+local parent_id = rpc.str(parent.id)
+ok(rpc.request, '(begin (todo-block ' .. parent_id .. ' "Which time?" "test") #t)')
+local blocked = questions()
+assert(#blocked == 1 and blocked[1].task == parent.id and blocked[1].question == 'Which time?')
+local function ask(gid, prompt)
+  return ok(
+    rpc.request,
+    '(questions-ask! '
+      .. rpc.str(prompt)
+      .. " (list 'group "
+      .. rpc.str(gid)
+      .. [[ 'chat "chat:fixture:1" 'by "test" 'todos (list ]]
+      .. parent_id
+      .. ')))'
+  )
+end
+local first = ask(g.id, 'First choice?')
+assert(first == ask(g.id, 'First choice?'))
+local second = ask(g.id, 'Second choice?')
+ask(other.id, 'Wrong workspace?')
+local filed = questions()
+assert(#filed == 2)
+for _, q in ipairs(filed) do
+  assert((q.id == first or q.id == second) and q.task == parent.id)
+end
+
 assert(vim.deep_equal(before, ok(rpc.request, frame)), 'Compos desktop changed')
 print('compos.nvim task integration passed')
