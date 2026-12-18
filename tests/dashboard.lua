@@ -143,6 +143,11 @@ for _ = 1, 9 do
   press('board', 'l')
 end
 assert(compos.status().tab == 'Files' and content('detail'):find('Original', 1, true))
+local page, board, splits = api.nvim_get_current_tabpage(), pane('board'), vim.fn.winlayout()
+-- Leave a previous editor open on the right, as happens after gT.
+vim.cmd.tabnew()
+local unrelated = api.nvim_get_current_tabpage()
+api.nvim_set_current_tabpage(page)
 press('board', '<CR>')
 expect('Open native file', function()
   return api.nvim_buf_get_name(0) == path
@@ -150,6 +155,11 @@ end)
 assert(vim.bo.buftype == '' and vim.bo.modifiable)
 api.nvim_buf_set_lines(0, 0, -1, false, { 'Edited in Neovim' })
 vim.cmd('silent write')
+vim.cmd('quit')
+assert(api.nvim_get_current_tabpage() == page and api.nvim_get_current_win() == board)
+assert(vim.deep_equal(vim.fn.winlayout(), splits))
+assert(api.nvim_tabpage_is_valid(unrelated))
+api.nvim_set_current_tabpage(unrelated)
 vim.cmd('tabclose')
 vim.cmd('ComposRefresh')
 expect('Refresh preview', function(s)
