@@ -96,10 +96,37 @@ local function status(s, pane)
       .. text
       .. 'refresh'
   end
+  if pane == 'board' or pane == 'detail' then
+    local hints = {
+      Research = { 'D', 'research', 'gx', 'sources', 'e', 'edit' },
+      Meetings = { 'p', 'person', 'gx', 'links', 'i', 'brief' },
+      People = { 'p', 'search', 's', 'review', 'gx', 'open' },
+    }
+    local h = hints[s.tab]
+    if h then
+      hint = ' '
+        .. h[1]
+        .. ' '
+        .. text
+        .. h[2]
+        .. '  '
+        .. keys
+        .. h[3]
+        .. ' '
+        .. text
+        .. h[4]
+        .. '  '
+        .. keys
+        .. h[5]
+        .. ' '
+        .. text
+        .. h[6]
+    end
+  end
   local label = ({
     rail = 'SPACES',
     board = 'BOARD',
-    detail = 'DETAIL',
+    detail = ({ Research = 'REPORT', Meetings = 'BRIEF', People = 'PERSON' })[s.tab] or 'DETAIL',
     composer = answering and 'ANSWER' or 'DRAFT',
   })[pane]
   return '%#ComposStatusActive# ' .. label .. ' ' .. keys .. hint .. '%=' .. text .. ' '

@@ -3,8 +3,15 @@ local rpc = require('compos.rpc')
 local layout = require('compos.layout')
 local M = {}
 local session
-local defaults =
-  { refresh_ms = 4500, chat_ms = 1000, timeout_ms = 15000, default_workspace = 'Job Applications' }
+local defaults = {
+  refresh_ms = 4500,
+  chat_ms = 1000,
+  timeout_ms = 15000,
+  default_workspace = 'Job Applications',
+  research_workspace = 'Deep Research',
+  meetings_workspace = 'Meetings',
+  calendar = { days = 30, all_google = true },
+}
 
 local function attach(s)
   local id = api.nvim_create_augroup('ComposNvim', { clear = true })
@@ -19,6 +26,9 @@ local function attach(s)
   end)
   on('TabLeave', function()
     if layout.active(s) then
+      if s.wins.detail and package.loaded['compos.media'] then
+        require('compos.media').clear(s.wins.detail)
+      end
       s:save_draft()
       require('compos.state').save(s.memory)
     end
@@ -115,6 +125,35 @@ function M.open(target, tab)
     return vim.notify('A Compos action is still pending', vim.log.levels.WARN)
   end
   s:open(target, tab)
+end
+
+function M.research(target)
+  local s = client()
+  M.open(target and target ~= '' and target or s.config.research_workspace, 'Research')
+end
+
+function M.meetings(tab)
+  local s = client()
+  M.open(s.config.meetings_workspace, tab or 'Meetings')
+end
+
+function M.google_connect()
+  require('compos.calendar').google_connect(function(err, started)
+    if err then
+      return vim.notify(err, vim.log.levels.WARN)
+    end
+    if started then
+      vim.notify('Finish Google consent in your browser. Reopen :ComposMeetings to load events.')
+    end
+  end)
+end
+
+function M.calendar_connect()
+  local s = client()
+  if s:active() and s.meetings then
+    return require('compos.meetings').connect(s)
+  end
+  vim.notify('Open :ComposMeetings before connecting a calendar.', vim.log.levels.INFO)
 end
 
 function M.jobs()

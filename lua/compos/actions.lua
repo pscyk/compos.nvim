@@ -7,6 +7,8 @@ local view_text = require('compos.view_text')
 local prompts = require('compos.prompts')
 local files = require('compos.files')
 local tree = require('compos.file_tree')
+local dashboard = require('compos.dashboard')
+local meetings = require('compos.meetings')
 local M = {}
 
 -- Prompt callbacks may run after the user has changed tabs or groups.
@@ -361,7 +363,7 @@ function M.folder(s, dir)
   end, { default = default })
 end
 
-local function compose(s, kind)
+local function compose(s, kind, topic)
   if not need_group(s) then
     return
   end
@@ -377,6 +379,10 @@ local function compose(s, kind)
   end
   if question then
     title = question.question
+  elseif kind == 'research' then
+    title = 'Research · ' .. view_text.fit(topic, 65)
+    key = key .. '/' .. vim.fn.sha256(topic)
+    initial = require('compos.research').draft(topic)
   elseif kind == 'fill' then
     t = ensure_task(s)
     if not t then
@@ -416,6 +422,10 @@ local function compose(s, kind)
       end
       task_id = t.id
       title = t.title
+    elseif s.card then
+      key = key .. '/' .. s.card.id
+      title = s.card.kind == 'event' and 'Meeting brief' or 'Discuss · ' .. view_text.fit(s.card.title, 60)
+      initial = dashboard.prompt(s.card)
     elseif file then
       title = file.name
       initial = 'About ' .. file.path .. '\n'
@@ -434,8 +444,11 @@ local function compose(s, kind)
     task_id = task_id,
     question = question,
     title = title,
+    generated = s.card and kind == 'ask' and initial or nil,
     expected_state = task_id and t.state,
-    anchor = kind ~= 'new' and kind ~= 'search' and s.selected and vim.deepcopy(s.selected) or nil,
+    anchor = kind ~= 'new' and kind ~= 'search' and kind ~= 'research' and s.selected and vim.deepcopy(
+      s.selected
+    ) or nil,
   }
   s.composing = true
   layout.resize(s)
@@ -713,6 +726,13 @@ function M.maps(s, b, pane)
     if pane ~= 'rail' and s.tab == 'Files' then
       return require('compos.file_actions').modify(s, 'rename')
     end
+    if s.meetings and (s.tab == 'Meetings' or s.tab == 'People') then
+      meetings.stop(s.meetings)
+      meetings.load(s)
+      if s.tab == 'Meetings' then
+        meetings.refresh(s)
+      end
+    end
     s:connect()
   end, 'refresh or rename file')
   map('o', function()
@@ -815,6 +835,9 @@ function M.maps(s, b, pane)
     end, { default = s.filter, allow_empty = true })
   end, 'filter')
   map('<Esc>', function()
+    if s.tab == 'People' and s.filter == '' then
+      meetings.stop(s.meetings)
+    end
     s.filter = ''
     s.notice = nil
     s.error = nil
@@ -873,12 +896,21 @@ function M.maps(s, b, pane)
     compose(s, 'new')
   end, 'new chat')
   map('s', function()
+    if s.tab == 'People' then
+      return meetings.review(s)
+    end
+    if s.tab == 'Research' or s.tab == 'Meetings' then
+      return
+    end
     compose(s, 'search')
-  end, 'job search draft')
+  end, 'job search or review a profile source')
   map('f', function()
     compose(s, 'fill')
   end, 'application draft')
   map('e', function()
+    if s.tab == 'Research' then
+      return dashboard.edit(s)
+    end
     edit(s)
   end, 'edit file')
   map('y', function()
@@ -888,5 +920,48 @@ function M.maps(s, b, pane)
       s:message('Copied to the unnamed register.')
     end
   end, 'yank path or source')
+end
+-- Install contextual shortcuts only in the views that use them. In particular
+-- gx keeps its native URL behavior in chat and task details.
+function M.view_maps(s, b, pane)
+  if pane ~= 'board' and pane ~= 'detail' then
+    return
+  end
+  local prev = vim.b[b].compos_context or ''
+  local tab = (dashboard.is_view(s.tab) or s.tab == 'Files') and s.tab or ''
+  if prev == tab then
+    return
+  end
+  for _, k in ipairs(vim.b[b].compos_context_keys or {}) do
+    pcall(vim.keymap.del, 'n', k, { buffer = b })
+  end
+  local keys = {}
+  local function bind(k, f, desc)
+    vim.keymap.set('n', k, f, { buffer = b, silent = true, nowait = true, desc = 'Compos ' .. desc })
+    keys[#keys + 1] = k
+  end
+  if tab ~= '' then
+    bind('gx', function()
+      dashboard.links(s)
+    end, 'open source')
+  end
+  if tab == 'Research' then
+    bind('D', function()
+      ask(s, 'Research question', function(topic)
+        if s.tab == 'Research' then
+          compose(s, 'research', topic)
+        end
+      end)
+    end, 'new deep research draft')
+  elseif tab == 'Meetings' or tab == 'People' then
+    bind('p', function()
+      meetings.lookup(s)
+    end, 'search public profiles')
+    bind('A', function()
+      meetings.lookup(s, true)
+    end, 'attach an exact public link')
+  end
+  vim.b[b].compos_context = tab
+  vim.b[b].compos_context_keys = keys
 end
 return M

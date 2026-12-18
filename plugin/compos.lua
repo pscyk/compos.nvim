@@ -35,3 +35,19 @@ end, {
   end,
   desc = 'Set the selected Compos chat view',
 })
+
+cmd('ComposResearch', function(c)
+  require('compos').research(c.args)
+end, { nargs = '?', desc = 'Open a research dashboard' })
+cmd('ComposMeetings', function()
+  require('compos').meetings()
+end, { desc = 'Open upcoming meetings' })
+cmd('ComposPeople', function()
+  require('compos').meetings('People')
+end, { desc = 'Open reviewed profiles and Exa lookup' })
+cmd('ComposCalendarConnect', function()
+  require('compos').calendar_connect()
+end, { desc = 'Connect Apple Calendar with confirmation' })
+cmd('ComposGoogleConnect', function()
+  require('compos').google_connect()
+end, { desc = 'Connect Google Calendar through Compos with read-only access' })

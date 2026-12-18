@@ -6,6 +6,7 @@ local groups = require('compos.tasks')
 local chats = require('compos.chats')
 local files = require('compos.files')
 local tree = require('compos.file_tree')
+local dashboard = require('compos.dashboard')
 local C = {}
 C.__index = C
 
@@ -73,7 +74,7 @@ function C:select(item)
   local prev = self.selected
   local changed = (prev and prev.id) ~= (item and item.id) or (prev and prev.kind) ~= (item and item.kind)
   self.selected = item and { kind = item.kind, id = item.id } or nil
-  self.task, self.file = nil, nil
+  self.task, self.file, self.card = nil, nil, nil
   if changed then
     self.chat = nil
     self.opened_tools = nil
@@ -85,9 +86,11 @@ function C:select(item)
   if item then
     if item.kind == 'task' then
       self.task = get(self.tasks, item.id)
+    elseif item.kind == 'card' then
+      self.card = get(self.rows, item.id)
     elseif item.kind == 'file' then
       self.file = get(self.files, item.id)
-      if self.file and self.file.text == nil then
+      if self.file and self.file.text == nil and not require('compos.research').raster(self.file.path) then
         self.file.text = files.preview(self.group, self.file)
       end
     elseif item.kind == 'chat' then
@@ -132,6 +135,7 @@ function C:draw(pane)
     return
   end
   local w, b = self.wins[pane], self.buffers[pane]
+  require('compos.actions').view_maps(self, b, pane)
   local anchor, offset
   if pane == 'detail' and self.chat and not self.follow then
     anchor = self:current(pane)
@@ -140,7 +144,15 @@ function C:draw(pane)
   if pane == 'detail' and not self.rendering then
     layout.status(self, pane)
   end
-  local entries, targets = view.render(b, pane, self, api.nvim_win_get_width(w), api.nvim_win_get_height(w))
+  local entries, targets, figure =
+    view.render(b, pane, self, api.nvim_win_get_width(w), api.nvim_win_get_height(w))
+  if pane == 'detail' then
+    if figure and files.resolve(self.group, figure.path) == figure.path then
+      require('compos.media').show(w, b, figure.path, figure.top, figure.height)
+    elseif package.loaded['compos.media'] then
+      require('compos.media').clear(w)
+    end
+  end
   entries = entries or {}
   self.items[pane] = entries
   if pane == 'board' then
@@ -189,7 +201,9 @@ function C:render()
     end
     self.rows = self.groups
   end
-  local kind = ({ Agents = 'chat', Files = 'file', Projects = 'group' })[self.tab] or 'task'
+  local kind = dashboard.is_view(self.tab) and 'card'
+    or ({ Agents = 'chat', Files = 'file', Projects = 'group' })[self.tab]
+    or 'task'
   local chosen = self.selected
   if not chosen or chosen.kind ~= kind or not get(self.rows, chosen.id) then
     chosen = self.rows[1] and { kind = kind, id = self.rows[1].id } or nil
@@ -267,7 +281,13 @@ function C:change_tab(tab, selection)
   self.filter = ''
   self.notice = nil
   self.error = nil
+  if self.tab == 'People' and tab ~= 'People' then
+    require('compos.meetings').stop(self.meetings)
+  end
   self.tab = tab
+  if tab == 'Research' then
+    dashboard.reports(self)
+  end
   if tab == 'Files' then
     tree.reload(self)
   end
@@ -288,6 +308,7 @@ function C:switch(group, initial_tab)
   self.refreshing = nil
   self.resolving = false
   self.reconnect = nil
+  dashboard.leave(self)
   self.group = group
   self.expanded, self.show_hidden, self.hidden_count = {}, false, 0
   self.questions = nil
@@ -302,7 +323,8 @@ function C:switch(group, initial_tab)
   if type(old) ~= 'table' then
     old = {}
   end
-  self.tab = initial_tab or old.tab
+  local home = dashboard.enter(self, initial_tab)
+  self.tab = initial_tab or old.tab or home
   self.restore_tab = self.tab
   self.restore = not initial_tab and old.selected or nil
   self.busy = true
@@ -311,6 +333,9 @@ function C:switch(group, initial_tab)
   end
   self:render()
   if group then
+    if self.meetings then
+      require('compos.meetings').refresh(self)
+    end
     self:refresh(true)
   else
     self.busy = false
@@ -370,6 +395,9 @@ function C:refresh(force, after)
           if type(old) == 'table' then
             self:select(old)
           end
+        end
+        if self.tab == 'Research' then
+          dashboard.reports(self)
         end
         if self.tab == 'Files' then
           tree.reload(self, force)
@@ -487,7 +515,7 @@ function C:save_draft()
   local b = self.buffers.composer
   if d and b and api.nvim_buf_is_valid(b) then
     local text = table.concat(api.nvim_buf_get_lines(b, 0, -1, false), '\n')
-    self.drafts[d.key] = text ~= '' and text or nil
+    self.drafts[d.key] = text ~= '' and text ~= d.generated and text or nil
   end
 end
 
@@ -554,6 +582,7 @@ function C:open(target, tab, after)
 end
 
 function C:detach()
+  dashboard.leave(self)
   self.reviewing_answer = nil
   self.opened_tools = nil
   self.generation = self.generation + 1
@@ -569,6 +598,7 @@ function C:detach()
   self.composing, self.compose = false, nil
   state.remember(self)
   state.save(self.memory)
+  self.group = nil
   if self.timer then
     self.timer:stop()
     self.timer:close()

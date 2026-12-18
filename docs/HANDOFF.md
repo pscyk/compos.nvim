@@ -9,6 +9,10 @@
 
 Read the [product and protocol spec](SPEC.md) for acceptance criteria. Use the [GitHub issue tracker](https://github.com/pscyk/compos.nvim/issues) for active work.
 
+## Optional dashboards
+
+[Research and meeting workspaces](WORKSPACES.md) share the normal board and detail lifecycle. Review [Calendar sources](CALENDAR.md), [Exa lookup](PEOPLE.md), [terminal media](MEDIA.md) and [Recall](RECALL.md) before changing the integrations. The test suite uses temporary files, synthetic calendar responses and mocked Exa transport. A local profile lookup or research draft must never send data merely because a dashboard was opened.
+
 ## Ownership
 
 The only shipped changes are in this client. No Compos fork, migration, extra service, database or hosted endpoint is required. The client reads the user-selected local daemon. It neither starts the daemon nor installs or changes the user's model configuration. The desktop retains ownership of agent sessions, permission cards, live runtime prompts and browser skills.
@@ -30,7 +34,7 @@ export COMPOS_SNACKS="$HOME/.local/share/nvim/lazy/snacks.nvim"
 ./scripts/test-daemon.sh
 ```
 
-The first command suite runs RPC, view, chat view, tool output, lifecycle, question UI and permission UI tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs all twelve suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
+The first command suite runs RPC, view, chat view, tool output, lifecycle, question UI and permission UI tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs the integration suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
 
 **Never point the integration suites at a working daemon.** They create groups and test files, install a stub connector and modify summary and compaction behavior in the disposable process. A fixture deliberately creates conflicting IDs. Tests verify the temporary home before writing. The native RPC socket is privileged. Keep it local.
 

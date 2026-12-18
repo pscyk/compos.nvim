@@ -18,6 +18,12 @@ Run `:ComposJobs` to open **Job Applications**, or `:ComposFolder` to connect th
 
 The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.
 
+## Research and meeting preparation
+
+Run `:ComposResearch` for reports with figures, findings and sources. **D** drafts a new research brief and **gx** opens sources. Run `:ComposMeetings` for the agenda or `:ComposPeople` for profile lookup. **p** searches a public name and optional organization using Exa after confirmation. **A** accepts an exact public URL. **s** reviews a link before saving it. **i** drafts a brief for the selected row.
+
+See [workspace setup and key bindings](docs/WORKSPACES.md), [Calendar](docs/CALENDAR.md), [public profile lookup](docs/PEOPLE.md) and [inline images](docs/MEDIA.md). Use `:checkhealth compos` to verify the installed providers.
+
 ## Managing workspace files
 
 The Files board shows folders and files together. Branch guides connect children to their parents. Open folders stay expanded through refreshes. In Git workspaces, changed entries show status icons.

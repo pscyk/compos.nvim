@@ -11,6 +11,10 @@ run tests/chat_views.lua
 run tests/tool_output.lua
 run tests/lifecycle.lua
 run tests/file_tree.lua
+run tests/calendar.lua
+run tests/people.lua
+run tests/media.lua
+run tests/dashboards.lua
 if [ -n "${COMPOS_SNACKS:-}" ]; then
   run tests/file_actions.lua
 fi
@@ -22,6 +26,7 @@ if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/answers.lua
   run tests/permissions.lua
   run tests/dashboard.lua
+  run tests/research_flow.lua
 else
   echo 'Integration tests skipped. Set COMPOS_NVIM_SOCKET to a disposable daemon in a temporary directory.'
 fi
