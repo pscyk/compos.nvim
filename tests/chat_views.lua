@@ -118,7 +118,7 @@ assert(api.nvim_get_current_win() == draft and vim.fn.getline(1) == 'unsent')
 assert(vim.wo[draft].statusline:find('DRAFT') and body():find('scan files'))
 vim.cmd('stopinsert')
 keys('q')
-keys('h')
+keys('[t')
 assert(vim.wo[win].winbar == '' and vim.wo[win].statusline:find('DETAIL'))
 assert(api.nvim_get_current_win() == board)
 -- Archived chat summaries must only use the portable text.

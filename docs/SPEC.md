@@ -47,9 +47,9 @@ Keep runtime prompts, persistent permissions and unsent desktop input in Compos.
 
 ### Review and edit artifacts
 
-Browse Files from the group's working directory. Enter descends into a directory or opens the selected file, and `..` returns toward the root. The preview reads at most 32 KiB and identifies binary or truncated content. The listing skips hidden entries, control characters, links and special files. Recheck path containment after resolving the target.
+Browse Files from the group's working directory. Enter toggles the selected directory in place or opens the selected file in a separate tab. Use `l` to expand or descend and `h` to collapse or select the parent. Preserve open branches on refresh. Keep matching ancestors when filtering. Show folder guides, the hidden count, and file icons and Git markers from Snacks when available. The preview reads at most 32 KiB and identifies binary or truncated content. Hide dotfiles by default and toggle them with `H`. Skip control characters, links and special files. Recheck path containment after resolving the target.
 
-Use `e` to edit the actual file in a normal Neovim tab. Check for unsaved Compos edits before opening it. A changed or missing path aborts the open. Save with `:write`, then return to the dashboard. Asking about a file starts with its path in the draft. Save pending edits before asking the agent to read it.
+Use `e` to edit the actual file in a normal Neovim tab. Check for unsaved Compos edits before opening it. A changed or missing path aborts the open. Save with `:write`, then use `:q` to return to the dashboard, including when other tabs are open. Asking about a file starts with its path in the draft. Save pending edits before asking the agent to read it.
 
 In Files, use `r` to rename a regular file, `d` to confirm deletion and `R` to refresh. The direct actions use Snacks' LSP-aware rename and Explorer trash handling. They recheck the selected entry, file identity and both editors' pending edits after prompting. `E` on the board opens a floating Snacks Explorer rooted at the workspace. It retains native folder and bulk operations. Closing the popup refreshes the listing without changing the editor's working directory.
 
@@ -76,7 +76,7 @@ Reject credentials in the URL authority and common sensitive query parameters. U
 
 The dashboard uses a dedicated tab page with scratch buffers. It has a workspace and agent rail, a board of selectable rows, a detail pane and an optional composer. On a narrow screen Projects replaces the rail. On a smaller screen open details below the board on demand. The same actions must remain reachable across widths.
 
-- Use `j` and `k` for rows, `h` and `l` for views, Tab and Shift+Tab for panes, Enter to open, `gw` for workspaces and `?` for help. Keep actions and help synchronized. Keep ordinary editor buffers and Insert mode free of navigation overrides.
+- Use `j` and `k` for rows, `[t` and `]t` for views, Tab and Shift+Tab for panes, Enter to open, `gw` for workspaces and `?` for help. Keep actions and help synchronized. Keep ordinary editor buffers and Insert mode free of navigation overrides.
 - Filter the current list with `/` and clear with Escape. Match literal text on available title, name, state, project, source, status and notes. Filter changes are local. Counts for the workspace and the number of visible matches can differ.
 - Render offline, loading, empty, filtered-empty and error states distinctly. Preserve selection by object identity across refreshes. When a row disappears, choose a valid row or clear details.
 - Keep the dashboard read-only outside the composer. Use Neovim display cells for layout and byte offsets for highlights. Treat titles, notes and transcripts as content. Never execute commands embedded in displayed text.
@@ -116,7 +116,7 @@ Recording a submission writes a note and a confirmation log entry. Scan the log 
 | `transcript.lua`, `chat_markdown.lua`, `tool_output.lua` | Chat layout, Tree-sitter inline marks and asynchronous jq decoding of expanded results |
 | `permissions.lua`, `permission_ui.lua` | Snapshot, review and respond to a single live permission using its exact agent request ID |
 | `questions.lua`, `answers.lua` | Question notifications, request matching, response persistence and optional scoped delivery |
-| `tasks.lua`, `chats.lua`, `files.lua`, `file_actions.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
+| `tasks.lua`, `chats.lua`, `files.lua`, `file_tree.lua`, `file_actions.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
 | `rpc.lua` | Socket selection, request framing, data encoding, deadlines, decoding and cleanup |
 
 The Lua entry points are `setup(opts)`, `open(target, tab)`, `folder(path)`, `jobs()`, `refresh()`, `close()` and `status()`. The status snapshot exposes navigation, counts, connectivity, busy state and errors for integrations. Keep transient controller tables private. The view consumes snapshots and returns selectable item positions. It performs no RPC.

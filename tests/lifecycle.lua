@@ -76,6 +76,39 @@ end
 -- A group can contain applications even when its name is not Job Applications.
 compos.open(jobs.name, 'Applied')
 assert(session.tab == 'Applied' and session.task.id == 'b')
+-- Use real Normal-mode keys. Detail should be ordinary read-only text,
+-- including numeric counts, until Backspace explicitly returns to Board.
+local function normal(keys)
+  api.nvim_feedkeys(vim.keycode(keys), 'mx', false)
+end
+local function detail_motions()
+  local tab, selected = session.tab, vim.deepcopy(session.selected)
+  press('board', '<CR>')
+  local w = session.wins.detail
+  assert(api.nvim_get_current_win() == w)
+  local line = assert(
+    vim.iter(ipairs(api.nvim_buf_get_lines(session.buffers.detail, 0, -1, false))):find(function(_, text)
+      return #text >= 7
+    end)
+  )
+  api.nvim_win_set_cursor(w, { line, 3 })
+  for _, move in ipairs({ { 'l', 4 }, { 'h', 3 }, { '2l', 5 }, { '3h', 2 } }) do
+    normal(move[1])
+    assert(api.nvim_get_current_win() == w, 'Detail lost focus after ' .. move[1])
+    assert(api.nvim_win_get_cursor(w)[2] == move[2], 'Wrong column after ' .. move[1])
+    assert(session.tab == tab and vim.deep_equal(session.selected, selected))
+  end
+  normal('<BS>')
+  assert(api.nvim_get_current_win() == session.wins.board)
+end
+detail_motions()
+normal('lh')
+assert(session.tab == 'Applied')
+normal(']t')
+assert(session.tab == 'Review')
+normal('[t')
+assert(session.tab == 'Applied')
+
 -- The entire question batch makes one notification even if the filtered
 -- board has no matching rows. Only successful, visible snapshots count.
 local notices = {}
@@ -139,6 +172,7 @@ assert(writes == 0, 'A refresh rewrote unchanged status bars: ' .. writes)
 session:change_tab('Agents')
 assert(vim.wo[session.wins.detail].statusline:find(' CHAT '))
 assert(vim.wo[session.wins.detail].winbar:find('summary'))
+detail_motions()
 local after_switch = writes
 session:render()
 assert(writes == after_switch, 'An unchanged chat rewrote its bar')

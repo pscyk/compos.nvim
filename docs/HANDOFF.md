@@ -3,7 +3,7 @@
 ## Start in one minute
 
 1. Start the existing Compos daemon. Check `:checkhealth compos` from a fresh Neovim process.
-2. Run `:ComposJobs` or `:ComposFolder`. Use `j/k` for rows and `h/l` for views. Confirm you see the expected workspace before assigning anything.
+2. Run `:ComposJobs` or `:ComposFolder`. Use `j/k` for rows and `[t` and `]t` for views. In Files, expand with `l`, collapse with `h` and toggle hidden entries with `H`. Confirm you see the expected workspace before assigning anything.
 3. Open **Agents**, select a conversation and press `i`. Type a question, then press Escape and `q` to leave it unsent. Return to the same chat and press `i`. The draft should still be there.
 4. In a disposable workspace, use `c` to create a task, `N` to add a note and `d` to close it. Check the desktop's Todo view. Both clients read the same native record.
 

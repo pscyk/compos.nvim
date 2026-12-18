@@ -16,7 +16,7 @@ local function current(s, generation)
 end
 
 local function reload(s, destination)
-  s.files, s.error = files.list(s.group, s.directory)
+  require('compos.file_tree').reload(s, true)
   if destination then
     s.filter = ''
     s:select({ kind = 'file', id = destination })
@@ -168,9 +168,6 @@ function M.explore(s)
     end,
     on_close = function()
       if current(s, generation) then
-        if not files.resolve(s.group, s.directory) then
-          s.directory = nil
-        end
         reload(s)
       end
     end,

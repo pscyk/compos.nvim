@@ -45,7 +45,7 @@ local function status(s, pane)
   local answering = s.compose and s.compose.question
   local hint = ({
     rail = ' Tab ' .. text .. 'focus  ' .. keys .. 'o ' .. text .. 'folder',
-    board = ' h/l '
+    board = ' [t ]t '
       .. text
       .. 'views  '
       .. keys
@@ -76,7 +76,11 @@ local function status(s, pane)
       .. 'hide',
   })[pane]
   if s.tab == 'Files' and pane == 'board' then
-    hint = ' r '
+    hint = ' h/l '
+      .. text
+      .. 'tree  '
+      .. keys
+      .. 'r '
       .. text
       .. 'rename  '
       .. keys
@@ -86,7 +90,7 @@ local function status(s, pane)
       .. keys
       .. 'E '
       .. text
-      .. 'tree  '
+      .. 'explorer  '
       .. keys
       .. 'R '
       .. text

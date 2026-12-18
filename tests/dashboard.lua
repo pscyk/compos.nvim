@@ -140,7 +140,7 @@ for _ = 1, 9 do
   if compos.status().tab == 'Files' then
     break
   end
-  press('board', 'l')
+  press('board', ']t')
 end
 assert(compos.status().tab == 'Files' and content('detail'):find('Original', 1, true))
 local page, board, splits = api.nvim_get_current_tabpage(), pane('board'), vim.fn.winlayout()

@@ -100,6 +100,10 @@ function M.compute(s)
     s.counts[tab] = #rows
   end
   local q = s.filter:lower()
+  if s.tab == 'Files' then
+    s.rows = require('compos.file_tree').visible(s.files, q)
+    return
+  end
   s.rows = {}
   for _, r in ipairs(bins[s.tab]) do
     local hay = {

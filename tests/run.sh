@@ -10,6 +10,7 @@ run tests/view.lua
 run tests/chat_views.lua
 run tests/tool_output.lua
 run tests/lifecycle.lua
+run tests/file_tree.lua
 if [ -n "${COMPOS_SNACKS:-}" ]; then
   run tests/file_actions.lua
 fi

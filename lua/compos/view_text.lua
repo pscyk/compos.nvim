@@ -73,8 +73,8 @@ function Frame:line(runs, entry, active)
     end
     local colored = type(run) == 'table'
     local part = M.fit(M.clean(colored and run[1] or run), remaining)
-    if colored and run[2] and #part > 0 then
-      spans[#spans + 1] = { #line, #line + #part, 'Compos' .. run[2] }
+    if colored and (run[2] or run.hl_group) and #part > 0 then
+      spans[#spans + 1] = { #line, #line + #part, run.hl_group or 'Compos' .. run[2] }
     end
     remaining = remaining - M.width(part)
     line = line .. part

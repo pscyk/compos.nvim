@@ -1,7 +1,7 @@
 return {
   '  NAVIGATE',
   '  j k         Move between rows             Tab / Shift+Tab   Cycle panes',
-  '  h l         Change tab                    1 … 9             Jump to tab',
+  '  [t ]t       Previous / next view          1 … 9             Board views',
   '  Enter       Open or focus details         Backspace         Back to board',
   '  /           Filter this list              Esc               Clear filter',
   '  r           Refresh outside Files         q                 Close / back',
@@ -25,7 +25,8 @@ return {
   '  Ctrl+Y      Allow once in review          Ctrl+N            Deny once',
   '  x           Interrupt a working agent after confirmation',
   '  e           Edit selected file in Neovim  y                 Copy link/path',
-  '  Files only  r Rename   d Delete   R Refresh   E Snacks Explorer',
+  '  Files only  h Parent / collapse   l Open / expand   H Hidden files',
+  '              r Rename   d Delete   R Refresh   E Snacks Explorer',
   '  Ctrl+S      Send the draft                Enter in Insert   New line',
   '  Esc then q  Hide the draft without sending it',
   '',
