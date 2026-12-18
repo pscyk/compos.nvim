@@ -260,15 +260,23 @@ local function board(f, s, hits)
       render_group(f, group, s)
     end
   elseif s.tab == 'Files' then
+    local tree = require('compos.file_tree')
     for _, row in ipairs(s.rows) do
       local active = matches(s.selected, 'file', row.id)
-      local dir = row.dir == true
       local label = name(row.name, name(row.path, 'Untitled'))
-      f:line(
-        { { dir and '▸ ' or '  ', 'Cyan' }, { label, active and 'Title' or dir and 'Blue' or nil } },
-        entry('file', row.id, label),
-        active
-      )
+      local icon = (row.icon or (row.dir and '▸' or '·')) .. ' '
+      local guides = text.fit(tree.guides(row), math.max(0, f.width - text.width(icon) - 8))
+      local available = f.width - text.width(guides) - text.width(icon)
+      local badge = row.badge and available >= 8 and row.badge or ''
+      local shown = text.fit(label, available - (badge == '' and 0 or text.width(badge) + 1))
+      local tint = row.tint or (row.dir and 'Blue' or nil)
+      f:line({
+        { guides, 'Muted' },
+        { icon, row.dir and 'Blue' or 'Dim', hl_group = row.icon_hl },
+        { shown, active and 'Title' or tint },
+        badge ~= '' and string.rep(' ', available - text.width(shown) - text.width(badge)) or '',
+        { badge, row.tint },
+      }, entry('file', row.id, label), active)
     end
   else
     for _, row in ipairs(s.rows) do
@@ -284,6 +292,10 @@ local function board(f, s, hits)
         { indent .. st[3] .. '  ', st[2] }
       )
     end
+  end
+  if s.tab == 'Files' and (s.hidden_count or 0) > 0 and not present(s.filter) then
+    local count = s.hidden_count
+    f:line({ { ('  (%d hidden item%s)  H to show'):format(count, count == 1 and '' or 's'), 'Muted' } })
   end
 end
 
@@ -402,7 +414,7 @@ local function file(f, item)
   end
   f:line()
   if dir then
-    message(f, 'Enter to browse')
+    message(f, item.open and 'Enter to collapse' or 'Enter to expand')
     return
   end
   if not present(item.text) then
@@ -442,7 +454,7 @@ local function detail(f, s)
       f:wrap(vim.fn.fnamemodify(group.dir, ':~'), 'Dim')
     end
     f:line()
-    message(f, 'Select a task, chat or file', 'Use h and l to switch tabs')
+    message(f, 'Select a task, chat or file', 'Use [t and ]t to switch views')
   else
     message(f, 'Select a workspace')
   end

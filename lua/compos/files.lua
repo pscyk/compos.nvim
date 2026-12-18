@@ -18,22 +18,20 @@ function M.resolve(group, path)
   return target, root
 end
 
-function M.list(group, path)
-  local dir, root = M.resolve(group, path)
-  if not dir then
-    return {}, root
-  end
+function M.children(dir, show_hidden)
   local handle = uv.fs_scandir(dir)
   if not handle then
-    return {}, 'Cannot read workspace folder'
+    return {}, 0, 'Cannot read workspace folder'
   end
-  local out = {}
+  local out, hidden = {}, 0
   while true do
     local name, kind = uv.fs_scandir_next(handle)
     if not name then
       break
     end
-    if name:sub(1, 1) ~= '.' and not name:find('[%c]') and (kind == 'file' or kind == 'directory') then
+    if not show_hidden and name:sub(1, 1) == '.' then
+      hidden = hidden + 1
+    elseif not name:find('[%c]') and (kind == 'file' or kind == 'directory') then
       local full = vim.fs.joinpath(dir, name)
       out[#out + 1] = { id = full, path = full, name = name, dir = kind == 'directory' }
     end
@@ -44,16 +42,12 @@ function M.list(group, path)
     end
     return a.name:lower() < b.name:lower()
   end)
-  if dir ~= root then
-    local parent = vim.fs.dirname(dir)
-    table.insert(out, 1, { id = parent, path = parent, name = '..', dir = true })
-  end
-  return out
+  return out, hidden
 end
 
 function M.preview(group, file)
   if file.dir then
-    return 'Press Enter to browse this folder.'
+    return file.open and 'Press Enter to collapse this folder.' or 'Press Enter to expand this folder.'
   end
   local target, err = M.resolve(group, file.path)
   if not target then

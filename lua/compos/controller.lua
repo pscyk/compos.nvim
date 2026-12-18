@@ -5,6 +5,7 @@ local view = require('compos.view')
 local groups = require('compos.tasks')
 local chats = require('compos.chats')
 local files = require('compos.files')
+local tree = require('compos.file_tree')
 local C = {}
 C.__index = C
 
@@ -36,6 +37,7 @@ function C.new(config)
     tasks = {},
     chats = {},
     files = {},
+    expanded = {},
     config = config,
     online = false,
     filter = '',
@@ -267,7 +269,7 @@ function C:change_tab(tab, selection)
   self.error = nil
   self.tab = tab
   if tab == 'Files' then
-    self.files, self.error = files.list(self.group, self.directory)
+    tree.reload(self)
   end
   self:select(selection)
   self:render()
@@ -287,7 +289,7 @@ function C:switch(group, initial_tab)
   self.resolving = false
   self.reconnect = nil
   self.group = group
-  self.directory = nil
+  self.expanded, self.show_hidden, self.hidden_count = {}, false, 0
   self.questions = nil
   self.tasks, self.chats, self.files, self.filter = {}, {}, {}, ''
   self.error, self.notice = nil, nil
@@ -370,7 +372,7 @@ function C:refresh(force, after)
           end
         end
         if self.tab == 'Files' then
-          self.files, self.error = files.list(self.group, self.directory)
+          tree.reload(self, force)
         end
       end
       self.questions = not problem and questions or nil

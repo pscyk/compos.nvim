@@ -6,6 +6,7 @@ local questions = require('compos.questions')
 local view_text = require('compos.view_text')
 local prompts = require('compos.prompts')
 local files = require('compos.files')
+local tree = require('compos.file_tree')
 local M = {}
 
 -- Prompt callbacks may run after the user has changed tabs or groups.
@@ -125,8 +126,7 @@ local function edit(s)
     return s:message('Choose a file in Files.', true)
   end
   if s.file.dir then
-    s.directory = s.file.path
-    return s:change_tab('Files')
+    return tree.toggle(s)
   end
   files.edit(
     s.group,
@@ -721,18 +721,30 @@ function M.maps(s, b, pane)
   map('gw', function()
     M.pick(s)
   end, 'switch workspace')
-  map('h', function()
+  map('[t', function()
     switch(s, -1)
   end, 'previous view')
-  map('l', function()
+  map(']t', function()
     switch(s, 1)
   end, 'next view')
-  for i = 1, 9 do
-    map(tostring(i), function()
-      if s.tabs[i] then
-        s:change_tab(s.tabs[i])
-      end
-    end, 'tab ' .. i)
+  if pane == 'board' then
+    for _, key in ipairs({ 'h', 'l', 'H' }) do
+      map(key, function()
+        if s.tab ~= 'Files' then
+          local count = vim.v.count > 0 and tostring(vim.v.count) or ''
+          return vim.cmd.normal({ args = { count .. key }, bang = true })
+        end
+        if key == 'H' then
+          s.show_hidden = not s.show_hidden
+          tree.reload(s)
+          return s:render()
+        end
+        if key == 'l' and s.file and not s.file.dir then
+          return edit(s)
+        end
+        tree.horizontal(s, key == 'l')
+      end, ({ h = 'collapse or parent', l = 'expand or open', H = 'toggle hidden files' })[key])
+    end
   end
   if pane == 'detail' then
     for _, step in ipairs({ { ']v', 'next' }, { '[v', 'prev' } }) do
@@ -746,6 +758,14 @@ function M.maps(s, b, pane)
       toggle_tool(s)
     end, 'toggle tool result')
   else
+    -- The detail pane keeps native numeric counts, e.g. 3l.
+    for i = 1, 9 do
+      map(tostring(i), function()
+        if s.tabs[i] then
+          s:change_tab(s.tabs[i])
+        end
+      end, 'tab ' .. i)
+    end
     for key, step in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1, G = 1, gg = -1 }) do
       map(key, function()
         move(s, pane, step, key == 'G' or key == 'gg')
