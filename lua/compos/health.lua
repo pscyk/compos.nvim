@@ -23,6 +23,24 @@ function M.check()
   else
     h.warn(backend)
   end
+  local installed, md = pcall(require, 'render-markdown')
+  if installed and type(md.render) == 'function' and vim.treesitter.language.add('markdown') then
+    h.ok('Markdown preview · render-markdown.nvim')
+  else
+    h.info('Markdown preview · built-in formatting')
+  end
+  if require('compos.documents').html_available() then
+    h.ok('HTML preview · local WebKit')
+  else
+    h.info('HTML source only. Build the WebKit helper on macOS to preview pages.')
+  end
+  for _, cmd in ipairs({ 'pdfinfo', 'pdftoppm', 'pdftotext' }) do
+    if vim.fn.executable(cmd) == 1 then
+      h.ok('PDF preview · ' .. cmd)
+    else
+      h.info('Install Poppler for ' .. cmd)
+    end
+  end
   local exa = require('compos.people')
   if exa.configured() then
     h.info('Profile search · ' .. exa.provider() .. ' on request')

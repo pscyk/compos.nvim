@@ -29,8 +29,15 @@ check_target "$site/plugin/compos.lua" plugin/compos.lua
 check_target "$bin/compos-nvim" bin/compos-nvim
 if [ ! -d "$dest" ]; then
   tmp=$(mktemp -d "$base/releases/.install.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
   cp -R lua plugin bin docs README.md "$tmp/"
+  # Never ship a local build or symlink copied from the source directory.
+  rm -f "$tmp/lua/compos/support/html-preview"
+  if [ "$(uname -s)" = Darwin ] && xcode-select -p >/dev/null 2>&1; then
+    xcrun swiftc -O "$tmp/lua/compos/support/html-preview.swift" -o "$tmp/lua/compos/support/html-preview"
+  fi
   mv "$tmp" "$dest"
+  trap - EXIT
 fi
 python3 - "$base" "$dest" <<'PY'
 import os,sys

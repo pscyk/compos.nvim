@@ -59,6 +59,10 @@ local function prose(f, body, portable)
   end
 end
 
+function M.document(f, body)
+  prose(f, body, false)
+end
+
 local function tool(f, p, opened)
   local state, ms = p[4], p[5]
   local done = state == 'done'

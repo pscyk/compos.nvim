@@ -478,6 +478,9 @@ local function file(f, item, group)
     message(f, name(item.message, 'No preview available'))
     return
   end
+  if require('compos.preview_text').markdown(item) then
+    return require('compos.transcript').document(f, item.text)
+  end
   local lines = vim.split(item.text, '\n', { plain = true })
   local digits = #tostring(#lines)
   for i, line in ipairs(lines) do
@@ -496,6 +499,8 @@ local function detail(f, s)
     conversation(f, s.chat, s)
   elseif s.task then
     task(f, s.task, s)
+  elseif s.file and s.document then
+    require('compos.documents').paint(f, s.document)
   elseif s.file then
     file(f, s.file, s.group)
   elseif s.group then

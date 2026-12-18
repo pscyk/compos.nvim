@@ -115,6 +115,9 @@ function M.links(s)
   local valid = selected(s)
   local options = vim.list_slice(s.card and s.card.links or {}, 1)
   if s.file and not s.file.dir then
+    if require('compos.documents').kind(s.file) then
+      return open(s, { path = s.file.path }, valid)
+    end
     options = { { title = s.file.name, path = s.file.path } }
   end
   if #options == 0 then

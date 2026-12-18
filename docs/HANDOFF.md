@@ -30,9 +30,12 @@ git fetch origin
 git worktree add ../compos.nvim-wt-next -b feat/next origin/main
 cd ../compos.nvim-wt-next
 export COMPOS_SNACKS="$HOME/.local/share/nvim/lazy/snacks.nvim"
+export COMPOS_RENDER_MARKDOWN="$HOME/.local/share/nvim/lazy/render-markdown.nvim"
 ./tests/run.sh
 ./scripts/test-daemon.sh
 ```
+
+The preview tests run with basic formatting and again with the optional renderer if `COMPOS_RENDER_MARKDOWN` is set. The document tests exercise late callbacks, selection changes, paging, text and graphics. Install Poppler to include real PDF page extraction. On macOS run `./tests/html-preview.sh` separately with Swift and ImageMagick to check the static renderer, including network isolation and long pages.
 
 The first command suite runs RPC, view, chat view, tool output, lifecycle, question UI and permission UI tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs the integration suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
 

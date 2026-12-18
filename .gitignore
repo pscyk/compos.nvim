@@ -3,3 +3,4 @@
 *.swo
 *.bak
 .luarc.json
+/lua/compos/support/html-preview
