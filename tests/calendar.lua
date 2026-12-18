@@ -193,26 +193,45 @@ local function call(fn, ...)
 end
 local real_rpc = rpc.request
 local original_select, original_open = vim.ui.select, vim.ui.open
-local opened, granted = 0, false
-vim.ui.open = function()
+local opened, selection = 0, nil
+local consent_url = 'https://accounts.google.com/o/oauth2/v2/auth?state=example'
+vim.ui.open = function(url)
+  assert(url == consent_url)
   opened = opened + 1
   return {}
 end
 local candidate = {}
 rpc.request = function(expr, cb)
-  assert(
-    granted and expr:find('calendar.readonly', 1, true) and not expr:find('gmail') and not expr:find('drive')
-  )
+  assert(selection == 2 or selection == 3, 'Cancelled consent reached Compos')
+  local scopes = '"https://www.googleapis.com/auth/calendar.readonly"'
+  if selection == 3 then
+    scopes = scopes .. ' "https://www.googleapis.com/auth/calendar.events.owned"'
+  end
+  assert(expr:find("(google-oauth-start! src '(" .. scopes .. '))', 1, true))
+  assert(not expr:find('gmail') and not expr:find('drive') and not expr:find('google%-http!'))
   cb(nil, candidate)
 end
-vim.ui.select = function(options, _, cb)
-  assert(options[1] == 'Cancel')
-  local i = granted and 2 or 1
-  cb(options[i], i)
+vim.ui.select = function(options, ui_opts, cb)
+  assert(options[1] == 'Cancel' and options[2] == 'Read calendars only' and #options == 3)
+  assert(options[3]:find('create, edit or delete events on calendars you own', 1, true))
+  assert(ui_opts.prompt:find('email', 1, true))
+  cb(options[selection], selection)
 end
-local denied, started = call(calendar.google_connect)
-assert(not denied and not started and opened == 0)
-granted = true
+local function cancelled(i)
+  selection = i
+  local denied, started = call(calendar.google_connect)
+  assert(not denied and not started and opened == 0)
+end
+cancelled() -- Dismiss the picker.
+cancelled(1) -- Choose Cancel.
+cancelled(4) -- Unexpected picker result.
+local picker = vim.ui.select
+vim.ui.select = function(options, _, cb)
+  cb(options[2], 3) -- A mismatched index must never expand a read-only grant.
+end
+cancelled()
+vim.ui.select = picker
+selection = 2
 for _, reply in ipairs({
   { reason = 'package' },
   { reason = 'client' },
@@ -222,9 +241,13 @@ for _, reply in ipairs({
   candidate = reply
   assert(call(calendar.google_connect) and opened == 0)
 end
-candidate = { url = 'https://accounts.google.com/o/oauth2/v2/auth?state=example' }
-local err, ok = call(calendar.google_connect)
-assert(not err and ok and opened == 1)
+candidate = { url = consent_url }
+-- Reconnecting after opting in must still respect an explicit read-only choice.
+for n, i in ipairs({ 2, 3, 2 }) do
+  selection = i
+  local err, ok = call(calendar.google_connect)
+  assert(not err and ok and opened == n)
+end
 vim.ui.select, vim.ui.open = original_select, original_open
 local requests = {}
 rpc.request = function(expr, cb)
