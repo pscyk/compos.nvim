@@ -13,7 +13,7 @@ Run `:ComposJobs` to open **Job Applications**, or `:ComposFolder` to connect th
 1. Choose a row with **j/k**. Use **h/l** for views and **Tab** to change panes. Press **?** at any time for the full key list.
 2. **c** creates a task. **N** appends a note. **m** offers to start its agent or open an existing assignment. This can run tools and use your configured model.
 3. Open **Agents**, select a conversation and press **i** to reply. **C** starts a new chat draft. Enter adds lines in Insert mode. **Ctrl+s** sends, as does **Enter** in Normal mode. Use **Esc**, then **q**, to hide a draft.
-4. In **Files**, press **Enter** to browse or edit. Save the real file with **:w**. Use **gT** to return to the board. **r** renames a file, **d** asks before deleting it and **R** refreshes the list. **E** opens Snacks Explorer.
+4. In **Files**, press **Enter** to browse or edit. Save with **:w** and use **:q** to return to the board. Use **g&lt;Tab&gt;** to switch back while keeping the file open. **r** renames a file, **d** asks before deleting it and **R** refreshes the list. **E** opens Snacks Explorer.
 5. Press **q** from the board to close it. Compos owns running tasks, chats and agents. Unsent drafts live only in this Neovim process.
 
 The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.

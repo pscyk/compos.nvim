@@ -108,7 +108,15 @@ end
 
 -- Keep atypical filenames literal and leave all dashboard panes attached.
 function M.tabedit(path)
-  vim.api.nvim_cmd({ cmd = 'tabedit', args = { path }, magic = { bar = false, file = false } }, {})
+  local cmd = { cmd = 'tabedit', args = { path }, magic = { bar = false, file = false } }
+  -- By default :q selects the tab to the right, or the previous one at
+  -- the end. Insert before a non-final board so it wins over a sibling.
+  -- With 'left' or 'uselast', standard :tabedit placement already works.
+  local board = vim.fn.tabpagenr()
+  if vim.o.tabclose == '' and board < vim.fn.tabpagenr('$') then
+    cmd.range = { board - 1 }
+  end
+  vim.api.nvim_cmd(cmd, {})
 end
 
 return M

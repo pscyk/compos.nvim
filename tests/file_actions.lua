@@ -148,15 +148,39 @@ api.nvim_feedkeys('q', 'mx', false)
 expect(function()
   return api.nvim_get_current_win() == board and #s.files == 2
 end, 'tree close did not refresh')
+-- Keep a tab to the right. Native :q would otherwise switch to that
+-- unrelated editor when the file was opened after the board.
+local original_close = vim.o.tabclose
+local page = s.page
+vim.cmd.tabnew()
+local right = api.nvim_get_current_tabpage()
+api.nvim_set_current_tabpage(page)
+local before = api.nvim_list_tabpages()
+local function quit_file()
+  expect(function()
+    return api.nvim_get_current_tabpage() ~= page and api.nvim_buf_get_name(0) == root .. '/existing.md'
+  end, 'file did not open in a new tab')
+  vim.cmd.quit()
+  expect(function()
+    return api.nvim_get_current_win() == board and api.nvim_get_current_tabpage() == page
+  end, 'lost Files board')
+  assert(vim.deep_equal(api.nvim_list_tabpages(), before), 'changed unrelated tabs')
+  assert(s.file.path == root .. '/existing.md')
+end
+for _, close in ipairs({ '', 'left', 'uselast', 'left,uselast' }) do
+  vim.o.tabclose = close
+  press('e')
+  quit_file()
+  assert(vim.o.tabclose == close)
+end
+vim.o.tabclose = ''
 tree()
 api.nvim_feedkeys(vim.keycode('<CR>'), 'mx', false)
-expect(function()
-  return api.nvim_get_current_tabpage() ~= s.page and api.nvim_buf_get_name(0) == root .. '/existing.md'
-end, 'tree open did not use a new tab')
+quit_file()
+vim.o.tabclose = original_close
+api.nvim_set_current_tabpage(right)
 vim.cmd.tabclose()
-expect(function()
-  return api.nvim_get_current_win() == board
-end, 'lost board')
+assert(api.nvim_get_current_win() == board)
 assert(vim.fn.getcwd() == cwd)
 press('R')
 assert(requests == 2)
