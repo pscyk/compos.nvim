@@ -123,9 +123,9 @@ function M.list(gid, cb)
   return rpc.request(group(gid, expr), response(cb, true))
 end
 
-local function lookup(id, expr)
+local function lookup(id, expr, bound)
   return '(let* ('
-    .. identity
+    .. (bound and '' or identity)
     .. '(b (lookup '
     .. str(id)
     .. [[)))
@@ -238,12 +238,31 @@ local need_dir = [[
 
 -- A restored chat can carry a stale agent slug. The runtime knows which
 -- buffer it owns, and connecting to an occupied slug would close its session.
+-- agent-buf indexes only awake buffers. A synthetic name after a restart
+-- is not a competing owner. Verify the saved identity before waking a chat.
+-- A wake can discard the dead runtime slug. The durable chat ID must survive.
 local owner_check = [[
   (check-owner (lambda (b s)
-    (let* ((info (and s (agent-info s))) (live (and info (plist-get info 'buffer))))
-      (when (or (and live (not (equal? b live)))
-                (and s (equal? s (agent-slug-of b)) (not (equal? b (agent-buf s)))))
-        (error "Agent belongs to another chat. Check Compos first.")))))
+    (when s
+      (let* ((info (agent-info s)) (live (and info (plist-get info 'buffer)))
+             (own (equal? s (agent-slug-of b))))
+        (when (and live (not (equal? live b)))
+          (error "Agent belongs to another chat. Check Compos first."))
+        (when (and own (not info) (not (buffer-exists? b)))
+          (let ((cid (buffer-local-value 'chat-id b)))
+            (unless (and (string? cid) (buffer-known? b) (chat-buffer? b)
+                         (equal? (buffer-group b) g) (equal? s (chat-runtime-slug b))
+                         (equal? (agent-buf s) (agent-buffer s)) (not (buffer-known? (agent-buffer s)))
+                         (equal? (buffer-find (list 'chat-ids (list cid))) (list b))
+                         (equal? (filter (lambda (v) (equal? (agent-slug-of v) s)) (chat-list '())) (list b)))
+              (error "Cannot verify the saved chat owner. Refresh before continuing."))
+            (buffer-create b)
+            (unless (and (buffer-exists? b) (chat-buffer? b) (equal? (buffer-group b) g)
+                         (equal? cid (buffer-local-value 'chat-id b))
+                         (or (not (agent-slug-of b)) (equal? s (agent-slug-of b))))
+              (error "Saved chat changed while waking. Refresh before continuing."))))
+        (when (and own (agent-slug-of b) (not (equal? b (agent-buf s))))
+          (error "Agent belongs to another chat. Check Compos first."))))))
 ]]
 
 local ack = [[
@@ -318,6 +337,12 @@ local function task_send(id, opts, body)
       ]] .. body .. ')'
 end
 
+-- The socket reads one bounded JSON line. These templates contain no
+-- Scheme line comments. All dynamic strings are base64 encoded by str().
+local function compact(expr)
+  return (expr:gsub('\n[ \t]*', ' '))
+end
+
 local send = [[
   (when (or (not (equal? "" (chat-input-text b))) (pair? (buffer-local-value 'chat-pending-images b)))
     (error "This chat has an unsent Compos draft. Finish it there first."))
@@ -370,7 +395,7 @@ function M.send(gid, id, text, opts, cb)
   ]]
   local body
   if id then
-    body = lookup(id, send)
+    body = lookup(id, send, opts.task_id)
   else
     local title = vim.trim((opts.title or ''):gsub('[%c]', ' '))
     if vim.startswith(title, 'chat:') then
@@ -398,7 +423,7 @@ function M.send(gid, id, text, opts, cb)
   if opts.task_id then
     body = tasks.task_expr(opts.task_id, opts.expected_state, task_send(id, opts, body))
   end
-  return rpc.request(group(gid, expr .. body .. ')'), response(cb))
+  return rpc.request(compact(group(gid, expr .. body .. ')')), response(cb))
 end
 
 function M.stop(gid, id, cb)
@@ -462,7 +487,7 @@ function M.assign(gid, task_id, expected_state, cb)
               (with-current-buffer b (lambda ()
                 (deliver b (chat-ensure-runtime! b) (string-append "[agent] " brief) #t))))
             (append (ack b "assigned") (list 'task_id id)))))))]]
-  return rpc.request(group(gid, tasks.task_expr(task_id, expected_state, expr)), response(cb))
+  return rpc.request(compact(group(gid, tasks.task_expr(task_id, expected_state, expr))), response(cb))
 end
 
 return M

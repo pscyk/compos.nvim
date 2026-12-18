@@ -379,6 +379,19 @@ reject('stopped', chats.send, gid, restored, 'do not revive from task', route)
 equal(ok(chats.read, gid, restored).state, 'stopped')
 equal(#ok(chats.list, gid), count_before)
 local follow = vim.tbl_extend('force', route, { from_chat = true })
+-- Restored chats are dormant after a daemon restart. The runtime index
+-- returns a placeholder even with a unique stable ID. Reads must stay passive.
+local sleep_target = '(chat-buffer ' .. str(restored) .. ')'
+assert(query('(buffer-sleep! ' .. sleep_target .. ')'))
+assert(query('(let* ((b ' .. sleep_target .. [[) (s (agent-slug-of b)))
+ (and (not (buffer-exists? b)) (not (agent-info s)) (equal? (agent-buf s) (agent-buffer s))))]]))
+equal(ok(chats.read, gid, restored).state, 'stopped')
+assert(not query('(buffer-exists? ' .. sleep_target .. ')'))
+-- An overlapping claim must not be woken as this task.
+foreign_local('agent-slug', '(agent-slug-of ' .. sleep_target .. ')')
+reject('saved chat owner', chats.send, gid, restored, 'do not send to a duplicate', follow)
+foreign_local('agent-slug', '#f')
+assert(not query('(buffer-exists? ' .. sleep_target .. ')'))
 local deliberate = ok(chats.send, gid, restored, 'Explicit follow-up', follow)
 equal(deliberate.id, restored)
 contains(restored, 'First reply', 1)
