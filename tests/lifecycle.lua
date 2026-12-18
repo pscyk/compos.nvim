@@ -86,9 +86,11 @@ local function detail_motions()
   press('board', '<CR>')
   local w = session.wins.detail
   assert(api.nvim_get_current_win() == w)
-  local line = assert(vim.iter(ipairs(api.nvim_buf_get_lines(session.buffers.detail, 0, -1, false))):find(function(_, text)
-    return #text >= 7
-  end))
+  local line = assert(
+    vim.iter(ipairs(api.nvim_buf_get_lines(session.buffers.detail, 0, -1, false))):find(function(_, text)
+      return #text >= 7
+    end)
+  )
   api.nvim_win_set_cursor(w, { line, 3 })
   for _, move in ipairs({ { 'l', 4 }, { 'h', 3 }, { '2l', 5 }, { '3h', 2 } }) do
     normal(move[1])

@@ -10,23 +10,27 @@ A native Neovim workspace for the [Compos daemon](https://github.com/svs/compos)
 
 Run `:ComposJobs` to open **Job Applications**, or `:ComposFolder` to connect the current directory to a workspace. `:Compos` returns to your last workspace. The dashboard gets its own tab. All shortcuts are local to the dashboard.
 
-1. Choose a row with **j/k**. Use **h/l** for views and **Tab** to change panes. Press **?** at any time for the full key list.
+1. Choose a row with **j/k**. Use **[t** and **]t** for views and **Tab** to change panes. Press **?** at any time for the full key list.
 2. **c** creates a task. **N** appends a note. **m** offers to start its agent or open an existing assignment. This can run tools and use your configured model.
 3. Open **Agents**, select a conversation and press **i** to reply. **C** starts a new chat draft. Enter adds lines in Insert mode. **Ctrl+s** sends, as does **Enter** in Normal mode. Use **Esc**, then **q**, to hide a draft.
-4. In **Files**, press **Enter** to browse or edit. Save with **:w** and use **:q** to return to the board. Use **g&lt;Tab&gt;** to switch back while keeping the file open. **r** renames a file, **d** asks before deleting it and **R** refreshes the list. **E** opens Snacks Explorer.
+4. In **Files**, press **Enter** to browse or edit. Save with **:w** and use **:q** to return to the board. Press **g** then **Tab** to switch back while keeping the file open. **r** renames a file, **d** asks before deleting it and **R** refreshes the list. **E** opens Snacks Explorer.
 5. Press **q** from the board to close it. Compos owns running tasks, chats and agents. Unsent drafts live only in this Neovim process.
 
 The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.
 
 ## Managing workspace files
 
-The Files board uses your existing [Snacks](https://github.com/folke/snacks.nvim) installation for file management. Enable its `picker`, `explorer` and `input` modules. Browsing, previewing and editing with **Enter** work without Snacks.
+The Files board shows folders and files together. Branch guides connect children to their parents. Open folders stay expanded through refreshes. In Git workspaces, changed entries show status icons.
 
+The board uses your existing [Snacks](https://github.com/folke/snacks.nvim) installation for file management. Enable its `picker`, `explorer` and `input` modules. Browsing, previewing and editing with **Enter** work without Snacks.
+
+- **Enter** toggles a folder or opens a file. **l** expands, descends or opens. **h** collapses or jumps to the parent. **H** toggles hidden entries.
+- Use **/** to filter visible names while keeping their parents in view. Press **Esc** to clear the filter.
 - Press **r** on a file, edit the name and press **Enter**. The file stays in the same folder. Existing destinations and unsaved changes in either editor block the operation.
 - Press **d** and explicitly select **Yes** to delete. Snacks uses the system Trash when configured and available. Otherwise deletion is permanent.
 - Press **E** on the board to open the full Snacks Explorer at the workspace root. Use it for folders and other native actions. **q** closes the popup and refreshes the board. **Enter** on a file opens it in a separate tab.
 
-The Files shortcuts apply to this view only. **r** still refreshes other views.
+Outside the file tree, **h** and **l** move the cursor. Detail supports counts like **3l**. Press **[t** or **]t** to switch views, or use **1–9** on the board and workspace rail. **r** still refreshes other views.
 
 ## Reading an agent chat
 

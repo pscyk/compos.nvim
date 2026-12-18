@@ -28,16 +28,26 @@ write('README.md', 'first')
 assert(uv.fs_symlink(root, root .. '/loop'))
 local group = { id = 'grp:1', name = 'Tree fixture', dir = root }
 local tasks = require('compos.tasks')
-tasks.list = function(cb) cb(nil, { group }) end
-tasks.list_tasks = function(_, cb) cb(nil, {}) end
-require('compos.chats').list = function(_, cb) cb(nil, {}) end
+tasks.list = function(cb)
+  cb(nil, { group })
+end
+tasks.list_tasks = function(_, cb)
+  cb(nil, {})
+end
+require('compos.chats').list = function(_, cb)
+  cb(nil, {})
+end
 require('compos.rpc').request = function(expr, cb)
   assert(expr:find('buffer%-modified'))
   cb(nil, false)
 end
 local state = require('compos.state')
-state.load = function() return { groups = {} } end
-state.save = function() return true end
+state.load = function()
+  return { groups = {} }
+end
+state.save = function()
+  return true
+end
 local s = require('compos.controller').new({ refresh_ms = 60000, chat_ms = 60000 })
 s:open(group.id, 'Files')
 local board = s.wins.board
@@ -62,12 +72,19 @@ press('lj')
 assert(s.file.name == 'mod.rs' and s.file.text:find('untouched'))
 assert(lines():find('├') and lines():find('└') and lines():find('│'))
 if snacks then
-  assert(vim.wait(3500, function() return s.file.badge == '?' end), lines())
-  assert(s.file.icon == vim.trim(Snacks.util.icon('mod.rs','file')))
+  assert(
+    vim.wait(3500, function()
+      return s.file.badge == '?'
+    end),
+    lines()
+  )
+  assert(s.file.icon == vim.trim(Snacks.util.icon('mod.rs', 'file')))
   if pcall(require, 'nvim-web-devicons') then
     assert(s.file.icon_hl == 'DevIconRs', vim.inspect(s.file))
   end
-  if vim.env.COMPOS_TREE_PREVIEW then print(lines()) end
+  if vim.env.COMPOS_TREE_PREVIEW then
+    print(lines())
+  end
 end
 press('R')
 assert(s.file.name == 'mod.rs')
@@ -75,21 +92,21 @@ press('l')
 assert(api.nvim_buf_get_name(0) == root .. '/programs/game/src/mod.rs')
 vim.cmd.quit()
 assert(api.nvim_get_current_win() == board and s.file.name == 'mod.rs')
-s.filter='show.rs'
+s.filter = 'show.rs'
 s:render()
-assert(#s.rows==4 and s.rows[1].name=='programs' and s.rows[4].name=='show.rs')
+assert(#s.rows == 4 and s.rows[1].name == 'programs' and s.rows[4].name == 'show.rs')
 assert(not lines():find('├'))
 press('<Esc>')
 press('jjj')
-assert(s.file.name=='mod.rs',s.file.name)
+assert(s.file.name == 'mod.rs', s.file.name)
 press('h')
-assert(s.file.name=='src' and s.file.open)
+assert(s.file.name == 'src' and s.file.open)
 press('h')
-assert(s.file.name=='src' and not s.file.open and not lines():find('show.rs'))
+assert(s.file.name == 'src' and not s.file.open and not lines():find('show.rs'))
 press('H')
-assert(lines():find('.private',1,true) and s.file.name=='src')
+assert(lines():find('.private', 1, true) and s.file.name == 'src')
 press('H')
-assert(not lines():find('.private',1,true) and s.file.name=='src')
+assert(not lines():find('.private', 1, true) and s.file.name == 'src')
 press('l')
 assert(lines():find('show.rs'))
 press(']t')
@@ -100,5 +117,5 @@ press('[t')
 assert(s.tab == 'Files' and lines():find('show.rs'))
 s:detach()
 require('compos.layout').cleanup(s)
-assert(vim.fn.delete(root,'rf')==0)
+assert(vim.fn.delete(root, 'rf') == 0)
 print('Files tree navigation passed')

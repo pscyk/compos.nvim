@@ -41,7 +41,8 @@ local function badges(rows)
       if ok then
         local kind = status.unmerged and 'unmerged' or status.staged and 'staged' or status.status
         row.badge = vim.trim(icons[kind] or xy)
-        row.tint = ({ unmerged = 'Error', staged = 'Mint', added = 'Mint', untracked = 'Cyan' })[kind] or 'Warn'
+        row.tint = ({ unmerged = 'Error', staged = 'Mint', added = 'Mint', untracked = 'Cyan' })[kind]
+          or 'Warn'
       end
     end
   end
