@@ -329,17 +329,23 @@ local start_google = [[
     (let ((src (google--client)))
       (if (and (string? src) (not (file-exists? (expand-path src))))
           (list 'reason "client")
-          (let ((r (google-oauth-start! src '("https://www.googleapis.com/auth/calendar.readonly"))))
+          (let ((r (google-oauth-start! src '("https://www.googleapis.com/auth/calendar.readonly"%s))))
             (if (plist-get r 'ok) (list 'url (plist-get r 'url)) (list 'reason "client")))))))]]
 
 function M.google_connect(cb)
-  vim.ui.select({ 'Cancel', 'Open Google consent' }, {
-    prompt = 'Connect Compos to Google Calendar with read-only calendar access and account email?',
-  }, function(_, i)
-    if i ~= 2 then
+  local options = {
+    'Cancel',
+    'Read calendars only',
+    'Read calendars and create, edit or delete events on calendars you own',
+  }
+  vim.ui.select(options, {
+    prompt = 'Choose Google Calendar access for Compos (includes your account email)',
+  }, function(choice, i)
+    if (i ~= 2 and i ~= 3) or choice ~= options[i] then
       return cb(nil, nil)
     end
-    rpc.request(start_google, function(err, result)
+    local extra = i == 3 and ' "https://www.googleapis.com/auth/calendar.events.owned"' or ''
+    rpc.request(start_google:format(extra), function(err, result)
       if err or type(result) ~= 'table' then
         return cb('Unable to start Google consent in Compos.')
       end

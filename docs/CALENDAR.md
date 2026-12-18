@@ -7,8 +7,13 @@ Open `:ComposMeetings`. Press `r` on the Meetings board to request fresh events.
 1. Load [compos-google](https://github.com/compos-dev/compos-google) on the daemon. Use a Google Cloud project that has the [Calendar API enabled](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com).
 2. In [Google Auth Platform](https://console.cloud.google.com/auth/clients) choose **Create client** and **Desktop app**. Configure the consent screen and add your sign-in account as a test user if required. See the [Google Calendar quickstart](https://developers.google.com/workspace/calendar/api/quickstart/python).
 3. Store the downloaded client JSON as `~/.compos/google-client.json` on the daemon host with mode 600. Keep it out of chat, the workspace and Git.
-4. Run `:ComposGoogleConnect` and confirm. The command requests `calendar.readonly` and Compos adds the account identity scopes `openid` and `email`. Select the correct Google account and review the consent screen. The browser must be able to reach the daemon's local callback. Compos handles the authorization code and token storage.
-5. Run `:ComposMeetings` after granting access. Repeat sign-in for a second account if desired. An account connected in another app is not automatically authorized in Compos.
+4. Run `:ComposGoogleConnect`. Choose **Read calendars only** for the Meetings board. To schedule events through Compos, choose the option to create, edit or delete events on calendars you own. Choose it again when reconnecting that account.
+5. Select the Google account and review the consent screen. The browser must be able to reach the daemon's local callback. Compos handles the authorization code and token storage.
+6. Run `:ComposMeetings` after granting access. Repeat sign-in for a second account if desired. An account connected in another app is not automatically authorized in Compos.
+
+Both options request `calendar.readonly` plus `openid` and `email` for account identification. The scheduling option adds [`calendar.events.owned`](https://developers.google.com/workspace/calendar/api/auth). The Meetings board only reads events either way.
+
+For external OAuth apps in **Testing**, [Google expires Calendar authorizations after seven days](https://support.google.com/cloud/answer/15549945). After publishing, reconnect each account to obtain a new grant. Access can still be revoked.
 
 ## Apple Calendar on macOS
 
