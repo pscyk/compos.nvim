@@ -4,6 +4,8 @@ local text = require('compos.view_text')
 local api = vim.api
 local style = require('compos.style')
 local questions = require('compos.questions')
+local dashboard = require('compos.dashboard')
+local cards = require('compos.dashboard_view')
 local M = {}
 
 local function present(s)
@@ -233,6 +235,9 @@ local function board(f, s, hits)
     f:line()
   end
 
+  if dashboard.is_view(s.tab) then
+    return cards.board(f, s)
+  end
   if #s.rows == 0 then
     if present(s.filter) then
       message(f, 'No matches', 'Change the filter with /')
@@ -406,7 +411,7 @@ local function conversation(f, c, s)
   end
 end
 
-local function file(f, item)
+local function file(f, item, group)
   local dir = item.dir == true
   detail_header(f, dir and 'Directory' or 'Preview', name(item.name, 'File'))
   if present(item.path) then
@@ -416,6 +421,9 @@ local function file(f, item)
   if dir then
     message(f, item.open and 'Enter to collapse' or 'Enter to expand')
     return
+  end
+  if require('compos.research').raster(item.path) then
+    return cards.figure(f, item.path, 'gx  Open full size', group)
   end
   if not present(item.text) then
     message(f, name(item.message, 'No preview available'))
@@ -433,12 +441,14 @@ local function file(f, item)
 end
 
 local function detail(f, s)
-  if s.chat then
+  if dashboard.is_view(s.tab) then
+    cards.detail(f, s)
+  elseif s.chat then
     conversation(f, s.chat, s)
   elseif s.task then
     task(f, s.task, s)
   elseif s.file then
-    file(f, s.file)
+    file(f, s.file, s.group)
   elseif s.group then
     local group = s.group
     if s.selected and s.selected.kind == 'group' then
@@ -477,7 +487,7 @@ function M.render(buf, pane, state, width, height)
     error('Unknown Compos pane ' .. tostring(pane))
   end
   f:paint(buf)
-  return f.entries, hits
+  return f.entries, hits, f.figure
 end
 
 return M

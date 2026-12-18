@@ -46,8 +46,10 @@ function M.remember(s)
   end
   local sel = s.selected
   s.memory.last = s.group.id
-  s.memory.groups[s.group.id] =
-    { tab = s.tab, selected = sel and sel.kind ~= 'file' and { kind = sel.kind, id = sel.id } or nil }
+  s.memory.groups[s.group.id] = {
+    tab = s.tab,
+    selected = sel and sel.kind ~= 'file' and sel.kind ~= 'card' and { kind = sel.kind, id = sel.id } or nil,
+  }
 end
 
 local open = { todo = true, inbox = true, doing = true, waiting = true, blocked = true, review = true }
@@ -89,6 +91,7 @@ function M.compute(s)
   s.jobs = jobs
   s.tabs = jobs and { 'Pending', 'Applied', 'Review', 'Tasks', 'Agents', 'Files', 'Closed', 'All' }
     or { 'Open', 'Review', 'Agents', 'Files', 'Closed', 'All' }
+  require('compos.dashboard').extend(s, bins)
   if s.narrow or #s.groups == 0 then
     table.insert(s.tabs, 1, 'Projects')
   end
@@ -113,6 +116,8 @@ function M.compute(s)
       r.source or '',
       r.status or '',
       r.notes or '',
+      r.summary or '',
+      r.topic or '',
     }
     if q == '' or table.concat(hay, ' '):lower():find(q, 1, true) then
       s.rows[#s.rows + 1] = r

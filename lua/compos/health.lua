@@ -17,6 +17,18 @@ function M.check()
   else
     h.info('Inline Markdown will appear as plain text')
   end
+  local ok, backend = require('compos.media').available()
+  if ok then
+    h.ok('Local image preview · ' .. backend)
+  else
+    h.warn(backend)
+  end
+  local exa = require('compos.people')
+  if exa.configured() then
+    h.info('Profile search · ' .. exa.provider() .. ' on request')
+  else
+    h.warn('curl missing for Exa')
+  end
   local rpc = require('compos.rpc')
   local path = rpc.socket()
   h.info('Socket ' .. path)
@@ -31,6 +43,11 @@ function M.check()
           'tasks (and (boundp 'todo-get) (boundp 'todo-tasks) (boundp 'todo-create))
           'agents (and (boundp 'agent-blocks) (boundp 'chat-record) (boundp 'agent--tool-block) (boundp 'chat-list) (boundp 'chat-state) (boundp 'agent-chat-context-once) (boundp 'llm-session-send!) (boundp 'agent-note-turn-source!))
           'archives (boundp 'chats-archived-rows)
+          'recall (boundp 'recall-note)
+          'learned (if (boundp 'fast-learned-names) (length (fast-learned-names)) 0)
+          'providers (if (boundp 'google-accounts) (length (google-accounts)) 0)
+          'charts (boundp 'chart-svg) 'html (boundp 'html-edit!) 'orchestration (boundp 'orchestrate!)
+          'calendar (boundp 'calendar-events) 'google (boundp 'google-accounts)
           'forms (and (boundp 'skills) (and (assoc "background-forms" (skills)) #t)))
   ]],
     function(err, data)
@@ -58,6 +75,21 @@ function M.check()
     else
       h.error('Missing Compos APIs for ' .. k)
     end
+  end
+  for _, k in ipairs({ 'charts', 'html', 'orchestration', 'calendar', 'google' }) do
+    if done[k] then
+      h.ok('Compos package loaded · ' .. k)
+    else
+      h.info('Optional Compos package unavailable · ' .. k)
+    end
+  end
+  if done.recall then
+    h.ok('Recall · ' .. done.learned .. ' learned functions')
+  else
+    h.info('Optional Recall is missing. Load fast-code first.')
+  end
+  if done.google then
+    h.info('Connected Google accounts in Compos · ' .. done.providers)
   end
   if done.forms then
     h.ok('background-forms is discoverable')
