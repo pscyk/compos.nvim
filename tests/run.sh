@@ -21,6 +21,7 @@ fi
 run tests/question_ui.lua
 run tests/inbox.lua
 run tests/owner.lua
+run tests/apply_ui.lua
 run tests/permission_ui.lua
 if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/inbox_daemon.lua
@@ -30,6 +31,7 @@ if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/permissions.lua
   run tests/dashboard.lua
   run tests/research_flow.lua
+  run tests/apply.lua
 else
   echo 'Integration tests skipped. Set COMPOS_NVIM_SOCKET to a disposable daemon in a temporary directory.'
 fi

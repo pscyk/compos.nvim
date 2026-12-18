@@ -472,6 +472,9 @@ local function compose(s, kind, topic)
     end
     -- A draft for a previous assignee must not follow a reassignment.
     key = key .. '/task/' .. vim.json.encode({ task_id, t.assignee or '', id or '' })
+    if t.project == 'applications' then
+      key = key .. '/' .. vim.fn.sha256((t.title or '') .. '\n' .. (t.source or ''))
+    end
   else
     key = question and questions.key(s.group.id, question)
       or key .. '/' .. (id or (kind == 'ask' and file and file.path) or '')
@@ -483,7 +486,9 @@ local function compose(s, kind, topic)
     id = id,
     task_id = task_id,
     expected_assignee = task_id and (t.assignee or ''),
+    application_at_open = task_id and t.project == 'applications' and prompts.identity(t) or nil,
     from_chat = task_id and chat and id == chat.id,
+    kind = kind,
     question = question,
     title = title,
     generated = s.card and kind == 'ask' and initial or nil,
@@ -574,7 +579,7 @@ local function send(s)
   if d.anchor and (not s.selected or d.anchor.kind ~= s.selected.kind or d.anchor.id ~= s.selected.id) then
     return s:message('Selection changed. Reopen this draft on its original row.', true)
   end
-  local outgoing = text
+  local outgoing, application = text, nil
   if d.task_id then
     local t = s.task
     if d.from_chat and s.chat and s.chat.id == d.id then
@@ -607,7 +612,25 @@ local function send(s)
     then
       return s:message('Check the original chat before continuing. Your draft is still here.', true)
     end
-    outgoing = text .. '\n\n' .. prompts.context(t)
+    local command = vim.trim(text):lower()
+    if
+      d.kind == 'ask'
+      and s.group.name == 'Job Applications'
+      and t.project == 'applications'
+      and vim.tbl_contains({ 'apply', 'apply now', 'submit', 'submit now', '/apply' }, command)
+    then
+      if d.application_at_open ~= prompts.identity(t) then
+        return s:message('The job or posting changed. Check it before sending a new Apply request.', true)
+      end
+      local brief, problem = prompts.apply(t)
+      if not brief then
+        return s:message(problem, true)
+      end
+      application = prompts.identity(t)
+      outgoing = brief
+    else
+      outgoing = text .. '\n\n' .. prompts.context(t)
+    end
   end
   local tick = api.nvim_buf_get_changedtick(s.buffers.composer)
   vim.cmd('stopinsert')
@@ -628,6 +651,8 @@ local function send(s)
         expected_state = d.expected_state,
         expected_assignee = d.expected_assignee,
         from_chat = d.from_chat,
+        application = application,
+        draft_only = d.kind == 'fill',
       }, ack)
     end, function(result)
       -- A draft may have been hidden and reopened while Compos was replying.
@@ -669,6 +694,67 @@ local function send(s)
     return review_answer(s, d, tick, submit)
   end
   submit()
+end
+
+-- Apply is a deliberate action on a selected job, never part of a refresh,
+-- agent assignment, saved draft or batch operation.
+function M.apply(s)
+  if
+    not s:active()
+    or api.nvim_get_current_win() ~= s.wins.board
+    or not s.group
+    or s.group.name ~= 'Job Applications'
+    or not vim.tbl_contains({ 'Pending', 'Review', 'Blocked' }, s.tab)
+  then
+    return s:message('Choose a job on the Job Applications board before applying.', true)
+  end
+  if s.busy or s.composing or s.writing or s.resolving or s.refreshing or not s.online then
+    return s:message('Wait for the board to settle and close any unsent draft before applying.', true)
+  end
+  local t = ensure_task(s)
+  if not t then
+    return
+  end
+  local selected = s:current('board')
+  if not selected or selected.kind ~= 'task' or selected.id ~= t.id or not tasks.valid_id(t.id) then
+    return s:message('Select the job again. The board changed.', true)
+  end
+  local text, err = prompts.apply(t)
+  if not text then
+    return s:message(err, true)
+  end
+  local owner, problem = jobs.owner(t, s.chats)
+  if problem then
+    return s:message(problem, true)
+  end
+  if
+    questions.current(s) or (owner and (owner.attention or owner.permission or owner.state == 'blocked'))
+  then
+    return s:message('Resolve the existing request in the inbox first.', true)
+  end
+  if owner and vim.tbl_contains({ 'working', 'running', 'starting' }, owner.state) then
+    return s:message('The original agent is already working. Check the chat.', true)
+  end
+  local gid = s.group.id
+  local digest = prompts.identity(t)
+  local opts = {
+    task_id = t.id,
+    expected_state = t.state,
+    expected_assignee = t.assignee or '',
+    from_chat = owner ~= nil,
+    application = digest,
+    title = t.title,
+  }
+  s:write(function(cb)
+    chats.send(gid, owner and owner.id or nil, text, opts, cb)
+  end, function(row)
+    s:refresh(true, function()
+      if s:active() and not s.composing and s.task and s.task.id == t.id then
+        open_chat(s, row.id)
+      end
+      s.notice = 'Application request sent · check the inbox for any blocker'
+    end)
+  end)
 end
 
 local function assign(s)
@@ -1041,8 +1127,17 @@ function M.maps(s, b, pane)
     compose(s, 'search')
   end, 'job search or review a profile source')
   map('f', function()
+    if s.group and s.group.name == 'Job Applications' then
+      if pane == 'board' then
+        return M.apply(s)
+      end
+      return s:message('Use f on the job board to apply, or F for a draft only.')
+    end
     compose(s, 'fill')
-  end, 'application draft')
+  end, 'apply and submit the selected job')
+  map('F', function()
+    compose(s, 'fill')
+  end, 'prepare without submitting')
   map('e', function()
     if s.tab == 'Research' then
       return dashboard.edit(s)

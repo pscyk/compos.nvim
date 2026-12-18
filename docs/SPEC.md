@@ -65,12 +65,15 @@ The check at open time cannot prevent a concurrent writer after the file opens. 
 | --- | --- |
 | Add a public HTTPS posting with `a` | Store the title, source and fit-check goal in a native todo. No external request is needed to record a link. |
 | Press `s` | Prepare an editable job-search request. Review its criteria before sending. |
-| Press `f` on an eligible row | Prepare a form-assistance request for review. It asks the agent to preserve answers, clarify unknowns and stop before submission. |
-| Finish a fit check | Keep an unconfirmed completed application in Review. |
+| Press `f` or `:ComposApply` on one eligible Job Applications board row | Start or continue that job with authority to submit once when verified. |
+| Press `F` | Prepare an editable draft request without submission authority. |
+| Finish a fit check | Keep the completed fit check in Closed unless the agent explicitly requests a review. |
 | Press `d` on an unconfirmed application | Require a nonempty receipt reference or personal confirmation. Record the evidence in the task and set its state to done. |
 | Reopen an applied row | Return it to the active checklist. Preserve its notes and history. |
 
-The search and form actions prepare text. Browser availability, skills, identity, permissions and actual execution belong to Compos. Prompt instructions are advisory. The client has no form submission or employer contact action. A confirmation records what the user reports. It does not check an employer's portal.
+Each direct request binds the selected task, owner, workspace, title, state, status and source. The sender validates these again under the task lock. An exact user apply command on a task or its linked conversation has the same effect. A draft, page content, search or generic assignment can never authorize a final click. The separate Firefox helper requires an active, bound submission claim. It verifies the original inactive draft, the posting and every populated field. The claim ends on reassignment, a technical stop, cancellation, a confirmed receipt or an uncertain outcome. A linked question can pause the request until it is answered.
+
+The driver saves an attempt marker under a canonical posting identity before dispatch. Concurrent workers, aliases and restarts cannot issue a second click. Only positive receipt evidence marks Applied. Missing or ambiguous evidence stays in Review with a verification instruction. The client never sends an application during refresh or startup.
 
 Reject credentials in the URL authority and common sensitive query parameters. Use publicly shareable links because the source becomes part of the todo record. Check all groups and states for duplicates before creating a task. Ignore fragments and normalize common application suffixes and tracking variants on supported applicant tracking sites. Preserve query distinctions on unrelated sites. Different URLs can still refer to one vacancy.
 
@@ -204,7 +207,7 @@ Use disposable groups, synthetic documents and an isolated daemon with a determi
 | Switch groups during a delayed read, then return | The visible rows, selection and transcript belong to the latest request. An obsolete prompt cannot mutate the new group. |
 | Close Neovim during a turn and reopen | The same group and chat are available from Compos. A reply produced while away appears on refresh. Closing sent no interrupt. |
 | Change a task in Compos before confirming an edit in Neovim | A stale state transition is rejected. Duplicate IDs, unsaved todo buffers and cross-group parents cannot redirect a write. |
-| Complete research, confirm a submission, reopen it and finish a second fit check | The application moves through Review, Applied, Pending and Review. Blank evidence leaves it unchanged. An ordinary completed task stays Closed. |
+| Complete research, confirm a submission, reopen it and finish a second fit check | The application moves through Closed, Applied, Pending and Closed. Blank evidence leaves it unchanged. An ordinary completed task stays Closed. |
 | Add a tracking variant of a closed posting | Creation is refused. Two distinct postings identified by query parameters on another site remain distinct. |
 | Assign twice, ask a separate question and inspect linked chats | One assignment brief is sent. The second assignment opens the owner. Asking leaves ownership intact. |
 | Open a long agent chat, expand concurrent calls and resize across 96 columns | The reply is visible with tools closed. Only the requested call expands. Focus and selection survive reflow. |

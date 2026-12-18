@@ -343,7 +343,12 @@ local function compact(expr)
   return (expr:gsub('\n[ \t]*', ' '))
 end
 
-local send = [[
+local function send_body(direct)
+  local submit = '(deliver b active (or (skill-expand-input text) text) #t)'
+  if direct then
+    submit = '(bf-apply-start! t b request-key (lambda () ' .. submit .. '))'
+  end
+  return [[
   (when (or (not (equal? "" (chat-input-text b))) (pair? (buffer-local-value 'chat-pending-images b)))
     (error "This chat has an unsent Compos draft. Finish it there first."))
   (when (string-prefix? "chat:" b) (error "Rename this reserved chat title in Compos first."))
@@ -362,10 +367,11 @@ local send = [[
       (check-owner b active)
       (unless (equal? g (buffer-group b)) (error "Chat moved to another workspace"))
       (let* ((result (with-current-buffer b
-                      (lambda () (deliver b active (or (skill-expand-input text) text) #t))))
+                      (lambda () ]] .. submit .. [[)))
              (now (or (chat-buffer id) b)))
         (ack now (symbol->string result)))))
 ]]
+end
 
 function M.send(gid, id, text, opts, cb)
   opts = opts or {}
@@ -381,10 +387,23 @@ function M.send(gid, id, text, opts, cb)
   if opts.from_chat and (not opts.task_id or type(id) ~= 'string' or not vim.startswith(id, 'chat:')) then
     return cb('Select the original task conversation first.')
   end
+  if
+    opts.application
+    and (
+      not opts.task_id
+      or type(opts.application) ~= 'string'
+      or #opts.application ~= 64
+      or not opts.application:match('^%x+$')
+    )
+  then
+    return cb('Invalid application identity.')
+  end
+  local send = send_body(opts.application)
   local expr = '(let* ('
     .. ack
     .. owner_check
     .. scoped_send
+    .. (opts.application and '(request-key ' .. str(opts.application) .. ')' or '')
     .. '(task-reply '
     .. (id and opts.task_id and opts.from_chat ~= true and '#t' or '#f')
     .. ')'
@@ -407,7 +426,7 @@ function M.send(gid, id, text, opts, cb)
       .. (opts.task_id and 't' or '#f')
       .. ')'
       .. '(title (string-trim '
-      .. str(title)
+      .. (opts.application and "(plist-get t 'title)" or str(title))
       .. [[)))
       (when (string-prefix? "chat:" title) (error "Chat titles cannot start with chat:"))
       (let* ((chat (group-chat-make! g)) (b (or (chat-title chat title) chat)))
@@ -421,6 +440,15 @@ function M.send(gid, id, text, opts, cb)
       .. '))'
   end
   if opts.task_id then
+    if opts.draft_only and not opts.application then
+      body = [[(when (and held (boundp 'bf-apply-stop!)) (bf-apply-stop! (agent-slug-of held))) ]] .. body
+    end
+    if opts.application then
+      body = [[
+        (unless (boundp 'bf-apply-start!) (error "Install the direct application controls in Compos."))
+        (bf-apply-eligible! t request-key)
+      ]] .. body
+    end
     body = tasks.task_expr(opts.task_id, opts.expected_state, task_send(id, opts, body))
   end
   return rpc.request(compact(group(gid, expr .. body .. ')')), response(cb))
@@ -432,6 +460,7 @@ function M.stop(gid, id, cb)
       (check-owner b s)
       (unless (and s (member (agent-status s) '(running starting)))
         (error "No running turn to stop"))
+      (when (boundp 'bf-apply-stop!) (bf-apply-stop! s))
       (llm-session-cancel! s)
       (list 'id (id-of b) 'title (or (chat-title-of b) b) 'delivery "cancel-requested"))]])
   return rpc.request(group(gid, expr), response(cb))
