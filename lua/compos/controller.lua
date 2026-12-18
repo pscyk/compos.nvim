@@ -2,6 +2,8 @@ local api = vim.api
 local layout = require('compos.layout')
 local state = require('compos.state')
 local view = require('compos.view')
+local preview_text = require('compos.preview_text')
+local documents = require('compos.documents')
 local groups = require('compos.tasks')
 local chats = require('compos.chats')
 local files = require('compos.files')
@@ -90,7 +92,12 @@ function C:select(item)
       self.card = get(self.rows, item.id)
     elseif item.kind == 'file' then
       self.file = get(self.files, item.id)
-      if self.file and self.file.text == nil and not require('compos.research').raster(self.file.path) then
+      if
+        self.file
+        and self.file.text == nil
+        and not documents.kind(self.file)
+        and not require('compos.research').raster(self.file.path)
+      then
         self.file.text = files.preview(self.group, self.file)
       end
     elseif item.kind == 'chat' then
@@ -123,6 +130,7 @@ function C:select(item)
       end
     end
   end
+  documents.select(self)
   state.remember(self)
 end
 
@@ -134,6 +142,12 @@ function C:draw(pane)
   if not self:active() or not layout.valid(self, pane) then
     return
   end
+  local preview
+  if pane == 'detail' then
+    documents.prepare(self)
+    preview = preview_text.language(self)
+    layout.detail_buffer(self, preview)
+  end
   local w, b = self.wins[pane], self.buffers[pane]
   require('compos.actions').view_maps(self, b, pane)
   local anchor, offset
@@ -144,11 +158,16 @@ function C:draw(pane)
   if pane == 'detail' and not self.rendering then
     layout.status(self, pane)
   end
-  local entries, targets, figure =
-    view.render(b, pane, self, api.nvim_win_get_width(w), api.nvim_win_get_height(w))
+  local entries, targets, figure
+  if preview then
+    preview_text.render(self, preview)
+  else
+    entries, targets, figure =
+      view.render(b, pane, self, api.nvim_win_get_width(w), api.nvim_win_get_height(w))
+  end
   if pane == 'detail' then
     if figure and files.resolve(self.group, figure.path) == figure.path then
-      require('compos.media').show(w, b, figure.path, figure.top, figure.height)
+      require('compos.media').show(w, b, figure.path, figure.top, figure.height, figure.png)
     elseif package.loaded['compos.media'] then
       require('compos.media').clear(w)
     end
@@ -403,6 +422,9 @@ function C:refresh(force, after)
           dashboard.reports(self)
         end
         if self.tab == 'Files' then
+          if force and self.document and self.document.error then
+            documents.clear(self)
+          end
           tree.reload(self, force)
         end
       end
@@ -590,6 +612,7 @@ function C:open(target, tab, after)
 end
 
 function C:detach()
+  documents.clear(self)
   dashboard.leave(self)
   self.reviewing_answer = nil
   self.opened_tools = nil

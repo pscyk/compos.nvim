@@ -11,6 +11,12 @@ run tests/chat_views.lua
 run tests/tool_output.lua
 run tests/lifecycle.lua
 run tests/file_tree.lua
+(unset COMPOS_RENDER_MARKDOWN; run tests/markdown_preview.lua)
+if [ -n "${COMPOS_RENDER_MARKDOWN:-}" ]; then
+  run tests/markdown_preview.lua
+fi
+run tests/documents.lua
+run tests/pdf.lua
 run tests/calendar.lua
 run tests/people.lua
 run tests/media.lua

@@ -40,6 +40,8 @@ return {
   '  e           Edit selected file in Neovim  y                 Copy link/path',
   '  Files only  h Parent / collapse   l Open / expand   H Hidden files',
   '              r Rename   d Delete   R Refresh   E Snacks Explorer',
+  '  HTML / PDF  [p ]p Previous / next page   P Switch between page and text',
+  '              gx Open original in default browser or PDF viewer',
   '  Ctrl+S      Send the draft                Enter in Insert   New line',
   '  Esc then q  Hide the draft without sending it',
   '',

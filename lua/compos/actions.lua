@@ -135,12 +135,24 @@ local function open_chat(s, id)
   end
 end
 
+local function focus_detail(s)
+  if not layout.valid(s, 'detail') then
+    s.show_detail = true
+    layout.resize(s)
+    s:render()
+  end
+  return layout.focus(s, 'detail')
+end
+
 local function edit(s)
   if not s.file then
     return s:message('Choose a file in Files.', true)
   end
   if s.file.dir then
     return tree.toggle(s)
+  end
+  if require('compos.documents').kind(s.file) == 'pdf' then
+    return focus_detail(s)
   end
   files.edit(
     s.group,
@@ -223,12 +235,7 @@ local function enter(s, pane)
   if e.kind == 'file' then
     return edit(s)
   end
-  if not layout.valid(s, 'detail') then
-    s.show_detail = true
-    layout.resize(s)
-    s:render()
-  end
-  layout.focus(s, 'detail')
+  focus_detail(s)
 end
 
 local function show_task(s, t)
@@ -848,6 +855,9 @@ local function back(s, pane)
 end
 
 local function cycle(s, pane, delta)
+  if pane == 'board' and delta == 1 and s.tab == 'Files' and s.small and not s.composing then
+    return focus_detail(s)
+  end
   local windows = {}
   for _, p in ipairs({ 'rail', 'board', 'detail', 'composer', 'inbox' }) do
     if layout.valid(s, p) then
@@ -1160,7 +1170,9 @@ function M.view_maps(s, b, pane)
   end
   local prev = vim.b[b].compos_context or ''
   local tab = (dashboard.is_view(s.tab) or s.tab == 'Files') and s.tab or ''
-  if prev == tab then
+  local document = tab == 'Files' and require('compos.documents').kind(s.file)
+  local context = document and 'Files/document' or tab
+  if prev == context then
     return
   end
   for _, k in ipairs(vim.b[b].compos_context_keys or {}) do
@@ -1175,6 +1187,13 @@ function M.view_maps(s, b, pane)
     bind('gx', function()
       dashboard.links(s)
     end, 'open source')
+  end
+  if document then
+    for key, delta in pairs({ ['[p'] = -1, [']p'] = 1, P = 0 }) do
+      bind(key, function()
+        require('compos.documents').navigate(s, delta * vim.v.count1)
+      end, delta == 0 and 'toggle page and text' or 'turn page')
+    end
   end
   if tab == 'Research' then
     bind('D', function()
@@ -1192,7 +1211,7 @@ function M.view_maps(s, b, pane)
       meetings.lookup(s, true)
     end, 'attach an exact public link')
   end
-  vim.b[b].compos_context = tab
+  vim.b[b].compos_context = context
   vim.b[b].compos_context_keys = keys
 end
 return M

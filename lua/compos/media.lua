@@ -279,7 +279,7 @@ end
 
 -- Call after painting the detail buffer. Reserve height ordinary lines
 -- starting at top (one-based). Repeated dashboard polls are inexpensive.
-function M.show(win, buf, path, top, height)
+function M.show(win, buf, path, top, height, png)
   local function refuse(reason)
     M.clear(win)
     return nil, reason
@@ -293,9 +293,20 @@ function M.show(win, buf, path, top, height)
   then
     return refuse('Preview window changed')
   end
-  local valid, reason, stat, codec = M.check(path)
-  if not valid then
-    return refuse(reason)
+  -- A document page is already a private PNG in memory. Keep it on
+  -- the same bounded rendering path, without reopening the source file.
+  local stat, codec
+  if png then
+    if type(png) ~= 'string' or #png > max_bytes or not vim.startswith(png, signatures.png) then
+      return refuse('Invalid page image')
+    end
+    codec = 'png'
+  else
+    local valid, reason
+    valid, reason, stat, codec = M.check(path)
+    if not valid then
+      return refuse(reason)
+    end
   end
   if type(top) ~= 'number' or top < 1 or top % 1 ~= 0 or type(height) ~= 'number' or height % 1 ~= 0 then
     return refuse('Invalid image position')
@@ -306,8 +317,8 @@ function M.show(win, buf, path, top, height)
     return refuse('Reserve space for the image')
   end
   local tick = api.nvim_buf_get_changedtick(buf)
-  local key =
-    { buf, path, tick, stat.dev, stat.ino, stat.size, stat.mtime.sec, stat.mtime.nsec, top, width, rows }
+  local source = png or { stat.dev, stat.ino, stat.size, stat.mtime.sec, stat.mtime.nsec }
+  local key = { buf, path, tick, source, top, width, rows }
   local prev = active[win]
   if prev and vim.deep_equal(prev.key, key) then
     return true, prev.backend
@@ -323,9 +334,9 @@ function M.show(win, buf, path, top, height)
     tick = tick,
     path = path,
     codec = codec,
-    dev = stat.dev,
-    ino = stat.ino,
-    size = stat.size,
+    dev = stat and stat.dev,
+    ino = stat and stat.ino,
+    size = stat and stat.size,
     top = top,
     w = math.min(width, 240),
     h = rows,
@@ -333,10 +344,14 @@ function M.show(win, buf, path, top, height)
     backend = backend,
   }
   active[win] = p
-  -- Avoid decoding every row the cursor crossed during a fast motion.
-  vim.defer_fn(function()
-    read(p)
-  end, 40)
+  if png then
+    convert(p, png)
+  else
+    -- Avoid decoding every row the cursor crossed during a fast motion.
+    vim.defer_fn(function()
+      read(p)
+    end, 40)
+  end
   return true, backend
 end
 

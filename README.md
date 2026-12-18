@@ -47,13 +47,27 @@ The Files board shows folders and files together. Branch guides connect children
 
 The board uses your existing [Snacks](https://github.com/folke/snacks.nvim) installation for file management. Enable its `picker`, `explorer` and `input` modules. Browsing, previewing and editing with **Enter** work without Snacks.
 
-- **Enter** toggles a folder or opens a file. **l** expands, descends or opens. **h** collapses or jumps to the parent. **H** toggles hidden entries.
+- **Enter** toggles a folder, opens an editable file in a new tab or focuses a PDF preview. **l** expands, descends or opens. **h** collapses or jumps to the parent. **H** toggles hidden entries.
 - Use **/** to filter visible names while keeping their parents in view. Press **Esc** to clear the filter.
 - Press **r** on a file, edit the name and press **Enter**. The file stays in the same folder. Existing destinations and unsaved changes in either editor block the operation.
 - Press **d** and explicitly select **Yes** to delete. Snacks uses the system Trash when configured and available. Otherwise deletion is permanent.
 - Press **E** on the board to open the full Snacks Explorer at the workspace root. Use it for folders and other native actions. **q** closes the popup and refreshes the board. **Enter** on a file opens it in a separate tab.
 
 Outside the file tree, **h** and **l** move the cursor. Detail supports counts like **3l**. Press **[t** or **]t** to switch views, or use **1–9** on the board and workspace rail. **r** still refreshes other views.
+
+### Reading files without leaving the board
+
+Select a file to preview it. **Tab** moves into the preview, including on narrow screens. **q** returns to the board. Open an editable file with **Enter** and use `:q` to return after saving.
+
+| File | Preview | Controls |
+| --- | --- | --- |
+| Markdown | Headings, lists, links, code and tables using [render-markdown.nvim](https://github.com/MeanderingProgrammer/render-markdown.nvim) when installed. Long lines wrap. | Scroll with normal Neovim motions. |
+| HTML | A static rendering on macOS, with inline styles and embedded data images. | **P** switches to highlighted source and back. **gx** opens the original in your browser. |
+| PDF | One page at a time. Direct graphics terminals show the layout. Text terminals start with extracted text when available. | **P** switches between page and text when both are available. **gx** opens the original in your PDF viewer. |
+
+For HTML and PDF use **]p** for the next page or **[p** for the previous one, from the board or preview. A count such as **3]p** skips ahead. Static HTML previews leave scripts, external stylesheets and linked resources disabled. Use **gx** when you need the interactive page.
+
+See [preview dependencies and limits](docs/MEDIA.md) and run `:checkhealth compos` to check the active installation.
 
 ## Reading an agent chat
 
@@ -107,11 +121,14 @@ The driver supports recognized Greenhouse, Lever and Ashby job forms. It verifie
 
 Tested with Neovim 0.12.2 and Compos 0.9.46 on macOS. The plugin uses built-in Neovim Lua APIs and a local Unix socket. Start Compos as usual. Use one installation method.
 
-**Lazy.nvim** can load the plugin from a checkout, or from this repository if you have access.
+**Lazy.nvim** can load the plugin directly from this repository. The optional build step enables rendered HTML on macOS with the Xcode command line tools.
 
 ```lua
 return {
   'pscyk/compos.nvim',
+  build = vim.fn.has('mac') == 1
+    and 'xcrun swiftc -O lua/compos/support/html-preview.swift -o lua/compos/support/html-preview'
+    or nil,
   cmd = { 'Compos', 'ComposJobs', 'ComposFolder', 'ComposView', 'ComposRefresh', 'ComposClose' },
   opts = {},
 }
@@ -126,7 +143,7 @@ compos-nvim .
 compos-nvim 'Reading list'
 ```
 
-The script puts a copy under `~/.local/share/compos.nvim/releases`, updates the `current` symlink and links the plugin into Neovim's site directory. It installs the launcher in `~/.local/bin`. Existing unmanaged entries are left alone. Start a new Neovim process after upgrading. The script respects `XDG_DATA_HOME`, `NVIM_APPNAME` and `COMPOS_NVIM_BIN`.
+On macOS the installer builds the WebKit helper when the developer tools are available. The script puts a copy under `~/.local/share/compos.nvim/releases`, updates the `current` symlink and links the plugin into Neovim's site directory. It installs the launcher in `~/.local/bin`. Existing unmanaged entries are left alone. Start a new Neovim process after upgrading. The script respects `XDG_DATA_HOME`, `NVIM_APPNAME` and `COMPOS_NVIM_BIN`.
 
 ### Lualine
 

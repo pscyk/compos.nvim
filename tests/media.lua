@@ -94,6 +94,12 @@ assert(marks()[1][4].virt_text[1][1]:find('unavailable'))
 local ok, mode = media.show(win, buf, image, 2, 8)
 assert(ok and mode == 'blocks')
 local before = expect_rows(2, 8)
+local function page_bytes()
+  local fd = assert(uv.fs_open(image, 'r', 0))
+  local bytes = assert(uv.fs_read(fd, uv.fs_fstat(fd).size, 0))
+  uv.fs_close(fd)
+  return bytes
+end
 assert(vim.deep_equal(api.nvim_buf_get_lines(buf, 0, -1, false), body))
 assert(media.show(win, buf, image, 2, 8))
 assert(vim.deep_equal(marks(), before), 'unnecessary redraw')
@@ -102,6 +108,13 @@ assert(media.show(win, buf, photo, 3, 6))
 local after = expect_rows(3, 6)
 assert(not vim.deep_equal(before[1][4].virt_text[16], after[1][4].virt_text[12]))
 media.clear(win)
+media.clear(win)
+no_preview()
+
+-- Render a snapshot from memory. Never try to decode a PDF as a local image.
+assert(not media.show(win, buf, 'document.pdf', 2, 8, '%PDF-'))
+assert(media.show(win, buf, 'document.pdf', 2, 8, page_bytes()))
+expect_rows(2, 8)
 media.clear(win)
 no_preview()
 

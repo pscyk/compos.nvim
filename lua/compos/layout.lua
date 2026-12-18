@@ -150,6 +150,18 @@ local function status(s, pane)
         .. h[6]
     end
   end
+  if pane == 'detail' and s.tab == 'Files' and s.document then
+    local doc = s.document
+    hint = ' gx ' .. text .. 'open  ' .. keys .. 'q ' .. text .. 'back'
+    local html = doc.kind == 'html'
+    if (html and doc.html) or (doc.result and doc.result.png and doc.result.text ~= '') then
+      local toggle = doc.source and 'render' or html and 'source' or 'text'
+      hint = ' P ' .. text .. toggle .. '  ' .. keys .. hint
+    end
+    if (doc.pages or 1) > 1 and not (html and doc.source) then
+      hint = ' [p ]p ' .. text .. 'page  ' .. keys .. hint
+    end
+  end
   local label = ({
     inbox = 'INBOX',
     rail = 'SPACES',
@@ -170,6 +182,9 @@ function M.status(s, only)
       local chat = pane == 'detail' and s.chat
       local width = api.nvim_win_get_width(w)
       local header = chat and chatbar.header(s, width) or ''
+      if pane == 'detail' and s.file and (vim.b[s.buffers.detail].compos_preview or s.document) then
+        header = require('compos.documents').header(s)
+      end
       local footer = chat and chatbar.footer(s, width) or status(s, pane)
       if window.winbar ~= header then
         window.winbar = header
@@ -194,14 +209,36 @@ local function configure(s, pane, w)
   o.fillchars = 'eob: '
   o.spell = false
   o.cursorline = pane == 'board' or pane == 'rail'
-  o.wrap = pane == 'composer'
+  o.wrap = pane == 'composer' or vim.b[s.buffers[pane]].compos_preview ~= nil
   o.linebreak = o.wrap
   o.conceallevel = 0
+  if pane == 'detail' then
+    o.concealcursor = ''
+  end
   o.colorcolumn = ''
   o.winbar = ''
   o.winhighlight = style.winhighlight
   o.scrolloff = 2
   M.status(s, pane)
+end
+
+-- Reuse one buffer per kind. The window and the detail keymaps stay put.
+function M.detail_buffer(s, lang)
+  local win, old = s.wins.detail, s.buffers.detail
+  local previous = vim.b[old].compos_preview
+  if previous == lang then
+    return
+  end
+  s.detail_buffers = s.detail_buffers or {}
+  s.detail_buffers[previous or 'plain'] = old
+  s.buffers.detail = s.detail_buffers[lang or 'plain']
+  local buf = buffer(s, 'detail')
+  if lang and not vim.b[buf].compos_preview then
+    require('compos.preview_text').attach(buf, lang)
+    vim.b[buf].compos_preview = lang
+  end
+  api.nvim_win_set_buf(win, buf)
+  configure(s, 'detail', win)
 end
 
 function M.active(s)
