@@ -2,16 +2,17 @@
 # Pass a folder/name as data, never by concatenating it into an Ex command.
 set -eu
 if [ "$#" -gt 1 ]; then
-  echo 'Usage: compos-nvim [directory | workspace name | --jobs | --research | --meetings | --people]' >&2
+  echo 'Usage: compos-nvim [directory | workspace name | --jobs | --inbox | --research | --meetings | --people]' >&2
   exit 2
 fi
 case "${1:-}" in
   '') exec nvim -c Compos ;;
   --jobs) exec nvim -c ComposJobs ;;
+  --inbox) exec nvim -c ComposInbox ;;
   --research) exec nvim -c ComposResearch ;;
   --meetings) exec nvim -c ComposMeetings ;;
   --people) exec nvim -c ComposPeople ;;
-  -h|--help) echo 'Usage: compos-nvim [directory | workspace name | --jobs | --research | --meetings | --people]' ;;
+  -h|--help) echo 'Usage: compos-nvim [directory | workspace name | --jobs | --inbox | --research | --meetings | --people]' ;;
   *)
     if [ -d "$1" ]; then
       COMPOS_NVIM_OPEN=$(CDPATH='' cd -- "$1" && pwd -P)

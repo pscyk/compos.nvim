@@ -6,6 +6,7 @@ local style = require('compos.style')
 local questions = require('compos.questions')
 local dashboard = require('compos.dashboard')
 local cards = require('compos.dashboard_view')
+local jobs = require('compos.jobs')
 local M = {}
 
 local function present(s)
@@ -47,6 +48,9 @@ local states = {
 
 local function status(row, agent)
   local key = name(row.state, agent and 'idle' or 'todo'):lower()
+  if not agent and row.stalled then
+    return { 'stopped', 'Error', '!' }
+  end
   if not agent and row.project == 'applications' then
     if row.applied == true then
       key = 'applied'
@@ -149,7 +153,7 @@ local function rail(f, s)
 end
 
 -- Center the visible range around the active tab. Leave a chevron wherever
--- h or l would reveal a hidden tab; truncate only on exceptionally small panes.
+-- [t or ]t would reveal a hidden tab; truncate only on exceptionally small panes.
 local function tabs(f, s, hits)
   local labels, widths, selected = {}, {}, 1
   local names = s.tabs or {}
@@ -160,7 +164,9 @@ local function tabs(f, s, hits)
     if tab == s.tab then
       selected = i
     end
-    labels[i] = ' ' .. tab .. (tab == s.tab and ' ' .. #s.rows or '') .. ' '
+    local count = s.counts and s.counts[tab] or 0
+    local show = (tab == 'Blocked' or tab == 'Review') and count > 0
+    labels[i] = ' ' .. tab .. (tab == s.tab and ' ' .. #s.rows or show and ' ' .. count or '') .. ' '
     widths[i] = text.width(labels[i])
   end
   local first, last, used = selected, selected, widths[selected]
@@ -193,7 +199,9 @@ local function tabs(f, s, hits)
       put('‹ ', 'Muted', names[first - 1])
     end
     for i = first, last do
-      put(labels[i], selected == i and 'Tab' or 'Dim', names[i])
+      local pending = s.counts and (s.counts[names[i]] or 0) > 0
+      local hint = pending and (names[i] == 'Blocked' and 'Error' or names[i] == 'Review' and 'Warn')
+      put(labels[i], selected == i and 'Tab' or hint or 'Dim', names[i])
     end
     if last < #names then
       put(' ›', 'Muted', names[last + 1])
@@ -223,6 +231,25 @@ local function board(f, s, hits)
   f:pair({ title, 'Title' }, counter)
   f:rule()
   tabs(f, s, hits)
+  if s.counts and (s.counts.Inbox or 0) > 0 then
+    local needs, blocked = s.counts.NeedsYou, s.counts.Blocked
+    local label = needs .. (needs == 1 and ' needs you' or ' need you')
+    f:pair(
+      { 'gb  Inbox · ' .. label, needs > 0 and 'Warn' or 'Dim' },
+      { 'gB  ' .. blocked .. ' blocked here', blocked > 0 and 'Error' or 'Muted' }
+    )
+  end
+  if s.tab == 'Review' then
+    f:wrap(
+      s.jobs and 'Check a draft or verify a receipt. Use d only after submission.'
+        or 'Check the result and decide what to do next.',
+      'Muted'
+    )
+  elseif s.tab == 'Blocked' then
+    f:wrap('All blocked tasks in this workspace', 'Muted')
+  elseif s.tab == 'Tasks' and s.jobs then
+    f:wrap('Other tasks and questions · Jobs have their own views', 'Muted')
+  end
   if present(s.filter) then
     f:line({ { '/ ', 'Mint' }, { s.filter, 'Cyan' } })
   end
@@ -249,6 +276,10 @@ local function board(f, s, hits)
       message(f, 'No pending jobs', 'Press a to add a posting')
     elseif s.tab == 'Open' then
       message(f, 'No open tasks', 'Press c to create a task')
+    elseif s.tab == 'Blocked' then
+      message(f, 'No blocked tasks here', 'gb opens the inbox for all workspaces')
+    elseif s.tab == 'Review' then
+      message(f, 'Nothing to review')
     elseif s.tab == 'Applied' then
       message(f, 'No recorded submissions')
     elseif s.tab == 'Agents' then
@@ -288,6 +319,12 @@ local function board(f, s, hits)
       local active = matches(s.selected, 'task', row.id)
       local st = status(row)
       local label = name(row.title, 'Untitled task')
+      local badge, why, next_step = jobs.summary(row)
+      local explain = badge and (s.tab == 'Blocked' or s.tab == 'Review')
+      if explain then
+        local stuck = row.state == 'blocked' or row.stalled
+        st = { badge, stuck and 'Error' or 'Warn', stuck and '!' or '◐' }
+      end
       local indent = present(row.parent) and '  ' or ''
       f:pair(
         { label, active and 'Title' or nil },
@@ -296,6 +333,9 @@ local function board(f, s, hits)
         active,
         { indent .. st[3] .. '  ', st[2] }
       )
+      if explain then
+        f:line({ '   ', { next_step or why, 'Dim' } }, nil, active)
+      end
     end
   end
   if s.tab == 'Files' and (s.hidden_count or 0) > 0 and not present(s.filter) then
@@ -357,10 +397,19 @@ local function task(f, t, s)
   if q then
     question_card(f, s, q, q.kind == 'blocked')
   end
+  local label, reason, next_step = jobs.summary(t)
   if t.project == 'applications' and t.state == 'done' and t.applied ~= true then
     f:wrap('Task complete · submission unconfirmed', 'Warn')
   end
-  field(f, 'Status', t.status)
+  if label and not q then
+    field(f, label, reason, 'Warn')
+    field(f, 'Next step', next_step, 'Mint')
+    if present(t.updated) then
+      f:line({ { 'Updated ' .. t.updated, 'Muted' } })
+    end
+  elseif not q then
+    field(f, 'Status', t.status)
+  end
   field(f, 'Goal', t.goal)
   field(f, 'Notes', t.notes)
   if present(t.source) and not (present(t.notes) and t.notes:find(t.source, 1, true)) then
@@ -477,7 +526,9 @@ function M.render(buf, pane, state, width, height)
   style.setup()
   local f = text.frame(math.max(1, width), math.max(1, height))
   local hits = {}
-  if pane == 'rail' then
+  if pane == 'inbox' then
+    require('compos.inbox').render(f, state)
+  elseif pane == 'rail' then
     rail(f, state)
   elseif pane == 'board' then
     board(f, state, hits)

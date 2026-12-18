@@ -183,9 +183,8 @@ local function scoped(group, body)
   ]]):format(str(group), body)
 end
 
--- Compos groups blocked tasks with their filed questions. Reuse its list
--- in the same RPC and ignore live chat and permission cards. An unavailable
--- question list is distinct from a successful snapshot with no questions.
+-- Fetch the global attention list and this workspace's answerable questions
+-- in the same request. Never attach a response token from another workspace.
 function M.list_tasks(group, cb)
   if not group_id(group) then
     return cb('Select a workspace')
@@ -193,7 +192,9 @@ function M.list_tasks(group, cb)
   local expr = scoped(group, [[
     (let* ((all (todo-tasks))
            (rows (filter (lambda (t) (equal? (plist-get t 'group) g)) all))
-           (questions (and (boundp 'questions-open) (ignore-errors (lambda ()
+           (qs (and (boundp 'questions-open) (ignore-errors (lambda () (questions-open)))))
+           (inbox (and qs (ignore-errors (lambda () (]] .. require('compos.inbox').expression .. [[ all qs)))))
+           (questions (and qs (ignore-errors (lambda ()
              (map (lambda (q)
                     (let ((refs (plist-get q 'todos)))
                       (list 'id (plist-get q 'id) 'question (plist-get q 'question)
@@ -205,8 +206,10 @@ function M.list_tasks(group, cb)
                   (filter (lambda (q)
                             (and (equal? (plist-get q 'group) g)
                                  (member (plist-get q 'kind) '(filed blocked))))
-                          (questions-open))))))))
-      (list 'questions questions 'ids (map (lambda (t) (plist-get t 'id)) all)
+                          qs)))))))
+      (list 'inbox inbox 'native (and (boundp 'compos-inbox-helper)
+                             (file-exists? compos-inbox-helper) (boundp 'compos-inbox-refresh!))
+            'questions questions 'ids (map (lambda (t) (plist-get t 'id)) all)
             'rows (map (lambda (t) (plist-put t 'dirty (todo--via-buffer? (plist-get t 'file)))) rows))) ]])
   return rpc.request(expr, function(err, result)
     if err then
@@ -223,7 +226,7 @@ function M.list_tasks(group, cb)
         t.id = 'missing/' .. tostring(t.from)
       end
     end
-    cb(nil, result.rows, result.questions)
+    cb(nil, result.rows, result.questions, result.inbox, result.native)
   end)
 end
 

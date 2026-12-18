@@ -15,7 +15,8 @@ local save = [[
         (begin
           (for-each (lambda (x) (todo-update x (list 'note note 'by todo-user))) refs)
           (questions--close! id text))
-        (todo-update id (list 'state "todo" 'note note 'log (string-append "answered: " text) 'by todo-user))))
+        (todo-update id (list 'state "todo" 'status "Answer saved in task notes." 'note note
+                              'log (string-append "answered: " text) 'by todo-user))))
   (unless (equal? (plist-get (get id) 'state) (if filed "done" "todo"))
     (error "Check the question in Compos before retrying."))
   (ignore-errors (lambda ()

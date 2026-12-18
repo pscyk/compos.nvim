@@ -59,6 +59,7 @@ function M.compute(s)
     Pending = {},
     Applied = {},
     Review = {},
+    Blocked = {},
     Tasks = {},
     Open = {},
     Closed = {},
@@ -67,30 +68,31 @@ function M.compute(s)
     Agents = s.chats,
     Projects = s.groups,
   }
+  jobs = jobs or vim.iter(s.tasks):any(function(t)
+    return t.project == 'applications'
+  end)
+  local stalled = {}
+  for _, row in ipairs(s.inbox_rows or {}) do
+    if row.kind == 'stopped' and s.group and row.group == s.group.id then
+      stalled[row.id] = true
+    end
+  end
   for _, t in ipairs(s.tasks) do
-    local app = t.project == 'applications'
-    jobs = jobs or app
-    local category
-    if app and t.applied then
-      category = 'Applied'
-    elseif t.state == 'cancelled' then
-      category = 'Closed'
-    elseif t.state == 'review' or (app and t.state == 'done') then
-      category = 'Review'
-    elseif open[t.state] then
-      category = app and 'Pending' or 'Tasks'
-    else
-      category = 'Closed'
+    t.stalled = t.state == 'doing' and stalled[t.id] or nil
+    local category = require('compos.jobs').bucket(t, jobs)
+    -- Filed questions keep the Tasks shortcut and appear under Blocked too.
+    if t.state == 'blocked' and category ~= 'Blocked' then
+      table.insert(bins.Blocked, t)
     end
     table.insert(bins[category], t)
     table.insert(bins.All, t)
-    if open[t.state] and t.state ~= 'review' then
+    if open[t.state] and t.state ~= 'review' and category ~= 'Open' then
       table.insert(bins.Open, t)
     end
   end
   s.jobs = jobs
-  s.tabs = jobs and { 'Pending', 'Applied', 'Review', 'Tasks', 'Agents', 'Files', 'Closed', 'All' }
-    or { 'Open', 'Review', 'Agents', 'Files', 'Closed', 'All' }
+  s.tabs = jobs and { 'Pending', 'Applied', 'Review', 'Tasks', 'Agents', 'Files', 'Blocked', 'Closed', 'All' }
+    or { 'Open', 'Review', 'Agents', 'Files', 'Closed', 'All', 'Blocked' }
   require('compos.dashboard').extend(s, bins)
   if s.narrow or #s.groups == 0 then
     table.insert(s.tabs, 1, 'Projects')
@@ -102,6 +104,8 @@ function M.compute(s)
   for tab, rows in pairs(bins) do
     s.counts[tab] = #rows
   end
+  s.counts.NeedsYou = s.inbox_count or 0
+  s.counts.Inbox = #(s.inbox_rows or {})
   local q = s.filter:lower()
   if s.tab == 'Files' then
     s.rows = require('compos.file_tree').visible(s.files, q)

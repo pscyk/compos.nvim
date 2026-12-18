@@ -171,6 +171,9 @@ function C:draw(pane)
       end
     end
     self.scroll_top = false
+  elseif pane == 'inbox' then
+    local pick = entries[index(entries, { kind = 'inbox', id = self.inbox_pick })]
+    line = pick and pick.line or 1
   else
     local pick = self.selected
     if pane == 'rail' and (not pick or pick.kind ~= 'chat') and self.group then
@@ -219,7 +222,7 @@ function C:render()
   self:select(chosen)
   self.rendering = true
   local ok, why = pcall(function()
-    for _, pane in ipairs({ 'rail', 'board', 'detail' }) do
+    for _, pane in ipairs({ 'rail', 'board', 'detail', 'inbox' }) do
       self:draw(pane)
     end
     layout.status(self)
@@ -296,7 +299,7 @@ function C:change_tab(tab, selection)
   layout.focus(self, 'board')
 end
 
-function C:switch(group, initial_tab)
+function C:switch(group, initial_tab, after)
   if self.writing or self.resolving or self.reconnect then
     return self:message('Wait for the pending action before switching groups.', true)
   end
@@ -328,7 +331,7 @@ function C:switch(group, initial_tab)
   self.restore_tab = self.tab
   self.restore = not initial_tab and old.selected or nil
   self.busy = true
-  if self:active() then
+  if self:active() and not after then
     layout.focus(self, 'board')
   end
   self:render()
@@ -336,7 +339,7 @@ function C:switch(group, initial_tab)
     if self.meetings then
       require('compos.meetings').refresh(self)
     end
-    self:refresh(true)
+    self:refresh(true, after)
   else
     self.busy = false
     self:render()
@@ -356,9 +359,9 @@ function C:refresh(force, after)
   self.serial = (self.serial or 0) + 1
   local serial, gen, gid = self.serial, self.generation, self.group.id
   self.refreshing = true
-  local remaining, problem, questions = 2
+  local remaining, problem, questions, inbox, native = 2
   local function receive(field)
-    return function(err, val, open_questions)
+    return function(err, val, open_questions, all_requests, desktop)
       if gen ~= self.generation or serial ~= self.serial then
         return
       end
@@ -367,7 +370,7 @@ function C:refresh(force, after)
       else
         self[field] = val
         if field == 'tasks' then
-          questions = open_questions
+          questions, inbox, native = open_questions, all_requests, desktop
         end
       end
       remaining = remaining - 1
@@ -404,6 +407,7 @@ function C:refresh(force, after)
         end
       end
       self.questions = not problem and questions or nil
+      require('compos.inbox').update(self, not problem and inbox or nil)
       if after and not problem then
         after()
       end
@@ -412,7 +416,11 @@ function C:refresh(force, after)
         self:read_chat()
       end
       if not problem and gen == self.generation and serial == self.serial then
-        require('compos.questions').update(self, questions)
+        if type(inbox) == 'table' then
+          require('compos.inbox').notify(self, native)
+        else
+          require('compos.questions').update(self, questions)
+        end
       end
     end
   end
@@ -599,6 +607,8 @@ function C:detach()
   state.remember(self)
   state.save(self.memory)
   self.group = nil
+  self.inbox_rows, self.inbox_pick, self.inbox_count, self.inbox_open = nil, nil, nil, nil
+  self.inbox_cleared, self.inbox_stale = nil, nil
   if self.timer then
     self.timer:stop()
     self.timer:close()
