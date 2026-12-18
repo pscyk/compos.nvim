@@ -53,6 +53,7 @@ local rows = [[
                         (else (plist-get info 'state)))))
       (list 'id id 'group g 'title (or (chat-title-of b) b)
             'state (symbol->string state) 'kind (plist-get info 'kind) 'message (plist-get info 'msg)
+            'needs_start (not s)
             'attention (eq? runtime 'needs_attention)
             'permission (and (eq? runtime 'needs_attention) (]] .. require('compos.permissions').snapshot .. [[ b))
             'can_resume (and (memq runtime '(idle api))
@@ -278,6 +279,45 @@ local scoped_send = [[
 M.owner_check = owner_check
 M.scoped_send = scoped_send
 
+-- Resolve the routing decision again inside tasks.task_expr's todo lock.
+-- Only an unassigned task can use a Neovim-created draft as its implicit
+-- owner. A native retained chat and a new assignee must never disagree.
+local task_owner = [[
+  (task-owner (lambda (use-links)
+    (let* ((owner (plist-get t 'assignee))
+           (claimed (and owner (not (equal? owner ""))))
+           (assigned (and claimed (string? owner) (string-prefix? "chat:" owner) (lookup owner)))
+           (kept (todo--kept-live t g))
+           (linked (if (and use-links (not claimed) (not kept))
+                       (filter (lambda (c) (equal? (buffer-local-value 'nvim-task-id c) id)) members)
+                       '()))
+           (held (or assigned kept (and (pair? linked) (car linked)))))
+      (when (or (and claimed (not assigned))
+                (and assigned kept (not (equal? assigned kept)))
+                (and held (not (and (chat-buffer? held) (equal? (buffer-group held) g)))))
+        (error "Task already assigned. Check its original owner in Compos."))
+      (when (> (length linked) 1)
+        (error "Several chats are linked to this task. Open the original chat."))
+      (when (and held (not (equal? held (lookup (id-of held)))))
+        (error "Chat moved to another workspace"))
+      held)))
+]]
+
+local function task_send(id, opts, body)
+  local check = opts.expected_assignee ~= nil
+      and [[(unless (equal? (or (plist-get t 'assignee) "") ]] .. str(opts.expected_assignee) .. [[) (error "Task assignee changed. Refresh before sending."))]]
+    or ''
+  local match = id and '(and held (equal? (id-of held) ' .. str(id) .. '))' or '(not held)'
+  return [[
+    (when (or (questions--filed? t) (questions--blocked? t))
+      (error "Open the question and press i to answer it."))
+    (let* (]] .. identity .. task_owner .. [[ (held (task-owner #t)))
+      ]] .. check .. [[
+      (when (assoc id (todo-agent-queue)) (error "Task already queued in Compos"))
+      (unless ]] .. match .. [[ (error "Task owner changed. Open the original chat before sending."))
+      ]] .. body .. ')'
+end
+
 local send = [[
   (when (or (not (equal? "" (chat-input-text b))) (pair? (buffer-local-value 'chat-pending-images b)))
     (error "This chat has an unsent Compos draft. Finish it there first."))
@@ -285,12 +325,15 @@ local send = [[
   (when (or (eq? (plist-get (chat-state b) 'state) 'blocked)
             (and (agent-slug-of b) (eq? (agent-status (agent-slug-of b)) 'needs_attention)))
     (error "Resolve the pending permission or question in Compos first."))
-  (let* ((id (chat-stable-id! b)) (candidate (chat-runtime-slug b)))
-    (check-owner b (agent-slug-of b))
+  (let* ((id (chat-stable-id! b)) (candidate (chat-runtime-slug b)) (existing (agent-slug-of b)))
+    (check-owner b existing)
     (check-owner b candidate)
-    (when (boundp 'syk-route-draft!) (syk-route-draft! b text))
-    (let* ((s (or (agent-slug-of b) (chat-ensure-runtime! b)))
-           (active (if (eq? (agent-status s) 'dead) (agent-revive! s) s)))
+    (when (and task-reply (not (and existing (equal? existing candidate)
+                                    (memq (agent-status existing) '(idle api running starting)))))
+      (error "Task agent stopped or changed. Reply from the original chat."))
+    (when (and (not task-reply) (boundp 'syk-route-draft!)) (syk-route-draft! b text))
+    (let* ((s (if task-reply existing (or (agent-slug-of b) (chat-ensure-runtime! b))))
+           (active (if (and (not task-reply) (eq? (agent-status s) 'dead)) (agent-revive! s) s)))
       (check-owner b active)
       (unless (equal? g (buffer-group b)) (error "Chat moved to another workspace"))
       (let* ((result (with-current-buffer b
@@ -307,10 +350,19 @@ function M.send(gid, id, text, opts, cb)
   if opts.task_id and not tasks.valid_id(opts.task_id) then
     return cb('Invalid task ID')
   end
+  if opts.task_id and opts.expected_assignee ~= nil and type(opts.expected_assignee) ~= 'string' then
+    return cb('Invalid task assignee')
+  end
+  if opts.from_chat and (not opts.task_id or type(id) ~= 'string' or not vim.startswith(id, 'chat:')) then
+    return cb('Select the original task conversation first.')
+  end
   local expr = '(let* ('
     .. ack
     .. owner_check
     .. scoped_send
+    .. '(task-reply '
+    .. (id and opts.task_id and opts.from_chat ~= true and '#t' or '#f')
+    .. ')'
     .. '(text '
     .. str(text)
     .. [[))
@@ -318,14 +370,7 @@ function M.send(gid, id, text, opts, cb)
   ]]
   local body
   if id then
-    local target = opts.task_id
-        and [[
-      (unless (or (equal? (plist-get t 'assignee) (id-of b))
-                  (equal? (buffer-local-value 'nvim-task-id b) (plist-get t 'id)))
-        (error "Chat does not belong to the selected task"))
-    ]]
-      or ''
-    body = lookup(id, target .. send)
+    body = lookup(id, send)
   else
     local title = vim.trim((opts.title or ''):gsub('[%c]', ' '))
     if vim.startswith(title, 'chat:') then
@@ -351,11 +396,7 @@ function M.send(gid, id, text, opts, cb)
       .. '))'
   end
   if opts.task_id then
-    local guard = [[
-    (when (or (questions--filed? t) (questions--blocked? t))
-      (error "Open the question and press i to answer it."))
-    ]]
-    body = tasks.task_expr(opts.task_id, opts.expected_state, guard .. body)
+    body = tasks.task_expr(opts.task_id, opts.expected_state, task_send(id, opts, body))
   end
   return rpc.request(group(gid, expr .. body .. ')'), response(cb))
 end
@@ -384,20 +425,13 @@ function M.assign(gid, task_id, expected_state, cb)
     .. ack
     .. identity
     .. owner_check
+    .. task_owner
     .. scoped_send
     .. [[
     (state (plist-get t 'state))
-    (owner (plist-get t 'assignee))
-    (assigned (and (string? owner) (string-prefix? "chat:" owner) (lookup owner)))
-    (kept (todo--kept-live t g))
-    (held (or assigned kept)))
+    (held (task-owner (equal? (plist-get t 'project) "applications"))))
     (cond
-      ((or (and owner (not (equal? owner "")) (not assigned))
-           (and kept assigned (not (equal? kept assigned)))
-           (and held (not (and (chat-buffer? held) (equal? (buffer-group held) g)))))
-        (error "Task already assigned. Check its original owner in Compos."))
       (held
-        (unless (equal? held (lookup (id-of held))) (error "Chat moved to another workspace"))
         (check-owner held (agent-slug-of held))
         (append (ack held "existing") (list 'task_id id)))
       ((not (member state '("todo" "inbox")))

@@ -102,8 +102,45 @@ local function ask(slot, ms)
 end
 
 assert(not card())
+local function inbox_permission()
+  local done, failure, entries
+  tasks.list_tasks(other, function(err, _, _, rows)
+    done, failure, entries = true, err, rows
+  end)
+  assert(
+    vim.wait(9000, function()
+      return done
+    end, 15),
+    'No permission snapshot'
+  )
+  assert(not failure and type(entries) == 'table', failure or 'No inbox')
+  assert(not vim.json.encode(entries):find('test-private-input', 1, true))
+  local found = vim.tbl_filter(function(row)
+    return row.kind == 'permission' and row.group == g and row.id == id
+  end, entries)
+  assert(#found <= 1, 'duplicate permission')
+  return found[1]
+end
+local function indicator(n)
+  if not eval("(boundp 'compos-inbox-file)") then
+    return
+  end
+  local file = home .. '/inbox/attention.json'
+  assert(
+    vim.wait(5000, function()
+      if vim.fn.filereadable(file) ~= 1 then
+        return
+      end
+      local packet = vim.json.decode(table.concat(vim.fn.readfile(file), ''))
+      return packet.permissions == n
+    end, 25),
+    'Indicator failed to reconcile permissions'
+  )
+end
 local verdict = ask('first')
 local first = wait_for('editor permission', card)
+local inbox_first = assert(inbox_permission())
+indicator(1)
 assert(first.allow == true and first.deny == true and #first.revision == 64)
 assert(not vim.json.encode(first):find('test-private-input', 1, true))
 assert(first.title:find('delete-file!', 1, true))
@@ -151,9 +188,15 @@ assert(ack.delivery == 'sent' and ack.decision == 'allow_once')
 assert(wait_for('allow once', verdict) == 'allow')
 assert(not card())
 assert(not ok(chats.read, g, id).permission)
+assert(not inbox_permission())
+indicator(0)
 reject('expired', g, id, first, 'allow_once')
 local denied = ask('second')
 local second = wait_for('replacement card', card)
+assert(
+  assert(inbox_permission()).revision ~= inbox_first.revision,
+  'New request needs an independent revision'
+)
 assert(second.title == first.title and second.revision ~= first.revision)
 reject('expired', g, id, first, 'allow_once')
 assert(card().revision == second.revision and not denied())
@@ -164,5 +207,7 @@ local deadline = wait_for('short-lived permission', card)
 assert(wait_for('timeout denial', expired) == 'deny')
 reject('expired', g, id, deadline, 'allow_once')
 assert(not card())
+assert(not inbox_permission())
+indicator(0)
 assert(vim.deep_equal(before, eval(frame)), 'Desktop changed')
 print('Permission integration passed')

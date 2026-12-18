@@ -156,6 +156,17 @@ function M.calendar_connect()
   vim.notify('Open :ComposMeetings before connecting a calendar.', vim.log.levels.INFO)
 end
 
+function M.inbox()
+  local s = client()
+  if s:active() then
+    return require('compos.inbox').focus(s)
+  end
+  s.inbox_open = true
+  s:open(nil, nil, function()
+    require('compos.inbox').focus(s)
+  end)
+end
+
 function M.jobs()
   M.open('Job Applications', 'Pending')
 end

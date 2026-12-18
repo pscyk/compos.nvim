@@ -24,7 +24,7 @@ Closing the client leaves Compos running. Restarting the daemon has different se
 1. Run `:ComposFolder` in an existing folder, pass it a directory, or use `o` from the board. Resolve the real path. Reuse a matching group. Ask for a name only when registering a new one.
 2. Create a native group with the folder as its working directory. Keep the group's settings in Compos. Reject an occupied name pointing elsewhere. A group with no usable directory can still have tasks and chats worth reading.
 3. Use `c` to create a task such as “Check the exported report”. Use `+` for a child, `N` to append findings, `R` to rename and `u` to change state. Use `d` to complete or reopen an ordinary task after confirmation.
-4. Select the task and press `m` to confirm assignment. A fresh assignment gives the agent its brief through Compos. Repeating the action on a live assignment opens its conversation. Use `i` instead to ask a separate question about a task without changing ownership.
+4. Select the task and press `m` to confirm assignment. A fresh assignment gives the agent its brief through Compos. Repeating the action on a live assignment opens its conversation. Use `i` to follow up with its original chat. Verify the owner again under the task lock at delivery.
 5. Close the dashboard. On return, `:Compos` reuses the session or loads navigation from disk. Resolve an explicit target by group ID, name or folder. Without a target, prefer the current or remembered group, then the configured default when no group was remembered. Fall back to an available group if the saved choice disappeared. A missing explicit target should leave the workspace picker visible.
 
 ### Inspect an agent and talk to it
@@ -33,7 +33,9 @@ The Agents view lists the selected group's conversations. Show parent and child 
 
 Use `C` to compose a new conversation or `i` to reply to a selected live chat. In Insert mode, Enter adds a line. Ctrl+S sends from either mode, and Normal mode Enter also sends. Escape followed by `q` hides the draft. Acknowledgment means the daemon accepted an operation. Read subsequent status and transcript updates to observe the outcome.
 
-Show a single notification on the first successful, visible workspace refresh with pending questions. Use the daemon's `questions-open` projection for filed questions and explicit task blockers only. It already excludes parent blockers covered by filed questions. Subsequent refreshes alert only on arrivals, changed questions and observed reopenings. Preserve per-workspace IDs and prompt hashes in memory across refreshes and tab changes. Failed or hidden refreshes must not consume or reset alerts.
+Read the global inbox in the same snapshot as the selected group’s tasks. Combine native `questions-open`, live agent requests and explicit review or blocked states. Deduplicate by group, kind and stable ID. A linked review or separate technical failure remains visible even when the same task has a filed question. The count includes user actions only. Opening a row rechecks workspace, identity and request revision. Changing focus, closing the pane or editing a draft cancels delayed navigation.
+
+On macOS the optional daemon hooks react to task, question and agent state changes. Write only counts and a revision into a private file. The nonactivating indicator shows new or changed requests once and closes after the last one clears. An expired permission never authorizes an action. When desktop alerts are unavailable, use the next successful visible snapshot for a grouped Neovim notice. Hidden and failed refreshes preserve the previous notice set.
 
 For an open task question, `i` drafts an answer keyed by workspace, question ID and a hash of the native task rendering. In a chat, require a unique match on both the recorded chat ID and displayed prompt. A live runtime request cannot use this path. A question row binds directly to its task ID. Show the prompt, options and eligible recipient. On Ctrl+s present an explicit review menu. Never infer an answer from a typed message addressed to a different turn.
 
@@ -94,13 +96,14 @@ The dashboard uses a dedicated tab page with scratch buffers. It has a workspace
 
 Task ownership comes from the native assignee. A related question can carry a separate buffer-local task reference. That reference alone grants no ownership and may be unavailable after restoration. A chat title can change during the first turn. Never use a title or row number as a mutation key.
 
-The board derives mutually exclusive task categories before applying a filter. All includes every task in the selected group.
+The board categorizes tasks before filtering. All includes every task in the selected group. Filed questions are also available in Tasks on job boards. The global inbox is independent of the workspace filter.
 
 | Native state | Ordinary task | Application |
 | --- | --- | --- |
-| `inbox`, `todo`, `doing`, `waiting`, `blocked` | Open, or Tasks on a job board | Pending |
+| `inbox`, `todo`, `doing`, `waiting` | Open, or Tasks on a job board | Pending |
+| `blocked` or a stopped agent still assigned to work in progress | Blocked | Blocked |
 | `review` | Review | Review |
-| `done` | Closed | Applied with recognized evidence, otherwise Review |
+| `done` | Closed | Applied with recognized evidence, otherwise Closed |
 | `cancelled` | Closed | Closed |
 
 Recording a submission writes a note and a confirmation log entry. Scan the log backward for a Neovim or Taskdesk confirmation in the current cycle. A recorded transition from done or cancelled to todo resets the earlier manual confirmation. A preserved note that explicitly records an employer portal confirming receipt can count again once the same task closes, unless the newer status contradicts it. Older records can also carry a submission note or a limited set of affirmative phrases. Check for negative wording before accepting this fallback. Free text can be ambiguous. Review the record if a classification looks wrong.
@@ -119,7 +122,7 @@ Recording a submission writes a note and a confirmation log entry. Scan the log 
 | `tasks.lua`, `chats.lua`, `files.lua`, `file_tree.lua`, `file_actions.lua` | Group and todo operations, chat and agent operations, filesystem access and conflict checks |
 | `rpc.lua` | Socket selection, request framing, data encoding, deadlines, decoding and cleanup |
 
-The Lua entry points are `setup(opts)`, `open(target, tab)`, `folder(path)`, `jobs()`, `refresh()`, `close()` and `status()`. The status snapshot exposes navigation, counts, connectivity, busy state and errors for integrations. Keep transient controller tables private. The view consumes snapshots and returns selectable item positions. It performs no RPC.
+The Lua entry points are `setup(opts)`, `open(target, tab)`, `folder(path)`, `inbox()`, `jobs()`, `refresh()`, `close()` and `status()`. The status snapshot exposes navigation, counts, connectivity, busy state and errors for integrations. Keep transient controller tables private. The view consumes snapshots and returns selectable item positions. It performs no RPC.
 
 ### Wire contract
 

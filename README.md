@@ -18,6 +18,23 @@ Run `:ComposJobs` to open **Job Applications**, or `:ComposFolder` to connect th
 
 The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.
 
+## The global inbox
+
+Run `:ComposInbox` or `compos-nvim --inbox`. From a dashboard, **gb** focuses the inbox and **gB** shows blocked tasks in the current workspace. The inbox appears below the workspace rail on wide screens and below the board in smaller windows. **j/k** selects a request, **Enter** opens its original workspace and **Backspace** returns to the board. **q** hides the pane without resolving anything.
+
+The top count covers all workspaces. It includes questions, live requests, permissions and tasks explicitly handed over for review. The technical section lists ordinary blockers and stopped agents with unfinished assignments. These do not increase the personal request count.
+
+- **Answer** opens the exact question. Press **i** to answer it and **Ctrl+s** to review the reply.
+- **Permission** opens the verified one-time permission card. Review the action, then press **Ctrl+y** to allow it once, **Ctrl+n** to deny it or **Esc** to leave it pending.
+- **Live chat** opens the original conversation. Use desktop Compos’s **M-x agent-goto-attention** for requests the backend can only answer there.
+- **Review** shows the reason and next step. Mark a job applied with **d** only once you have confirmation.
+
+### Mac alerts while Neovim is closed
+
+With Compos running, the optional menu bar indicator displays a quiet nine-second banner for new or changed requests. Its count stays until the requests are resolved. Click the tray icon to reopen the banner. A batch you have not dismissed appears once more when the display wakes. The Mac receives counts and a revision hash, with no names, application fields or prompt text.
+
+Run `./scripts/install-alerts.sh` with the macOS command line tools installed. Then add `(load "inbox/alerts.scm")` after the packages in `~/.compos/init.scm` and load that file in Compos. The helper starts when there is an outstanding request and exits when the count reaches zero. It uses the same task and question data as the pane. It installs no background service.
+
 ## Research and meeting preparation
 
 Run `:ComposResearch` for reports with figures, findings and sources. **D** drafts a new research brief and **gx** opens sources. Run `:ComposMeetings` for the agenda or `:ComposPeople` for profile lookup. **p** searches a public name and optional organization using Exa after confirmation. **A** accepts an exact public URL. **s** reviews a link before saving it. **i** drafts a brief for the selected row.
@@ -62,7 +79,7 @@ These shortcuts apply only inside the dashboard. An expired request stays denied
 
 ### Answering questions
 
-When you open a workspace, Compos shows pending task questions in a single notification. New and reopened questions appear on the next dashboard refresh. The client groups them by task and leaves your cursor where it is.
+The global inbox uses Compos’s native open questions and permission records. New and reopened questions appear on the next dashboard refresh. The client leaves your cursor where it is.
 
 1. Select a question in **Tasks** or the chat displaying it in **Agents**. Press **i**. The composer should say **ANSWER**. When several questions share one chat, select the individual task for the exact question you want.
 2. Type your answer. **Ctrl+s** or Normal-mode **Enter** opens the review menu.
@@ -70,13 +87,15 @@ When you open a workspace, Compos shows pending task questions in a single notif
 
 If the question changed or closed while you were typing, the client keeps your text and refuses to submit it. A missing, busy or ambiguous agent can prevent resumption. If delivery is unconfirmed, check the task before retrying.
 
-If [nvim-notify](https://github.com/rcarriga/nvim-notify) is available, the popup lasts eight seconds. Otherwise Neovim displays a short notice. To opt out, set `question_notifications = false` in `require('compos').setup`.
+Without the Mac indicator, the dashboard uses [nvim-notify](https://github.com/rcarriga/nvim-notify) or Neovim’s built-in notification on the next visible refresh. To opt out of Neovim popups, set `question_notifications = false` in `require('compos').setup`. Set `inbox = false` to open the pane only on demand. These settings do not change the Mac indicator.
 
 ## Job applications
 
 **a** saves a public HTTPS job link as a native task. **s** prepares a search request. **f** prepares a Firefox form-filling request for a selected job. The requests are editable drafts until you send them. The agent needs the relevant browser integration and the optional `background-forms` skill in Compos. The plugin itself sends no application.
 
-The **Review** view includes completed research with no submission evidence. After you have submitted, use **d** and enter a receipt reference or personal confirmation to record the application. Use **u** to cancel a skipped role. Existing Compos clients can categorize historical records differently.
+**Pending** is the work queue. **Blocked** shows the reason an agent stopped and what would unblock it. **Review** distinguishes a draft you should check from a submission whose receipt is uncertain. **Applied** requires submission evidence. A completed fit check without a receipt goes to **Closed**. Use **u** to reopen a role or cancel a skipped one.
+
+**m** opens an existing agent. **i** prepares a reply to the original owner. Opening a stopped chat leaves it stopped until you send. A reassignment invalidates the old route and preserves its draft. A job with an uncertain submission cannot start another form from **f**. Check the original receipt before taking any further action.
 
 ## Installation
 

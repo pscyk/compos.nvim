@@ -2,7 +2,7 @@ local api = vim.api
 local style = require('compos.style')
 local chatbar = require('compos.chatbar')
 local M = {}
-local panes = { 'rail', 'board', 'detail', 'composer' }
+local panes = { 'rail', 'board', 'detail', 'composer', 'inbox' }
 
 local function buffer(s, pane)
   local b = s.buffers[pane]
@@ -44,6 +44,7 @@ local function status(s, pane)
   local text = '%#ComposStatus#'
   local answering = s.compose and s.compose.question
   local hint = ({
+    inbox = ' Enter ' .. text .. 'open  ' .. keys .. 'q ' .. text .. 'hide',
     rail = ' Tab ' .. text .. 'focus  ' .. keys .. 'o ' .. text .. 'folder',
     board = ' [t ]t '
       .. text
@@ -124,6 +125,7 @@ local function status(s, pane)
     end
   end
   local label = ({
+    inbox = 'INBOX',
     rail = 'SPACES',
     board = 'BOARD',
     detail = ({ Research = 'REPORT', Meetings = 'BRIEF', People = 'PERSON' })[s.tab] or 'DETAIL',
@@ -234,6 +236,10 @@ function M.resize(s)
         drop(s, pane)
       end
     end
+    local inbox_base = s.narrow and 'board' or 'rail'
+    if s.inbox_base ~= inbox_base or not s.inbox_open or vim.o.lines < 12 then
+      drop(s, 'inbox')
+    end
     if s.narrow then
       drop(s, 'rail')
     else
@@ -250,6 +256,13 @@ function M.resize(s)
       api.nvim_win_set_height(win, math.max(3, math.min(10, math.floor(vim.o.lines * 0.24))))
     else
       drop(s, 'composer')
+    end
+    if s.inbox_open and vim.o.lines >= 12 and not (s.small and s.composing) then
+      local win = add(s, 'inbox', inbox_base, 'below')
+      s.inbox_base = inbox_base
+      api.nvim_win_set_height(win, math.max(4, math.floor(vim.o.lines * (s.narrow and 0.31 or 0.45))))
+    else
+      drop(s, 'inbox')
     end
     if not s.narrow then
       api.nvim_win_set_width(s.wins.rail, math.min(42, math.floor(total * 0.22)))
@@ -273,7 +286,7 @@ end
 -- Never change the current tab or close an unrelated editor window here.
 function M.cleanup(s)
   if s.page and api.nvim_tabpage_is_valid(s.page) then
-    for _, p in ipairs({ 'composer', 'detail', 'rail' }) do
+    for _, p in ipairs({ 'composer', 'detail', 'inbox', 'rail' }) do
       drop(s, p)
     end
     if #api.nvim_tabpage_list_wins(s.page) == 1 then
@@ -307,7 +320,7 @@ function M.close(s)
   elseif #api.nvim_list_tabpages() > 1 then
     vim.cmd('tabclose')
   else
-    for _, p in ipairs({ 'composer', 'detail', 'rail' }) do
+    for _, p in ipairs({ 'composer', 'detail', 'inbox', 'rail' }) do
       drop(s, p)
     end
     vim.cmd('enew')

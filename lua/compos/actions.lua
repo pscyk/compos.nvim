@@ -9,6 +9,8 @@ local files = require('compos.files')
 local tree = require('compos.file_tree')
 local dashboard = require('compos.dashboard')
 local meetings = require('compos.meetings')
+local inbox = require('compos.inbox')
+local jobs = require('compos.jobs')
 local M = {}
 
 -- Prompt callbacks may run after the user has changed tabs or groups.
@@ -81,6 +83,9 @@ local function move(s, pane, delta, edge)
       i = k
     end
   end
+  if pane == 'inbox' and not here and delta > 0 then
+    i = 0
+  end
   i = edge and (delta < 0 and 1 or #entries) or math.max(1, math.min(#entries, i + delta * vim.v.count1))
   api.nvim_win_set_cursor(s.wins[pane], { entries[i].line, 0 })
   M.on_cursor(s, pane)
@@ -99,6 +104,13 @@ function M.on_cursor(s, pane)
   end
   local e = s:current(pane)
   if not e then
+    return
+  end
+  if pane == 'inbox' then
+    if e.id ~= s.inbox_pick then
+      s.inbox_pick, s.inbox_cleared = e.id, nil
+      s:draw('inbox')
+    end
     return
   end
   if pane == 'rail' then
@@ -221,18 +233,7 @@ end
 
 local function show_task(s, t)
   s.filter = ''
-  local tab
-  if t.project == 'applications' and t.applied then
-    tab = 'Applied'
-  elseif t.state == 'cancelled' or (t.state == 'done' and t.project ~= 'applications') then
-    tab = 'Closed'
-  elseif t.state == 'review' or t.state == 'done' then
-    tab = 'Review'
-  elseif t.project == 'applications' then
-    tab = 'Pending'
-  else
-    tab = s.jobs and 'Tasks' or 'Open'
-  end
+  local tab = jobs.bucket(t, s.jobs)
   s:refresh(true, function()
     s:change_tab(tab, { kind = 'task', id = t.id })
     s.notice = 'Updated: ' .. t.title
@@ -413,6 +414,16 @@ local function compose(s, kind, topic)
       end
       id = chat.id
       title = chat.title
+      -- A direct follow-up after an agent restart still needs the job's
+      -- current instructions and recorded answers. Never guess between jobs.
+      for _, row in ipairs(s.tasks) do
+        if row.project == 'applications' and (row.assignee == id or row.id == chat.task_id) then
+          if task_id then
+            return s:message('This chat has several jobs. Reply from the intended task.', true)
+          end
+          t, task_id = row, row.id
+        end
+      end
     elseif t then
       if
         vim.tbl_contains(t.tags or {}, 'question')
@@ -434,14 +445,45 @@ local function compose(s, kind, topic)
   if task_id and (not tasks.valid_id(task_id) or t.dirty or t.duplicate_id) then
     return s:message('Resolve the task in Compos first.', true)
   end
-  key = question and questions.key(s.group.id, question)
-    or key .. '/' .. (task_id or id or (kind == 'ask' and file and file.path) or '')
+  if task_id then
+    -- Never fork an application to a second worker just to reply on its row.
+    local owner, err = jobs.owner(t, s.chats)
+    if err then
+      return s:message(err, true)
+    end
+    if id and (not owner or id ~= owner.id) then
+      return s:message('Task owner changed. Check its original chat before replying.', true)
+    end
+    if owner then
+      if owner.state == 'blocked' or owner.attention or owner.permission then
+        open_chat(s, owner.id)
+        return s:message('Resolve the existing request in this chat first.')
+      end
+      id = owner.id
+      if not chat and (owner.state == 'stopped' or owner.needs_start) then
+        -- Viewing or assigning never restarts a worker. The user can send
+        -- the draft from the original conversation when ready.
+        open_chat(s, id)
+        chat = s.chat
+        if not chat or chat.id ~= id then
+          return s:message('Original chat unavailable. Refresh before replying.', true)
+        end
+      end
+    end
+    -- A draft for a previous assignee must not follow a reassignment.
+    key = key .. '/task/' .. vim.json.encode({ task_id, t.assignee or '', id or '' })
+  else
+    key = question and questions.key(s.group.id, question)
+      or key .. '/' .. (id or (kind == 'ask' and file and file.path) or '')
+  end
   s:save_draft()
   s.compose = {
     key = key,
     gid = s.group.id,
     id = id,
     task_id = task_id,
+    expected_assignee = task_id and (t.assignee or ''),
+    from_chat = task_id and chat and id == chat.id,
     question = question,
     title = title,
     generated = s.card and kind == 'ask' and initial or nil,
@@ -532,12 +574,40 @@ local function send(s)
   if d.anchor and (not s.selected or d.anchor.kind ~= s.selected.kind or d.anchor.id ~= s.selected.id) then
     return s:message('Selection changed. Reopen this draft on its original row.', true)
   end
-  if d.task_id and (not s.task or s.task.state ~= d.expected_state or not tasks.valid_id(d.task_id)) then
-    return s:message('Task changed. Check it and reopen the draft.', true)
-  end
   local outgoing = text
   if d.task_id then
-    outgoing = text .. '\n\nCompos task ' .. d.task_id .. '. Read it with todo-get for context.'
+    local t = s.task
+    if d.from_chat and s.chat and s.chat.id == d.id then
+      t = vim.iter(s.tasks):find(function(row)
+        return row.id == d.task_id
+      end)
+    end
+    if
+      not t
+      or t.dirty
+      or t.duplicate_id
+      or t.id ~= d.task_id
+      or t.state ~= d.expected_state
+      or not tasks.valid_id(d.task_id)
+    then
+      return s:message('Task changed. Check it and reopen the draft.', true)
+    end
+    local owner, err = jobs.owner(t, s.chats)
+    if err or (owner and owner.id) ~= d.id or (t.assignee or '') ~= d.expected_assignee then
+      return s:message(err or 'Task owner changed. Check the linked chat and reopen the draft.', true)
+    end
+    if
+      owner
+      and (
+        owner.state == 'blocked'
+        or owner.attention
+        or owner.permission
+        or not d.from_chat and (owner.state == 'stopped' or owner.needs_start)
+      )
+    then
+      return s:message('Check the original chat before continuing. Your draft is still here.', true)
+    end
+    outgoing = text .. '\n\n' .. prompts.context(t)
   end
   local tick = api.nvim_buf_get_changedtick(s.buffers.composer)
   vim.cmd('stopinsert')
@@ -552,13 +622,13 @@ local function send(s)
       if answer then
         return require('compos.answers').send(d.gid, answer, text, ack)
       end
-      chats.send(
-        d.gid,
-        d.id,
-        outgoing,
-        { title = d.title, task_id = d.task_id, expected_state = d.expected_state },
-        ack
-      )
+      chats.send(d.gid, d.id, outgoing, {
+        title = d.title,
+        task_id = d.task_id,
+        expected_state = d.expected_state,
+        expected_assignee = d.expected_assignee,
+        from_chat = d.from_chat,
+      }, ack)
     end, function(result)
       -- A draft may have been hidden and reopened while Compos was replying.
       -- Clear the accepted version only. Never discard an intervening edit.
@@ -610,9 +680,34 @@ local function assign(s)
   if t.applied or t.state == 'cancelled' then
     return s:message('Closed task. Reopen it first.', true)
   end
+  local owner, err = jobs.owner(t, s.chats)
+  if err then
+    return s:message(err, true)
+  end
+  if owner then
+    return open_chat(s, owner.id)
+  end
+  if jobs.verify(t) then
+    return s:message('Check the receipt first. Do not repeat this submission.', true)
+  end
+  local id, state = t.id, t.state
   confirm(s, 'Start or open the agent for ' .. t.title .. '?', function()
+    local current = ensure_task(s)
+    if
+      not current
+      or current.id ~= id
+      or current.state ~= state
+      or jobs.verify(current)
+      or current.applied
+    then
+      return s:message('Task changed. Refresh before assigning it.', true)
+    end
+    local linked, problem = jobs.owner(current, s.chats)
+    if linked or problem then
+      return s:message(problem or 'Task owner changed. Refresh and open its chat.', true)
+    end
     s:write(function(cb)
-      chats.assign(g, t.id, t.state, cb)
+      chats.assign(g, id, state, cb)
     end, function(row)
       s:refresh(true, function()
         open_chat(s, row.id)
@@ -641,6 +736,12 @@ local function back(s, pane)
   if pane == 'composer' then
     return s:hide_compose()
   end
+  if pane == 'inbox' then
+    s.inbox_open = false
+    layout.focus(s, 'board')
+    layout.resize(s)
+    return s:render()
+  end
   if pane == 'detail' or pane == 'rail' then
     layout.focus(s, 'board')
     if s.small then
@@ -662,7 +763,7 @@ end
 
 local function cycle(s, pane, delta)
   local windows = {}
-  for _, p in ipairs({ 'rail', 'board', 'detail', 'composer' }) do
+  for _, p in ipairs({ 'rail', 'board', 'detail', 'composer', 'inbox' }) do
     if layout.valid(s, p) then
       table.insert(windows, p)
     end
@@ -692,9 +793,7 @@ function M.maps(s, b, pane)
       { buffer = b, silent = true, nowait = true, desc = 'Compos ' .. label }
     )
   end
-  map('<C-c>', function()
-    require('compos.permission_ui').review(s, pane)
-  end, 'review permission')
+
   map('q', function()
     back(s, pane)
   end, 'back')
@@ -707,6 +806,35 @@ function M.maps(s, b, pane)
   map('?', function()
     layout.popup(require('compos.help'))
   end, 'help')
+  if pane == 'inbox' then
+    map('<CR>', function()
+      inbox.visit(s)
+    end, 'open request')
+    map('r', function()
+      s:connect()
+    end, 'refresh inbox')
+    map('<BS>', function()
+      layout.focus(s, 'board')
+    end, 'focus board')
+    for key, step in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1, G = 1, gg = -1 }) do
+      map(key, function()
+        move(s, pane, step, key == 'G' or key == 'gg')
+      end, 'navigate inbox')
+    end
+    map('<LeftMouse>', function()
+      local mouse = vim.fn.getmousepos()
+      if mouse.winid ~= s.wins.inbox or mouse.line < 1 then
+        return
+      end
+      layout.focus(s, 'inbox')
+      api.nvim_win_set_cursor(s.wins.inbox, { mouse.line, 0 })
+      M.on_cursor(s, 'inbox')
+    end, 'select request')
+    return
+  end
+  map('<C-c>', function()
+    require('compos.permission_ui').review(s, pane)
+  end, 'review permission')
   if pane == 'composer' then
     map('<C-s>', function()
       send(s)
@@ -738,6 +866,14 @@ function M.maps(s, b, pane)
   map('o', function()
     M.folder(s)
   end, 'open folder')
+  map('gb', function()
+    inbox.focus(s)
+  end, 'global inbox')
+  map('gB', function()
+    if s.group then
+      s:change_tab('Blocked')
+    end
+  end, 'blocked in this workspace')
   map('gw', function()
     M.pick(s)
   end, 'switch workspace')

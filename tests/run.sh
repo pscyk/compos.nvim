@@ -19,8 +19,11 @@ if [ -n "${COMPOS_SNACKS:-}" ]; then
   run tests/file_actions.lua
 fi
 run tests/question_ui.lua
+run tests/inbox.lua
+run tests/owner.lua
 run tests/permission_ui.lua
 if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
+  run tests/inbox_daemon.lua
   run tests/tasks.lua
   run tests/chats.lua
   run tests/answers.lua

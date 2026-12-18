@@ -354,5 +354,51 @@ equal(ok(chats.tool_result, gid, fixture, 'two').text, right)
 reject('workspace', chats.tool_result, other.id, fixture, 'two')
 reject('No unique', chats.tool_result, gid, fixture, 'missing')
 
+-- A restored application chat may have its stable slug but no live
+-- backend. Looking up the assignment must leave the runtime stopped.
+local app = ok(tasks.create_task, gid, { title = name .. ' linked worker', project = 'applications' })
+local function app_chat()
+  return query(
+    '(let* ((b (group-chat-make! g)) (cid (chat-stable-id! b))) '
+      .. "(buffer-set-local! b 'agent-connector "
+      .. str(connector)
+      .. ') '
+      .. "(buffer-set-local! b 'nvim-task-id "
+      .. str(app.id)
+      .. ') '
+      .. "(buffer-set-local! b 'agent-slug (chat-runtime-slug b)) cid)"
+  )
+end
+local restored = app_chat()
+local count_before = #ok(chats.list, gid)
+local route = { task_id = app.id, expected_state = 'todo', expected_assignee = '' }
+local opened = ok(chats.assign, gid, app.id, 'todo')
+equal({ opened.id, opened.delivery }, { restored, 'existing' })
+reject('owner changed', chats.send, gid, false, 'do not fork', route)
+reject('stopped', chats.send, gid, restored, 'do not revive from task', route)
+equal(ok(chats.read, gid, restored).state, 'stopped')
+equal(#ok(chats.list, gid), count_before)
+local follow = vim.tbl_extend('force', route, { from_chat = true })
+local deliberate = ok(chats.send, gid, restored, 'Explicit follow-up', follow)
+equal(deliberate.id, restored)
+contains(restored, 'First reply', 1)
+local alternate = app_chat()
+reject('Several chats', chats.assign, gid, app.id, 'todo')
+reject('Several chats', chats.send, gid, restored, 'ambiguous', follow)
+local function reassign(who)
+  query('(todo-update ' .. str(app.id) .. " (list 'assignee " .. str(who) .. ')) #t')
+end
+reassign('human')
+reject('already assigned', chats.send, gid, restored, 'human owns it', follow)
+reject('already assigned', chats.assign, gid, app.id, 'todo')
+reassign(alternate)
+reject('assignee changed', chats.send, gid, restored, 'reassigned', follow)
+reject('owner changed', chats.send, gid, restored, 'old link', { task_id = app.id })
+reject('owner changed', chats.send, gid, false, 'already linked', { task_id = app.id })
+equal(ok(chats.assign, gid, app.id, 'todo').id, alternate)
+equal(ok(chats.read, gid, alternate).state, 'stopped')
+equal(query('(chat-turn-count (chat-buffer ' .. str(restored) .. '))'), 1)
+equal(#ok(chats.list, gid), count_before + 1)
+
 equal(before, eval(view))
 print('compos.nvim chat integration passed')
