@@ -255,8 +255,9 @@ local ack = [[
 -- Do not call agent-send-msg! from an RPC frame. Its automatic editor
 -- preamble can copy an unrelated desktop selection into this model turn.
 -- Keep the group's normal context, routing, attribution and delivery queue.
+-- Only prompts and assignments opt into Recall. Never look up a task answer.
 local scoped_send = [[
-  (deliver (lambda (b slug raw)
+  (deliver (lambda (b slug raw &optional recall?)
     (unless (and (equal? g (buffer-group b)) (equal? b (agent-buf slug)))
       (error "Chat owner changed before delivery"))
     (agent-note-turn-source! b slug raw)
@@ -264,10 +265,13 @@ local scoped_send = [[
            (prefix (if seed
              (string-append "Continuing a previous session. Prior conversation:\n"
                             (agent-seed-transcript b) "\n\nNew message:\n") ""))
-           (context (agent-chat-context-once b seed)))
+           (context (agent-chat-context-once b seed))
+           (recipe (and recall? (boundp 'recall-note)
+                        (ignore-errors (lambda () (recall-note b raw))))))
       (when seed (buffer-set-local! b 'agent-seed-context #f))
       (unless (agent-wake-source raw) (buffer-set-local! b 'chat-auto-continue-count 0))
-      (llm-session-send! slug (string-append prefix context raw) raw '()))))
+      (llm-session-send! slug
+        (string-append prefix context (if (string? recipe) recipe "") raw) raw '()))))
 ]]
 
 -- Question replies use the same scoped delivery path after explicit consent.
@@ -290,7 +294,7 @@ local send = [[
       (check-owner b active)
       (unless (equal? g (buffer-group b)) (error "Chat moved to another workspace"))
       (let* ((result (with-current-buffer b
-                      (lambda () (deliver b active (or (skill-expand-input text) text)))))
+                      (lambda () (deliver b active (or (skill-expand-input text) text) #t))))
              (now (or (chat-buffer id) b)))
         (ack now (symbol->string result)))))
 ]]
@@ -422,7 +426,7 @@ function M.assign(gid, task_id, expected_state, cb)
             (let ((brief (todo--brief (get id) cid)))
               (when (boundp 'syk-route-draft!) (syk-route-draft! b brief))
               (with-current-buffer b (lambda ()
-                (deliver b (chat-ensure-runtime! b) (string-append "[agent] " brief)))))
+                (deliver b (chat-ensure-runtime! b) (string-append "[agent] " brief) #t))))
             (append (ack b "assigned") (list 'task_id id)))))))]]
   return rpc.request(group(gid, tasks.task_expr(task_id, expected_state, expr)), response(cb))
 end
