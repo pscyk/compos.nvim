@@ -76,6 +76,32 @@ local function status(s, pane)
       .. text
       .. 'hide',
   })[pane]
+  if
+    pane == 'board'
+    and s.group
+    and s.group.name == 'Job Applications'
+    and s.task
+    and s.task.project == 'applications'
+    and vim.tbl_contains({ 'Pending', 'Blocked', 'Review' }, s.tab)
+  then
+    if require('compos.jobs').verify(s.task) then
+      hint = ' ' .. text .. 'Check receipt  ' .. keys .. 'd ' .. text .. 'record only'
+    elseif require('compos.questions').current(s) then
+      hint = ' i ' .. text .. 'answer  ' .. keys .. 'gb ' .. text .. 'inbox'
+    else
+      hint = ' f '
+        .. text
+        .. 'apply + submit  '
+        .. keys
+        .. 'F '
+        .. text
+        .. 'draft only  '
+        .. keys
+        .. 'i '
+        .. text
+        .. 'chat'
+    end
+  end
   if s.tab == 'Files' and pane == 'board' then
     hint = ' h/l '
       .. text

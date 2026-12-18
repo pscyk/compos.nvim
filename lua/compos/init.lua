@@ -167,6 +167,13 @@ function M.inbox()
   end)
 end
 
+function M.apply()
+  if not session or not session:active() then
+    return vim.notify('Select a job in :ComposJobs first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').apply(session)
+end
+
 function M.jobs()
   M.open('Job Applications', 'Pending')
 end

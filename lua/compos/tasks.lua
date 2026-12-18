@@ -313,6 +313,17 @@ function M.public_link(s)
   then
     return false
   end
+  -- Only a bare Greenhouse embed can use token as its public job number.
+  if authority == 'boards.greenhouse.io' or authority == 'job-boards.greenhouse.io' then
+    local query = s:match('^https://[^/]+/embed/job_app%?(.+)$')
+    if query then
+      local tenant, id = query:match('^for=([%w][%w_%-]*)&token=([1-9]%d*)$')
+      if not tenant then
+        id, tenant = query:match('^token=([1-9]%d*)&for=([%w][%w_%-]*)$')
+      end
+      return tenant ~= nil and #tenant <= 100 and #id <= 18
+    end
+  end
   -- Inspect decoded parameter names, including fragment and redirect
   -- parameters. Preserve the original URL byte-for-byte when it is public.
   local decoded = vim.uri_decode(vim.uri_decode(s)):lower()
@@ -370,7 +381,7 @@ function M.create_task(group, args, cb)
     table.insert(props, "'source src")
   end
   local body = ([[
-    (let ((src %s) (canonical %s))
+    (let ((src %s) (canonical (if (boundp 'bf-apply-key) bf-apply-key %s)))
       %s
       (when (and (not (equal? src ""))
                  (find (lambda (t)

@@ -91,7 +91,13 @@ Without the Mac indicator, the dashboard uses [nvim-notify](https://github.com/r
 
 ## Job applications
 
-**a** saves a public HTTPS job link as a native task. **s** prepares a search request. **f** prepares a Firefox form-filling request for a selected job. The requests are editable drafts until you send them. The agent needs the relevant browser integration and the optional `background-forms` skill in Compos. The plugin itself sends no application.
+**f applies and submits.** Open `:ComposJobs` and select one posting in Pending, Blocked or Review. Press **f** on its board row or run `:ComposApply` there. The owning agent fills the form and can submit that application once after verification, without a second review prompt. Sending exactly `apply`, `apply now`, `/apply`, `submit` or `submit now` as a message on the job or its linked conversation also requests direct application.
+
+- **F** prepares an editable draft-only request. **a** saves a public HTTPS link and **s** drafts a job search. Research, ordinary assignments, questions and refreshes never start an application.
+- If an answer or access is missing, open `:ComposInbox`. An already attempted application needs receipt verification. Never retry it based only on a timeout or an unchanged form.
+- Direct submission needs the signed-in Firefox bridge, the private background-forms controls with one-use submission support and the matching [Compos dispatcher](lua/compos/support/direct-apply.scm) loaded after those controls. Without these, keep using **F**. Outside the Job Applications workspace **f** remains a draft action.
+
+The driver supports recognized Greenhouse, Lever and Ashby job forms. It verifies the source, original worker, inactive tab, document, selected values and files before clicking. A changed field or challenge blocks the action. A lost response or redirect without a verified receipt stays under **Verify receipt**.
 
 **Pending** is the work queue. **Blocked** shows the reason an agent stopped and what would unblock it. **Review** distinguishes a draft you should check from a submission whose receipt is uncertain. **Applied** requires submission evidence. A completed fit check without a receipt goes to **Closed**. Use **u** to reopen a role or cancel a skipped one.
 
