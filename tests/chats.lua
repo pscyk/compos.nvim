@@ -122,6 +122,10 @@ assert(#ok(chats.list, gid) == 0, 'A rejected operation created a chat')
 assert(eval([[
 (begin
   (define *nv-spec-prompts* '())
+  (define *nv-spec-recalls* '())
+  (define (nv-spec-recall b raw)
+    (set! *nv-spec-recalls* (cons (list (buffer-local-value 'chat-id b) raw) *nv-spec-recalls*))
+    "NV-RECIPE\n")
   (define (nv-spec-capture orig slug message display . extra)
     (set! *nv-spec-prompts* (cons (list message display) *nv-spec-prompts*))
     (apply orig (append (list slug message display) extra)))
@@ -159,10 +163,23 @@ assert(first.bytes >= #draft and first.cwd:gsub('/$', '') == group.dir:gsub('/$'
 equal(first.task_id, task.id)
 equal(ok(tasks.list_tasks, gid)[1].state, 'todo')
 equal(query('(buffer-directory (chat-buffer ' .. str(new.id) .. '))'), group.dir:gsub('/$', '') .. '/')
-local second = ok(chats.send, gid, new.id, 'Another question', {})
+-- The first request ran without the optional package. Install a deterministic
+-- recipe only for the two calls below, without mining or changing any chat.
+local function recalled(...)
+  local original = rpc.request
+  rpc.request = function(expr, cb, opts)
+    return original("(with-stub 'recall-note nv-spec-recall (lambda () " .. expr .. '))', cb, opts)
+  end
+  local err, value = wait(...)
+  rpc.request = original
+  assert(not err, err)
+  return value
+end
+local second = recalled(chats.send, gid, new.id, 'Another question', {})
 equal(second.id, new.id)
 equal(second.delivery, 'sent')
-contains(new.id, 'Second reply ✓', 2)
+local continued = contains(new.id, 'Second reply ✓', 2)
+assert(not continued.text:find('NV-RECIPE', 1, true))
 reject('workspace', chats.send, other.id, new.id, 'wrong group', {})
 reject('workspace', chats.read, other.id, new.id)
 reject('workspace', chats.stop, other.id, new.id)
@@ -193,7 +210,7 @@ equal(during.bytes, query('(chat-input-start (chat-buffer ' .. str(new.id) .. ')
 equal(query('(chat-input-text (chat-buffer ' .. str(new.id) .. '))'), 'unsent desktop draft')
 reject('unsent', chats.send, gid, new.id, 'do not send', {})
 
-local assignment = ok(chats.assign, gid, task.id, 'todo')
+local assignment = recalled(chats.assign, gid, task.id, 'todo')
 local history = contains(assignment.id, 'First reply', 1)
 equal(history.task_id, task.id)
 equal(history.connector, connector)
@@ -213,6 +230,29 @@ for _, pair in ipairs(sent) do
   assert(pair[1]:find(pair[2], 1, true))
 end
 assert(sent[1][1]:find(gid, 1, true))
+equal(sent[1][2], draft)
+equal(sent[2][2], 'Another question')
+equal(eval('(reverse *nv-spec-recalls*)'), { { new.id, sent[2][2] }, { assignment.id, sent[3][2] } })
+for _, i in ipairs({ 2, 3 }) do
+  assert(vim.endswith(sent[i][1], 'NV-RECIPE\n' .. sent[i][2]))
+  assert(not sent[i][2]:find('NV-RECIPE', 1, true))
+end
+assert(not history.text:find('NV-RECIPE', 1, true))
+-- The same closure serves explicitly woken question owners. A private answer
+-- bypasses matching entirely. A broken optional matcher must not block a turn.
+local probe = query('(let* ((b (chat-buffer ' .. str(assignment.id) .. [[))
+    (slug (agent-slug-of b)) (lookups 0) ]] .. chats.scoped_send .. [[)
+    (with-stubs
+      (list (list 'llm-session-send! (lambda (s body shown images) (list body shown)))
+            (list 'agent-note-turn-source! (lambda args #t))
+            (list 'agent-chat-context-once (lambda args "GROUP "))
+            (list 'recall-note (lambda args (set! lookups (+ lookups 1)) (error "Unavailable"))))
+      (lambda ()
+        (let* ((answer (deliver b slug "[todo] private"))
+               (after-answer lookups)
+               (prompt (deliver b slug "Try again" #t)))
+          (list answer after-answer prompt lookups)))))]])
+equal(probe, { { 'GROUP [todo] private', '[todo] private' }, 0, { 'GROUP Try again', 'Try again' }, 1 })
 assert(vim.startswith(sent[3][2], '[agent] You are assigned todo ' .. task.id))
 equal(query('(chat-turn-count (chat-buffer ' .. str(assignment.id) .. '))'), 1)
 
