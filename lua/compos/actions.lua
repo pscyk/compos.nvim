@@ -640,6 +640,9 @@ local function compose(s, kind, topic)
     kind = kind,
     question = question,
     title = title,
+    model_choice = (not id and s.preferred_model and s.preferred_model[s.group.id]) and vim.deepcopy(
+      s.preferred_model[s.group.id]
+    ) or nil,
     generated = (s.card and kind == 'ask' or kind == 'design') and initial or nil,
     expected_state = task_id and t.state,
     anchor = kind ~= 'new'
@@ -809,6 +812,7 @@ local function send(s)
         from_chat = d.from_chat,
         application = application,
         draft_only = d.kind == 'fill',
+        model_choice = not d.id and d.model_choice or nil,
       }, ack)
     end, function(result)
       -- A draft may have been hidden and reopened while Compos was replying.
@@ -980,10 +984,100 @@ local function stop(s)
   end)
 end
 
+local function format_model_choice(mc)
+  if type(mc) ~= 'table' then
+    return nil
+  end
+  if type(mc.preset) == 'string' and mc.preset ~= '' then
+    return 'preset:' .. mc.preset
+  end
+  local parts = {}
+  if type(mc.model) == 'string' and mc.model ~= '' then
+    parts[#parts + 1] = mc.model
+  end
+  if type(mc.effort) == 'string' and mc.effort ~= '' and mc.effort ~= 'default' then
+    parts[#parts + 1] = mc.effort
+  end
+  if type(mc.connector) == 'string' and mc.connector ~= '' then
+    parts[#parts + 1] = mc.connector
+  end
+  return #parts > 0 and table.concat(parts, ' · ') or nil
+end
+
+local function connector_tag(name)
+  if name == 'antigravity' then
+    return 'antigravity / agy'
+  end
+  if name == 'rex-agy' then
+    return 'rex-agy / agy'
+  end
+  if name == 'codex-app-server' or name == 'jobs-codex' or name == 'rex-codex' then
+    return name .. ' / codex'
+  end
+  return name
+end
+
+local function ordered_connectors(connectors, cur_conn, group_name)
+  local list = {}
+  for idx, conn in ipairs(connectors or {}) do
+    list[#list + 1] = { conn = conn, idx = idx }
+  end
+  local function rank(name)
+    if name == cur_conn then
+      return 0
+    end
+    if group_name == 'Job Applications' and name == 'jobs-codex' then
+      return 1
+    end
+    if name == 'codex-app-server' then
+      return 1
+    end
+    if name == 'antigravity' then
+      return 2
+    end
+    if name == 'api' then
+      return 3
+    end
+    if name == 'jobs-codex' then
+      return 4
+    end
+    return 5
+  end
+  table.sort(list, function(a, b)
+    local ra, rb = rank(a.conn.name), rank(b.conn.name)
+    if ra ~= rb then
+      return ra < rb
+    end
+    return a.idx < b.idx
+  end)
+  local out = {}
+  for _, entry in ipairs(list) do
+    out[#out + 1] = entry.conn
+  end
+  return out
+end
+
 local function apply_model_choice(s, chat_id, opts)
   local gid = s.group and s.group.id
-  if not gid or not chat_id then
+  if not gid then
     return
+  end
+  if not chat_id then
+    local mc = {
+      preset = opts.preset,
+      connector = opts.connector,
+      model = opts.model,
+      effort = opts.effort,
+    }
+    s.preferred_model = s.preferred_model or {}
+    s.preferred_model[gid] = vim.deepcopy(mc)
+    local label = format_model_choice(mc) or 'default'
+    if s.composing and s.compose and s.compose.gid == gid and not s.compose.id then
+      s.compose.model_choice = vim.deepcopy(mc)
+      layout.status(s, 'composer')
+      return s:message('Draft model: ' .. label)
+    end
+    return s:message('Next chat model: ' .. label .. ' (press C, i or gD)')
   end
   s:write(function(cb)
     chats.set_model(gid, chat_id, opts, cb)
@@ -1021,6 +1115,9 @@ local function apply_model_choice(s, chat_id, opts)
       end
       local how = row and row.delivery and (' (' .. row.delivery .. ')') or ''
       summary = 'Model: ' .. (#parts > 0 and table.concat(parts, ' · ') or 'updated') .. how
+    end
+    if s.composing and s.compose and s.compose.id == chat_id then
+      layout.status(s, 'composer')
     end
     s:message(summary)
     s:refresh(true)
@@ -1062,7 +1159,11 @@ local function choose_effort(s, chat_id, cur_effort, opts, efforts, default_effo
   )
 end
 
-local function choose_connector_model(s, chat_id, cur_effort, conn)
+local function choose_connector_model(s, chat_id, conn)
+  local models = type(conn.models) == 'table' and conn.models or {}
+  if #models == 0 then
+    return apply_model_choice(s, chat_id, { connector = conn.name, model = 'default' })
+  end
   local items = {
     {
       label = 'default  ·  ' .. conn.name .. ' default',
@@ -1071,11 +1172,15 @@ local function choose_connector_model(s, chat_id, cur_effort, conn)
       default_effort = '',
     },
   }
-  for _, m in ipairs(conn.models or {}) do
+  for _, m in ipairs(models) do
     local suffix = (type(m.label) == 'string' and m.label ~= '' and m.label ~= m.id) and ('  ·  ' .. m.label)
       or ''
+    local effs = type(m.efforts) == 'table'
+        and #m.efforts > 0
+        and ('  [' .. table.concat(m.efforts, '/') .. ']')
+      or ''
     items[#items + 1] = {
-      label = m.id .. suffix,
+      label = m.id .. suffix .. effs,
       model = m.id,
       efforts = m.efforts or {},
       default_effort = m.default_effort or '',
@@ -1086,7 +1191,7 @@ local function choose_connector_model(s, chat_id, cur_effort, conn)
     {
       prompt = 'Model on ' .. conn.name,
       format_item = function(item)
-        return item.label
+        return view_text.clean(item.label)
       end,
     },
     scoped(s, function(pick)
@@ -1105,21 +1210,46 @@ local function choose_connector_model(s, chat_id, cur_effort, conn)
   )
 end
 
+local function pick_model_item(s, cid, cur_conn, cur_effort, pick)
+  if not pick then
+    return
+  end
+  if pick.kind == 'preset' then
+    apply_model_choice(s, cid, { preset = pick.preset })
+  elseif pick.kind == 'effort' then
+    apply_model_choice(s, cid, { effort = pick.effort })
+  elseif pick.kind == 'connector' then
+    choose_connector_model(s, cid, pick.conn)
+  elseif pick.kind == 'model' then
+    local opts = { model = pick.model }
+    local switching = pick.connector and pick.connector ~= '' and (not cid or pick.connector ~= cur_conn)
+    if switching then
+      opts.connector = pick.connector
+    end
+    choose_effort(s, cid, switching and nil or cur_effort, opts, pick.efforts, pick.default_effort)
+  end
+end
+
 function M.pick_model(s, query)
   if not need_group(s) then
     return
   end
-  local c = s.chat
-  if not c then
-    return s:message('Choose an agent first.', true)
-  end
-  if c.state == 'archived' or vim.startswith(c.id or '', 'archive:') then
-    return s:message('Restore archived chats in Compos before changing their model.', true)
-  end
   if s.writing then
     return s:message('Another action is pending. Wait for its reply.', true)
   end
-  local gid, cid = s.group.id, c.id
+  local gid = s.group.id
+  local cid
+  if s.composing and s.compose and s.compose.gid == gid then
+    if s.compose.question then
+      return s:message('Finish or close the question answer before changing models.', true)
+    end
+    cid = s.compose.id
+  elseif s.chat then
+    if s.chat.state == 'archived' or vim.startswith(s.chat.id or '', 'archive:') then
+      return s:message('Restore archived chats in Compos before changing their model.', true)
+    end
+    cid = s.chat.id
+  end
   local q = type(query) == 'string' and vim.trim(query) or ''
   s:message('Loading models…')
   chats.model_options(
@@ -1129,28 +1259,61 @@ function M.pick_model(s, query)
       if err then
         return s:message(err, true)
       end
-      if not s.chat or s.chat.id ~= cid then
+      if not s.group or s.group.id ~= gid then
         return
       end
-      if info.turn_active then
+      if cid and info.turn_active then
         return s:message('Stop the running turn with x before changing the model.', true)
       end
       s.notice = nil
-      local cur_conn = info.connector or ''
-      local cur_model = info.model or ''
-      local cur_effort = info.effort or ''
-      local cur_preset = info.preset or ''
-      local connectors = type(info.connectors) == 'table' and info.connectors or {}
+      local draft_mc = (not cid and s.composing and s.compose and s.compose.model_choice)
+        or (not cid and s.preferred_model and s.preferred_model[gid])
+        or nil
+      local cur_conn = (draft_mc and draft_mc.connector) or info.connector or ''
+      local cur_model = (draft_mc and draft_mc.model) or info.model or ''
+      local cur_effort = (draft_mc and draft_mc.effort) or info.effort or ''
+      local cur_preset = (draft_mc and draft_mc.preset) or info.preset or ''
+      local connectors =
+        ordered_connectors(type(info.connectors) == 'table' and info.connectors or {}, cur_conn, s.group.name)
       local presets = type(info.presets) == 'table' and info.presets or {}
-      local active_conn
+      local all_models = {}
+      local seen_model = {}
       for _, conn in ipairs(connectors) do
-        if conn.current or conn.name == cur_conn then
-          active_conn = conn
-          break
+        local tag = connector_tag(conn.name)
+        for _, m in ipairs(conn.models or {}) do
+          local key = conn.name .. '\0' .. m.id
+          if not seen_model[key] then
+            seen_model[key] = true
+            local is_cur = conn.name == cur_conn and m.id == cur_model
+            local desc = (type(m.label) == 'string' and m.label ~= '' and m.label ~= m.id)
+                and ('  ·  ' .. m.label)
+              or ''
+            local effs = type(m.efforts) == 'table'
+                and #m.efforts > 0
+                and ('  [' .. table.concat(m.efforts, '/') .. ']')
+              or ''
+            all_models[#all_models + 1] = {
+              kind = 'model',
+              connector = conn.name,
+              model = m.id,
+              efforts = m.efforts or {},
+              default_effort = m.default_effort or '',
+              label = (is_cur and '● ' or '○ ') .. m.id .. desc .. '  [' .. tag .. ']' .. effs,
+              search = table
+                .concat({
+                  m.id,
+                  m.label or '',
+                  conn.name,
+                  tag,
+                  conn.title or '',
+                }, ' ')
+                :lower(),
+            }
+          end
         end
       end
 
-      -- Direct query support (:ComposModel <preset-or-model-id>).
+      -- Direct query support (:ComposModel <preset|connector|multi-word model query>).
       if q ~= '' then
         local ql = q:lower()
         for _, p in ipairs(presets) do
@@ -1161,54 +1324,81 @@ function M.pick_model(s, query)
         if ql == 'default' then
           return apply_model_choice(s, cid, { model = 'default' })
         end
-        local matches = {}
-        for _, m in ipairs(active_conn and active_conn.models or {}) do
-          if m.id:lower() == ql then
-            return apply_model_choice(s, cid, { model = m.id })
-          end
-          if m.id:lower():find(ql, 1, true) then
-            matches[#matches + 1] = m
+        for _, m in ipairs(all_models) do
+          if m.model:lower() == ql then
+            local opts = { model = m.model }
+            if not cid or m.connector ~= cur_conn then
+              opts.connector = m.connector
+            end
+            return apply_model_choice(s, cid, opts)
           end
         end
-        if #matches == 1 then
-          return apply_model_choice(s, cid, { model = matches[1].id })
+        local tokens = vim.split(ql, '%s+', { trimempty = true })
+        local matches, unique_ids = {}, {}
+        for _, m in ipairs(all_models) do
+          local ok = true
+          for _, tok in ipairs(tokens) do
+            if not m.search:find(tok, 1, true) then
+              ok = false
+              break
+            end
+          end
+          if ok then
+            matches[#matches + 1] = m
+            unique_ids[m.model] = true
+          end
+        end
+        if #matches == 1 or (#matches > 1 and vim.tbl_count(unique_ids) == 1) then
+          local m = matches[1]
+          local opts = { model = m.model }
+          if not cid or m.connector ~= cur_conn then
+            opts.connector = m.connector
+          end
+          return apply_model_choice(s, cid, opts)
+        end
+        if #matches > 1 then
+          return vim.ui.select(
+            matches,
+            {
+              prompt = 'Matching models · ' .. q,
+              format_item = function(item)
+                return view_text.clean(item.label)
+              end,
+            },
+            scoped(s, function(pick)
+              pick_model_item(s, cid, cur_conn, cur_effort, pick)
+            end)
+          )
+        end
+        for _, conn in ipairs(connectors) do
+          if conn.name:lower() == ql or connector_tag(conn.name):lower():find(ql, 1, true) then
+            return choose_connector_model(s, cid, conn)
+          end
         end
         return apply_model_choice(s, cid, { model = q })
       end
 
       local items = {}
-      if active_conn then
-        for _, m in ipairs(active_conn.models or {}) do
-          local is_cur = m.id == cur_model
-          local desc = (type(m.label) == 'string' and m.label ~= '' and m.label ~= m.id)
-              and ('  ·  ' .. m.label)
-            or ''
-          local effs = type(m.efforts) == 'table'
-              and #m.efforts > 0
-              and ('  [' .. table.concat(m.efforts, '/') .. ']')
-            or ''
-          items[#items + 1] = {
-            kind = 'model',
-            model = m.id,
-            efforts = m.efforts or {},
-            default_effort = m.default_effort or '',
-            label = (is_cur and '● ' or '○ ') .. m.id .. desc .. effs,
-          }
-        end
+      for _, m in ipairs(all_models) do
+        items[#items + 1] = m
+      end
+
+      if cur_conn ~= '' then
         items[#items + 1] = {
           kind = 'model',
+          connector = cur_conn,
           model = 'default',
           efforts = {},
           default_effort = '',
-          label = (cur_model == '' and '● ' or '○ ')
+          label = ((cur_model == '' or cur_model == 'default') and '● ' or '○ ')
             .. 'default  ·  '
-            .. (cur_conn ~= '' and cur_conn or 'connector')
+            .. cur_conn
             .. ' default',
         }
       end
 
       local cur_efforts = type(info.efforts) == 'table' and info.efforts or {}
-      if #cur_efforts > 0 then
+      if cid and #cur_efforts > 0 then
         for _, eff in ipairs(cur_efforts) do
           items[#items + 1] = {
             kind = 'effort',
@@ -1248,50 +1438,41 @@ function M.pick_model(s, query)
       end
 
       for _, conn in ipairs(connectors) do
-        if conn.name ~= cur_conn then
-          local count = type(conn.models) == 'table' and #conn.models or 0
+        local count = type(conn.models) == 'table' and #conn.models or 0
+        if conn.name ~= cur_conn or count == 0 then
+          local tag = connector_tag(conn.name)
+          local detail = count > 0 and ('  (' .. count .. ' models)')
+            or (type(conn.desc) == 'string' and conn.desc ~= '' and ('  ·  ' .. conn.desc) or '  (default)')
           items[#items + 1] = {
             kind = 'connector',
             conn = conn,
-            label = '⇄ Backend: '
-              .. conn.name
-              .. (count > 0 and ('  (' .. count .. ' models)') or '  (default)'),
+            label = '⇄ Backend: ' .. tag .. detail,
           }
         end
       end
 
       if #items == 0 then
-        return s:message('No models reported by Compos for this chat.', true)
+        return s:message('No models reported by Compos.', true)
       end
 
       local head = cur_model ~= '' and cur_model or 'default'
-      if cur_effort ~= '' then
+      if cur_effort ~= '' and cur_effort ~= 'default' then
         head = head .. ' · ' .. cur_effort
       end
       if cur_conn ~= '' then
         head = head .. ' (' .. cur_conn .. ')'
       end
+      local prefix = cid and 'Model · ' or 'Next chat model · '
       vim.ui.select(
         items,
         {
-          prompt = 'Model · ' .. head,
+          prompt = prefix .. head,
           format_item = function(item)
             return view_text.clean(item.label)
           end,
         },
         scoped(s, function(pick)
-          if not pick then
-            return
-          end
-          if pick.kind == 'preset' then
-            apply_model_choice(s, cid, { preset = pick.preset })
-          elseif pick.kind == 'effort' then
-            apply_model_choice(s, cid, { effort = pick.effort })
-          elseif pick.kind == 'connector' then
-            choose_connector_model(s, cid, cur_effort, pick.conn)
-          elseif pick.kind == 'model' then
-            choose_effort(s, cid, cur_effort, { model = pick.model }, pick.efforts, pick.default_effort)
-          end
+          pick_model_item(s, cid, cur_conn, cur_effort, pick)
         end)
       )
     end)
@@ -1748,6 +1929,9 @@ function M.maps(s, b, pane)
       s.notice = s.chat_pinned and 'Chat pinned to right pane' or 'Chat unpinned'
       s:render()
     end, 'pin or unpin chat')
+    map('M', function()
+      M.pick_model(s)
+    end, 'change chat model, effort or preset')
   end
   if pane == 'inbox' then
     map('<CR>', function()
@@ -1785,6 +1969,12 @@ function M.maps(s, b, pane)
     map('<CR>', function()
       send(s)
     end, 'send')
+    map('M', function()
+      M.pick_model(s)
+    end, 'change draft model, effort or preset')
+    map('<M-m>', function()
+      M.pick_model(s)
+    end, 'change draft model, effort or preset', { 'n', 'i' })
     return
   end
   map('<CR>', function()
@@ -1998,9 +2188,6 @@ function M.maps(s, b, pane)
   map('m', function()
     assign(s)
   end, 'assign agent')
-  map('M', function()
-    M.pick_model(s)
-  end, 'change chat model, effort or preset')
   map('x', function()
     stop(s)
   end, 'interrupt agent')

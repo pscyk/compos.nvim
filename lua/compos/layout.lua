@@ -153,6 +153,32 @@ local function status(s, pane)
   local keys = '%#ComposStatusKey#'
   local text = '%#ComposStatus#'
   local answering = s.compose and s.compose.question
+  local draft_mc = s.compose and not answering and s.compose.model_choice
+  local draft_model = ''
+  if type(draft_mc) == 'table' then
+    if type(draft_mc.preset) == 'string' and draft_mc.preset ~= '' then
+      draft_model = ' (' .. draft_mc.preset .. ')'
+    else
+      local mp = {}
+      if type(draft_mc.model) == 'string' and draft_mc.model ~= '' then
+        mp[#mp + 1] = draft_mc.model
+      end
+      if type(draft_mc.effort) == 'string' and draft_mc.effort ~= '' and draft_mc.effort ~= 'default' then
+        mp[#mp + 1] = draft_mc.effort
+      end
+      if type(draft_mc.connector) == 'string' and draft_mc.connector ~= '' then
+        mp[#mp + 1] = draft_mc.connector
+      end
+      if #mp > 0 then
+        draft_model = ' (' .. table.concat(mp, ' · ') .. ')'
+      end
+    end
+  end
+  local composer_hint = ' Ctrl+s ' .. text .. (answering and 'review  ' or 'send  ')
+  if not answering then
+    composer_hint = composer_hint .. keys .. 'M ' .. text .. 'model' .. draft_model .. '  '
+  end
+  composer_hint = composer_hint .. keys .. 'Esc ' .. text .. 'normal  ' .. keys .. 'q ' .. text .. 'hide'
   local hint = ({
     inbox = ' Enter ' .. text .. 'open  ' .. keys .. 'q ' .. text .. 'hide',
     rail = ' Tab ' .. text .. 'focus  ' .. keys .. 'o ' .. text .. 'folder',
@@ -174,17 +200,7 @@ local function status(s, pane)
     detail = require('compos.questions').current(s)
         and (' i ' .. text .. 'answer  ' .. keys .. 'q ' .. text .. 'back')
       or ' i ' .. text .. 'chat  ' .. keys .. 'e ' .. text .. 'edit  ' .. keys .. 'q ' .. text .. 'back',
-    composer = ' Ctrl+s '
-      .. text
-      .. (answering and 'review  ' or 'send  ')
-      .. keys
-      .. 'Esc '
-      .. text
-      .. 'normal  '
-      .. keys
-      .. 'q '
-      .. text
-      .. 'hide',
+    composer = composer_hint,
   })[pane]
   if
     pane == 'board'

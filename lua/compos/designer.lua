@@ -801,7 +801,6 @@ local function domain_checklist(d)
       '- Pipeline `.table`: role, company, location/remote, **expected comp**, **expected # of rounds**, `.stepper` showing **which round I am currently in** (cross-referenced from inbox/notes), status `.pill`, and next action/deadline.',
       '- **Expected interview questions for next rounds** (tailored to each active role + JD/company) inside `.card` / `.callout` blocks.',
       '- **Blockers, overdue follow-ups, and upcoming deadlines** prominently surfaced in a `.callout-crimson` / `.callout-amber` section.',
-      '- Keep durable per-company/role facts (comp range, rounds, recruiter email status, questions) in `Dashboard/dashboard-facts.json` keyed by `jobs:<task_id>`.',
     }, '\n')
   elseif d == 'research' then
     return table.concat({
@@ -812,7 +811,6 @@ local function domain_checklist(d)
       '- **What we have learnt** vs **Further pending experiments** (`.grid-2` with concrete next runs & compute/time cost).',
       '- **Possible conferences to submit to** `.table` (venue, deadline, fit, formatting notes) + **Acceptance confidence score (0–100%)** rendered as a flat inline SVG `.gauge` (stroke-dasharray arc, NO `radialGradient`).',
       '- **Paper pros & cons** we can work on to improve, laid out in `.pros-cons`.',
-      '- Persist experiment scores and venue deadlines in `Dashboard/dashboard-facts.json` keyed by `research:<topic>`.',
     }, '\n')
   elseif d == 'meetings' then
     return table.concat({
@@ -824,7 +822,6 @@ local function domain_checklist(d)
       '  - **Who they are, current role, company/affiliation, short crisp bio**.',
       '  - **Social media links** as `<a class="social-pill" href="https://..."><b>IN</b> ...</a>` (LinkedIn, X/Twitter, GitHub, personal site — public HTTPS URLs only).',
       '- **Prep notes, talking points, and sharp questions / open asks** per meeting.',
-      '- Cache bios, social URLs, and avatar filenames in `Dashboard/dashboard-facts.json` keyed by `people:<slug>`.',
     }, '\n')
   end
   return table.concat({
@@ -833,7 +830,6 @@ local function domain_checklist(d)
     '- Active workstreams / tasks `.table` with owner/agent status, priority, and next concrete action.',
     '- Risks, blockers, and pending decisions inside `.callout-crimson` / `.callout-amber`.',
     '- Key workspace artifacts (embed local PNG/JPEG plots or screenshots via `{{img:relative/path.png}}` when useful) and next milestones.',
-    '- Save reusable extracted facts in `Dashboard/dashboard-facts.json`.',
   }, '\n')
 end
 
@@ -842,7 +838,6 @@ function M.design_prompt(s, refresh)
   local ws = (g and g.name) or 'Workspace'
   local primary = M.primary_root(g)
   local dir = (primary and primary.dir) or (g and g.dir) or (g and g.home) or ''
-  local db_file = cache.sqlite_path()
   local dom = M.domain(s)
   local rec = g and g.id and cache.get_dashboard(g.id) or nil
   local snap = cache.snapshot(s)
@@ -868,10 +863,10 @@ function M.design_prompt(s, refresh)
         parts[#parts + 1] = '- ' .. line
       end
       parts[#parts + 1] =
-        'Read `Dashboard/cache.json` and `Dashboard/dashboard-facts.json` first. Keep unchanged sections & cached facts intact and update ONLY what changed!'
+        'Read `Dashboard/cache.json` and the existing `Dashboard/dashboard.md` / `Dashboard/dashboard.html` first. Keep unchanged sections intact and update ONLY what changed!'
     else
       parts[#parts + 1] =
-        'No structural task/report/inbox deltas detected since the last design. Read `Dashboard/cache.json` and `Dashboard/dashboard-facts.json` first and focus on any new user tweak instructions or deeper verification.'
+        'No structural task/report/inbox deltas detected since the last design. Read `Dashboard/cache.json` and the existing `Dashboard/dashboard.md` / `Dashboard/dashboard.html` first and focus on any new user tweak instructions or deeper verification.'
     end
     parts[#parts + 1] = ''
   end
@@ -879,15 +874,15 @@ function M.design_prompt(s, refresh)
   parts[#parts + 1] = domain_checklist(dom)
   parts[#parts + 1] = ''
   parts[#parts + 1] = table.concat({
-    '### Deliverables (write ALL files inside this workspace)',
+    '### Deliverables (write ONLY inside this workspace)',
     '1. **`Dashboard/dashboard.html`** — Primary Retina 2× visual dashboard (auto-reloaded live on `Overview`).',
     '2. **`Dashboard/dashboard.md`** — Clean plain-Markdown mirror with the exact same key facts, tables, and public HTTPS links (for `P` text toggle & terminal search).',
-    '3. **`Dashboard/dashboard-facts.json`** — Durable JSON cache of extracted facts so future incremental refreshes reuse prior research.',
-    '4. On any follow-up tweak request in this chat, live-edit `Dashboard/dashboard.html` and `Dashboard/dashboard.md` directly — `Overview` reloads automatically within ~1s.',
-    ('5. **Shared SQLite cache DB:** `%s` (tables `dashboards(socket_key, group_id, html_sha256, source_fingerprint, snapshot_json, updated_at, designed_at)` and `facts_cache(socket_key, scope, fact_key, payload_json, updated_at)`). In Compos you can inspect cached facts directly with `(sqlite-open! %q)` + `(db-query ...)` instead of re-researching unchanged entities.'):format(
-      db_file,
-      db_file
-    ),
+    '3. On any follow-up tweak request in this chat, live-edit `Dashboard/dashboard.html` and `Dashboard/dashboard.md` directly — `Overview` reloads automatically within ~1s.',
+    '',
+    '### Workspace Hygiene & Permission Rules',
+    '- Write **ONLY** inside this workspace folder using normal workspace buffer/file edits. **Never** open, query, or write files outside this workspace (such as `~/.local/state/...` SQLite DBs), and **never** use `compos/eval-scheme` to save files or bypass file permissions.',
+    '- `compos.nvim` automatically manages its own SQLite render & snapshot cache and writes `Dashboard/cache.json` for incremental refreshes. Do **not** require `Dashboard/dashboard-facts.json` or any extra JSON export.',
+    '- **Never** create `todo` tasks or file `M-x questions` / inbox blockers over optional cache/JSON files. Once `Dashboard/dashboard.html` and `Dashboard/dashboard.md` are saved, summarize what you built and stop.',
     '',
     '### Palantir Obsidian Design System & Hard Security Rules',
     '- **Canvas**: Base CSS is already pre-injected (do NOT duplicate it; only add small `<style>` overrides if needed). Wrap everything inside `<div class="dash">...</div>` for fixed **`920px` logical width** Retina 2× multi-page vertical layout.',
