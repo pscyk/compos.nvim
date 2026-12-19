@@ -22,12 +22,20 @@ end
 -- buffer. group-list returns only real groups, never the pseudo-groups.
 local describe_group = [[
   (lambda (g)
-    (let ((d (or (group-setting g 'cwd) (group-record-origin (group-record-by-id g)))))
-      (list 'id g 'name (group-name g) 'dir (if (and (string? d) (not (equal? d ""))) (expand-path d) ""))))]]
+    (let ((d (or (group-setting g 'cwd) (group-record-origin (group-record-by-id g))))
+          (h (if (boundp 'group-home-dir) (group-home-dir g) "")))
+      (list 'id g 'name (group-name g)
+            'dir (if (and (string? d) (not (equal? d ""))) (expand-path d) "")
+            'home (if (and (string? h) (not (equal? h ""))) (expand-path h) ""))))]]
 
 local function normalize_group(g)
   if g.dir ~= '' then
     g.dir = vim.uv.fs_realpath(g.dir) or g.dir
+  end
+  if type(g.home) == 'string' and g.home ~= '' then
+    g.home = vim.uv.fs_realpath(g.home) or g.home
+  else
+    g.home = nil
   end
   return g
 end

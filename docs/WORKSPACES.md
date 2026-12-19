@@ -6,6 +6,7 @@ A desk is a regular Compos workspace with extra views. Your existing tasks, file
 
 | Command | Destination |
 | --- | --- |
+| `:ComposDesign [workspace]` | Draft or incrementally refresh a workspace's bespoke AI dashboard |
 | `:ComposResearch` | **Deep Research** |
 | `:ComposResearch Project name` | The Research tab of a named workspace |
 | `:ComposMeetings` | Upcoming meetings |
@@ -16,6 +17,19 @@ A desk is a regular Compos workspace with extra views. Your existing tasks, file
 For a new installation, use `:ComposFolder` to register folders named **Deep Research** and **Meetings**. Existing groups can be selected with the setup options `research_workspace` and `meetings_workspace`. A group with a local `Research/` directory also gets the research view. Opening a group does not create a research task or issue a people lookup.
 
 From a shell, run `compos-nvim --research`, `compos-nvim --meetings` or `compos-nvim --people`. In small terminals press **Enter** to show details. Press **q** there to return to the list. Use **[t** and **]t** to switch views.
+
+## Per-workspace AI dashboards
+
+Every workspace — including **Job Applications**, **Deep Research**, **Meetings**, and folderless workspaces backed by Compos's `group-home-dir` — can render a bespoke AI-designed dashboard on **Overview**.
+
+1. Press **gD** (or run `:ComposDesign`) to open a reviewable **Dashboard Designer** draft in the right-hand chat pane. Before opening the draft, `compos.nvim` exports `Dashboard/cache.json` with the workspace snapshot, cached facts, and any incremental delta since the last design.
+2. Domain-aware checklists tailor the dashboard layout:
+   - **Job Applications:** applied roles table, expected comp, expected vs. current inbox round steppers, blockers, and expected next-round interview questions.
+   - **Research / Paper:** hypotheses and falsifiers, live experiment scoreboard, embedded local result plots (`{{img:relative/path.png}}`), learnings vs. pending runs, target conferences and deadlines, acceptance confidence gauge, and paper pros/cons.
+   - **Meetings:** upcoming schedule, attendee dossier cards with cached local avatars (`{{img:Dashboard/avatars/<slug>.jpg}}` or monogram fallback), role/company bios, public social badges, and talking points.
+   - **General workspaces:** executive KPIs, active workstreams, blockers/risks, artifacts, and next milestones.
+3. Saving `Dashboard/dashboard.html` and `Dashboard/dashboard.md` reloads **Overview** automatically into a full-pane Retina 2× viewer (`[p`/`]p` turn pages, **P** toggles searchable Markdown text, **gx** opens extracted HTTPS links or the local file, **e** edits the Markdown/HTML). All HTML renders offline in WebKit with zero JavaScript, zero external URLs, strict workspace containment for `{{img:...}}`, and a `#10171c` dark canvas fill across multi-page slices.
+4. Fingerprints, rendered PNGs (LRU-bounded), extracted facts (`Dashboard/dashboard-facts.json`), and the latest 10 revisions per workspace are persisted in `stdpath('state')/compos.nvim/dashboard-cache.sqlite` (mode `0600`, WAL mode, parameterized queries, atomic JSON fallback). Compos agents can also query cached facts directly via `(sqlite-open! path)` + `(db-query ...)`.
 
 ## Research
 

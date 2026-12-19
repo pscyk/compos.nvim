@@ -35,15 +35,17 @@ With Compos running, the optional menu bar indicator displays a quiet nine-secon
 
 Run `./scripts/install-alerts.sh` with the macOS command line tools installed. Then add `(load "inbox/alerts.scm")` after the packages in `~/.compos/init.scm` and load that file in Compos. The helper starts when there is an outstanding request and exits when the count reaches zero. It uses the same task and question data as the pane. It installs no background service.
 
-## Command cockpit & focus zoom
+## Command cockpit & AI dashboards
 
-Run `:Compos` (or `:ComposOverview`) to open the **Overview** dashboard: a Retina 2× tactical Bento HUD (rendered offline via `html-preview` with 4 KPI cards, a live curved-edge mini entity graph, and either a framed local image capture or pipeline & top-org/domain bars) above a compact action deck and a docked right-hand chat pane. Run `:ComposOverview all` (or press **gA**) for the **ALL OPS** global command view.
+Run `:Compos` (or `:ComposOverview`) to open a workspace's **Overview** tab, or `:ComposOverview all` (or **gA**) for the **ALL OPS** global command view.
 
+- **Per-workspace AI Dashboard Designer:** Press **gD** (or run `:ComposDesign [workspace]`) in any workspace — Job Applications, Research, Meetings, or any `:ComposFolder` (including folderless workspaces via Compos's `group-home-dir`) — to draft a domain-aware **Dashboard Designer** brief in the right-hand chat pane. The agent writes `Dashboard/dashboard.html` (Retina 2× Palantir Obsidian multi-page layout with local `{{img:relative/path.png}}` plots or cached avatars, zero JS, zero external resources), a plain-Markdown mirror `Dashboard/dashboard.md`, and `Dashboard/dashboard-facts.json`. Once saved, **Overview** auto-reloads live into a full-pane Retina 2× viewer (`[p` / `]p` turn pages, **P** toggles searchable Markdown text, **gx** opens extracted HTTPS links or the local HTML/Markdown, **e** edits the dashboard file) with the `Dashboard Designer` chat docked for instant tweaks (**i**).
+- **Local SQLite cache & freshness:** `stdpath('state')/compos.nvim/dashboard-cache.sqlite` (mode `0600`, WAL mode, parameterized queries, atomic JSON fallback) caches workspace fingerprints, rendered Retina PNGs (0ms instant tab/restart hits, LRU-bounded), extracted facts, and bounded revision history. **Overview**, the workspace rail (`◆` / `ΔN`), and **ALL OPS** (`FRESH` / `STALE·N` / `AI DASH`) show freshness at a glance, and **gD** sends an **incremental delta brief** so updates touch only what changed.
 - **Focus zoom:** Press **z** (or **Ctrl+W z** / `:ComposFocus [pane]`) to maximize the current pane with live telemetry pills in the winbar (**1–4** swap maximized panes while zoomed; **z** restores). Press **Z** for split-focus (`board` + `detail` side by side).
 - **Persistent chat:** Press **gp** to pin or unpin the active workspace chat in the right pane across all tabs, and **[a** / **]a** to cycle workspace chats.
 - **Ontology Graph & Matrix:** Press **gG** to open the **Graph** tab (Retina 2× curved-edge SVG link-analysis graph mining orgs, domains, agents, `companion`/`linked` artifacts, blockers, reports, and claims — or a 2D Unicode fallback — plus 2-hop inspector, entity directory, cross-surface bridges, and Evidence Matrix with inline quote diffs on **Enter**).
 - **Rex & preview:** `media.lua` auto-detects Rex (`TERM_PROGRAM=rex`, `REX_BLOCK`, `REX_SESSION`), Ghostty, and Kitty with up to `2560×1800` Kitty snapshots. `./scripts/preview.sh` auto-compiles and caches `html-preview` under `${XDG_CACHE_HOME:-~/.cache}/compos.nvim/html-preview` and launches straight into `:ComposOverview`.
-- **OSINT actions:** **[f** / **]f** cycles figures, **P** pins or unpins the active figure on Overview (keeping **P** page/text toggle for HTML and PDF previews), **K** opens a floating entity or claim mini-dossier, **X** drafts a red-team counter-evidence brief, and **G** drafts a target OSINT dossier brief (while keeping **G** scroll-to-bottom inside a docked chat transcript).
+- **OSINT actions:** **[f** / **]f** cycles figures, **P** pins or unpins the active figure on Research/pre-design Overview (and toggles visual/text mode on designed AI dashboards, HTML, and PDF previews), **K** opens a floating entity or claim mini-dossier, **X** drafts a red-team counter-evidence brief, and **G** drafts a target OSINT dossier brief (while keeping **G** scroll-to-bottom inside a docked chat transcript).
 
 ## Research and meeting preparation
 
@@ -139,7 +141,7 @@ return {
   build = vim.fn.has('mac') == 1
     and 'xcrun swiftc -O lua/compos/support/html-preview.swift -o lua/compos/support/html-preview'
     or nil,
-  cmd = { 'Compos', 'ComposJobs', 'ComposFolder', 'ComposView', 'ComposRefresh', 'ComposClose' },
+  cmd = { 'Compos', 'ComposOverview', 'ComposDesign', 'ComposFocus', 'ComposJobs', 'ComposFolder', 'ComposView', 'ComposRefresh', 'ComposClose' },
   opts = {},
 }
 ```
@@ -171,6 +173,7 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | --- | --- |
 | `:Compos` or `:Compos Reading list` | Resume the dashboard or choose a named workspace |
 | `:ComposOverview [all\|workspace]` | Open the Overview dashboard or **ALL OPS** global command view |
+| `:ComposDesign [workspace]` | Open or incrementally update the AI Dashboard Designer brief |
 | `:ComposFocus [rail\|inbox\|board\|detail\|pair\|off]` | Toggle pane maximization or split-focus zoom |
 | `:ComposJobs` | Open the applications queue |
 | `:ComposFolder [directory]` | Reuse the group for a folder or prompt for a name |

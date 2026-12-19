@@ -23,6 +23,8 @@ run tests/media.lua
 run tests/dashboards.lua
 run tests/intel.lua
 run tests/osint_research.lua
+run tests/cache.lua
+run tests/designer.lua
 run tests/cockpit_layout.lua
 if [ -n "${COMPOS_SNACKS:-}" ]; then
   run tests/file_actions.lua

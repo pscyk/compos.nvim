@@ -4,10 +4,29 @@ import AppKit
 import WebKit
 
 let args = CommandLine.arguments
-guard args.count == 4,
+guard (args.count == 4 || args.count == 5),
       let width = Int(args[1]), (1...4096).contains(width),
       let height = Int(args[2]), (1...4096).contains(height), width * height <= 4_194_304,
       let page = Int(args[3]), (1...512).contains(page) else { exit(2) }
+let bgHex: String?
+let bgColor: (CGFloat, CGFloat, CGFloat)?
+if args.count == 5 {
+    let bytes = Array(args[4].utf8)
+    guard bytes.count == 7, bytes[0] == 0x23,
+          bytes[1...6].allSatisfy({
+              (0x30...0x39).contains($0) || (0x41...0x46).contains($0) || (0x61...0x66).contains($0)
+          }),
+          let rgb = UInt32(String(decoding: bytes[1...6], as: UTF8.self), radix: 16) else { exit(2) }
+    bgHex = args[4]
+    bgColor = (
+        CGFloat((rgb >> 16) & 0xff) / 255.0,
+        CGFloat((rgb >> 8) & 0xff) / 255.0,
+        CGFloat(rgb & 0xff) / 255.0
+    )
+} else {
+    bgHex = nil
+    bgColor = nil
+}
 alarm(8)
 let limit = 2 * 1024 * 1024
 let input = FileHandle.standardInput.readData(ofLength: limit + 1)
@@ -22,9 +41,11 @@ let count = FileHandle(fileDescriptor: output, closeOnDealloc: true)
 final class Preview: NSObject, WKNavigationDelegate {
     private var first = true
     let page: Int
+    let bg: (CGFloat, CGFloat, CGFloat)?
 
-    init(page: Int) {
+    init(page: Int, bg: (CGFloat, CGFloat, CGFloat)?) {
         self.page = page
+        self.bg = bg
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -42,7 +63,7 @@ final class Preview: NSObject, WKNavigationDelegate {
         // PDF gives the full document height without injecting JavaScript.
         let width = Int(webView.bounds.width)
         let height = Int(webView.bounds.height)
-        webView.createPDF(configuration: WKPDFConfiguration()) { [page] result in
+        webView.createPDF(configuration: WKPDFConfiguration()) { [page, bg] result in
             guard let data = try? result.get(), data.count <= 64 * 1024 * 1024,
                   let provider = CGDataProvider(data: data as CFData),
                   let doc = CGPDFDocument(provider), (1...512).contains(doc.numberOfPages) else { exit(1) }
@@ -56,7 +77,11 @@ final class Preview: NSObject, WKNavigationDelegate {
                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { exit(1) }
             let pages = Int(ceil(total / CGFloat(height)))
             let bottom = CGFloat(height * min(page, pages))
-            context.setFillColor(gray: 1, alpha: 1)
+            if let bg {
+                context.setFillColor(red: bg.0, green: bg.1, blue: bg.2, alpha: 1)
+            } else {
+                context.setFillColor(gray: 1, alpha: 1)
+            }
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             var offset = CGFloat.zero
             for sheet in sheets {
@@ -86,14 +111,15 @@ config.websiteDataStore = .nonPersistent()
 config.defaultWebpagePreferences.allowsContentJavaScript = false
 config.preferences.javaScriptCanOpenWindowsAutomatically = false
 config.mediaTypesRequiringUserActionForPlayback = .all
-let delegate = Preview(page: page)
+let delegate = Preview(page: page, bg: bgColor)
 let view = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: height), configuration: config)
 view.navigationDelegate = delegate
+let bgStyle = bgHex.map { "<style>html{background:\($0);}</style>\n" } ?? ""
 let policy = """
 <!doctype html><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta http-equiv="x-dns-prefetch-control" content="off">
-"""
+""" + bgStyle
 // CSP alone does not prevent speculative <link rel=preconnect> connections.
 // Install a WebKit content blocker before parsing any untrusted markup.
 let rules = """

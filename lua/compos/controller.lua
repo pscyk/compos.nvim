@@ -84,6 +84,15 @@ local function pick_docked_chat(s)
       return found
     end
   end
+  if s.tab == 'Overview' and not s.all_ops then
+    local ok_d, designer = pcall(require, 'compos.designer')
+    if ok_d and type(designer.find_chat) == 'function' then
+      local found = designer.find_chat(list)
+      if found then
+        return found
+      end
+    end
+  end
   if s.task then
     for _, c in ipairs(list) do
       if c.task_id == s.task.id or c.id == s.task.assignee then
@@ -124,6 +133,23 @@ local function load_cockpit_sources(s, force)
     tree.reload(s, force)
     s.files_group = s.group.id
   end
+  if type(s.refresh_dashboard) == 'function' then
+    s:refresh_dashboard(force)
+  end
+end
+
+local function stop_dashboard(s)
+  s.dash_serial = (s.dash_serial or 0) + 1
+  s.dash_pending_key = nil
+  if s.dash_timer then
+    pcall(s.dash_timer.stop, s.dash_timer)
+    pcall(s.dash_timer.close, s.dash_timer)
+    s.dash_timer = nil
+  end
+  if s.dash_cancel then
+    pcall(s.dash_cancel)
+    s.dash_cancel = nil
+  end
 end
 
 local function stop_hud(s)
@@ -142,6 +168,7 @@ end
 
 local function stop_graph(s)
   stop_hud(s)
+  stop_dashboard(s)
   s.graph_serial = (s.graph_serial or 0) + 1
   s.graph_pending_key = nil
   if s.graph_timer then
@@ -371,6 +398,151 @@ function C:draw(pane)
   end
 end
 
+function C:refresh_dashboard(force)
+  local designer = require('compos.designer')
+  local cache = require('compos.cache')
+  if not self.group then
+    stop_dashboard(self)
+    self.dash_info, self.dash_html, self.dash_md, self.dash_png, self.dash_error = nil, nil, nil, nil, nil
+    self.dash_staleness = nil
+    return false
+  end
+  local info = designer.inspect(self.group)
+  local old = self.dash_info
+  local same_html = old and info and old.html_path == info.html_path and vim.deep_equal(old.stamp, info.stamp)
+  local same_md = old and info and old.md_path == info.md_path and vim.deep_equal(old.md_stamp, info.md_stamp)
+  local changed = force == true or (info == nil) ~= (old == nil) or not same_html or not same_md
+  if changed then
+    if not info then
+      stop_dashboard(self)
+      self.dash_info, self.dash_html, self.dash_md, self.dash_png, self.dash_error = nil, nil, nil, nil, nil
+      self.dash_page, self.dash_pages = nil, nil
+    else
+      local path_changed = not old or old.html_path ~= info.html_path
+      if path_changed then
+        self.dash_page = 1
+        self.dash_pages = nil
+        self.dash_png = nil
+      end
+      self.dash_info = info
+      self.dash_error = nil
+      if info.html_path then
+        local html, err = designer.read_file(self.group, info.html_path, designer.max_raw_html_bytes)
+        if html then
+          self.dash_html = html
+        else
+          self.dash_html = nil
+          self.dash_error = err or 'Could not read Dashboard/dashboard.html'
+        end
+      else
+        self.dash_html = nil
+      end
+      if info.md_path then
+        local md = designer.read_file(self.group, info.md_path, designer.max_md_bytes)
+        self.dash_md = md
+      else
+        self.dash_md = nil
+      end
+      if self.dash_html and self.dash_html ~= '' then
+        designer.sync_cache(self, info, self.dash_html, self.dash_md)
+      end
+      self.dash_pending_key = nil
+    end
+  end
+  local has_html = self.dash_info ~= nil and self.dash_info.html_path ~= nil
+  local st = cache.staleness(self, has_html)
+  if not vim.deep_equal(st, self.dash_staleness) then
+    self.dash_staleness = st
+    changed = true
+  end
+  return changed
+end
+
+function C:sync_dashboard()
+  if
+    not self:active()
+    or not layout.valid(self, 'board')
+    or self.tab ~= 'Overview'
+    or self.all_ops
+    or not self.dash_info
+    or not self.dash_info.html_path
+    or self.dash_text_mode
+    or type(self.dash_html) ~= 'string'
+  then
+    stop_dashboard(self)
+    return
+  end
+  local designer = require('compos.designer')
+  local win = self.wins.board
+  local cols = math.max(24, api.nvim_win_get_width(win))
+  local win_h = math.max(12, api.nvim_win_get_height(win))
+  local rows = require('compos.overview').dashboard_height(win_h)
+  local logical_w = designer.design_width
+  local logical_h = math.min(1200, math.max(420, math.floor(logical_w * (rows * 20) / (cols * 10))))
+  local page = math.max(1, math.floor(tonumber(self.dash_page) or 1))
+  local key = table.concat({
+    self.group and self.group.id or '',
+    vim.fn.sha256(self.dash_html):sub(1, 16),
+    logical_w,
+    logical_h,
+    page,
+  }, '|')
+  if self.dash_png and self.dash_png.key == key then
+    return
+  end
+  if self.dash_pending_key == key then
+    return
+  end
+  stop_dashboard(self)
+  self.dash_serial = (self.dash_serial or 0) + 1
+  local serial, gen, group, html = self.dash_serial, self.generation, self.group, self.dash_html
+  self.dash_pending_key = key
+  local timer = vim.uv.new_timer()
+  self.dash_timer = timer
+  timer:start(
+    30,
+    0,
+    vim.schedule_wrap(function()
+      if self.dash_timer == timer then
+        pcall(timer.stop, timer)
+        pcall(timer.close, timer)
+        self.dash_timer = nil
+      end
+      if serial ~= self.dash_serial or gen ~= self.generation or not self:active() then
+        return
+      end
+      if self.tab ~= 'Overview' or self.all_ops or self.dash_text_mode then
+        return
+      end
+      self.dash_cancel = designer.render_png(group, html, logical_w, logical_h, page, function(err, res)
+        if serial ~= self.dash_serial or gen ~= self.generation then
+          return
+        end
+        self.dash_cancel = nil
+        self.dash_pending_key = nil
+        if err then
+          self.dash_error = err
+          self.dash_png = nil
+        else
+          self.dash_error = nil
+          self.dash_page = res.page
+          self.dash_pages = res.pages
+          self.dash_png = {
+            key = key,
+            png = res.png,
+            page = res.page,
+            pages = res.pages,
+            cached = res.cached,
+          }
+        end
+        if self:active() and self.tab == 'Overview' and not self.all_ops then
+          self:draw('board')
+        end
+      end)
+    end)
+  )
+end
+
 function C:sync_hud(intel, win)
   if type(intel.render_overview_png) ~= 'function' then
     return
@@ -457,30 +629,19 @@ function C:sync_graph()
   local win = self.wins.board
   if self.tab == 'Overview' then
     stop_only_graph(self)
-    if type(intel.render_overview_png) == 'function' then
-      self:sync_hud(intel, win)
-      if not self.hud_png or self.hud_png.error ~= 'unavailable' then
-        return
-      end
-    end
     if self.all_ops then
-      return
-    end
-    local ok_ov, overview = pcall(require, 'compos.overview')
-    if ok_ov then
-      local hero = overview.selected_figure(self)
-      if hero and (hero.kind == 'pinned' or hero.kind == 'report') then
-        stop_only_graph(self)
-        return
+      stop_dashboard(self)
+      if type(intel.render_overview_png) == 'function' then
+        self:sync_hud(intel, win)
       end
-    end
-    local stats = self.intel.stats or {}
-    if (stats.entities or 0) == 0 and (stats.claims or 0) == 0 then
-      stop_only_graph(self)
       return
     end
+    stop_hud(self)
+    self:sync_dashboard()
+    return
   else
     stop_hud(self)
+    stop_dashboard(self)
   end
   if type(intel.render_graph_png) ~= 'function' then
     return
@@ -647,6 +808,12 @@ function C:read_chat()
       self.chat = row
     end
     self:draw('detail')
+    if not err and self:active() and self.tab == 'Overview' and not self.all_ops then
+      if self:refresh_dashboard(false) then
+        self:draw('board')
+        self:sync_dashboard()
+      end
+    end
   end)
 end
 

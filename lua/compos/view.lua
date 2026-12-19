@@ -72,7 +72,7 @@ local function message(f, title, hint)
   end
 end
 
-local function render_group(f, group, s, alerts)
+local function render_group(f, group, s, alerts, dash_map)
   local active = s.group and group.id == s.group.id and not s.all_ops
   local title = name(group.name, 'Untitled workspace')
   local count = alerts and alerts[group.id]
@@ -81,6 +81,12 @@ local function render_group(f, group, s, alerts)
     right = { '!' .. count.needs, 'Warn' }
   elseif count and count.tech > 0 and f.width >= 20 then
     right = { '×' .. count.tech, 'Error' }
+  elseif active and s.dash_staleness and s.dash_staleness.status == 'stale' and f.width >= 22 then
+    right = { 'Δ' .. tostring(s.dash_staleness.changes or 1), 'Warn' }
+  elseif active and s.dash_staleness and s.dash_staleness.status == 'fresh' and f.width >= 22 then
+    right = { '◆', 'Mint' }
+  elseif dash_map and dash_map[group.id] and f.width >= 22 then
+    right = { '◆', 'Cyan' }
   end
   f:pair(
     { title, active and 'Accent' or 'Dim' },
@@ -169,8 +175,9 @@ local function rail(f, s)
       { on and '▸ ' or '  ', 'Mint' }
     )
   end
+  local dash_map = package.loaded['compos.cache'] and require('compos.cache').peek_dashboards() or nil
   for _, group in ipairs(groups) do
-    render_group(f, group, s, alerts)
+    render_group(f, group, s, alerts, dash_map)
   end
   if #groups == 0 then
     message(f, 'No workspaces')
