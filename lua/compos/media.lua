@@ -1,4 +1,4 @@
--- One preview per Compos detail window. Only private, bounded PNG snapshots
+-- Multi-slot previews per Compos window. Only private, bounded PNG snapshots
 -- reach image.nvim. ImageMagick receives local raster bytes on stdin, so a
 -- filename can never select a coder, a different file or a remote source.
 local api, uv = vim.api, vim.uv
@@ -14,15 +14,20 @@ local function native()
     return
   end
   local terminal = (vim.env.TERM_PROGRAM or ''):lower()
-  if
-    terminal ~= 'rex'
-    and terminal ~= 'kitty'
-    and vim.env.TERM ~= 'xterm-kitty'
-    and not vim.env.KITTY_WINDOW_ID
-  then
+  local term = (vim.env.TERM or ''):lower()
+  local is_rex = terminal == 'rex' or vim.env.REX_BLOCK ~= nil or vim.env.REX_SESSION ~= nil
+  local is_ghostty = terminal == 'ghostty' or term == 'xterm-ghostty'
+  local is_kitty = terminal == 'kitty' or term == 'xterm-kitty' or vim.env.KITTY_WINDOW_ID ~= nil
+  if not (is_rex or is_ghostty or is_kitty) then
     return
   end
-  -- Let the user's plugin manager load image.nvim with its own options.
+  -- Ensure image.nvim loads even when lazy-loaded with ft = { 'markdown' }.
+  if not package.loaded.image then
+    local ok_lazy, lazy = pcall(require, 'lazy')
+    if ok_lazy and type(lazy.load) == 'function' then
+      pcall(lazy.load, { plugins = { 'image.nvim' } })
+    end
+  end
   local ok, image = pcall(require, 'image')
   if ok and image.from_file and (not image.is_enabled or image.is_enabled()) then
     return image
@@ -37,19 +42,27 @@ function M.available()
 end
 
 local function current(p)
-  return active[p.win] == p
+  local slots = active[p.win]
+  return slots
+    and slots[p.slot] == p
     and api.nvim_win_is_valid(p.win)
     and api.nvim_win_get_tabpage(p.win) == api.nvim_get_current_tabpage()
     and api.nvim_win_get_buf(p.win) == p.buf
     and api.nvim_buf_get_changedtick(p.buf) == p.tick
 end
 
-function M.clear(win)
-  local p = active[win]
-  if not p then
-    return
+local function buf_in_use(buf)
+  for _, slots in pairs(active) do
+    for _, p in pairs(slots) do
+      if p.buf == buf then
+        return true
+      end
+    end
   end
-  active[win] = nil
+  return false
+end
+
+local function drop_placement(p)
   if p.job then
     pcall(p.job.kill, p.job, 15)
   end
@@ -60,7 +73,40 @@ function M.clear(win)
     uv.fs_unlink(p.tmp)
   end
   if api.nvim_buf_is_valid(p.buf) then
-    api.nvim_buf_clear_namespace(p.buf, ns, 0, -1)
+    for _, id in ipairs(p.extmarks or {}) do
+      pcall(api.nvim_buf_del_extmark, p.buf, ns, id)
+    end
+  end
+  p.extmarks = nil
+end
+
+function M.clear(win, slot)
+  local slots = active[win]
+  if not slots then
+    return
+  end
+  if slot ~= nil then
+    local p = slots[slot]
+    if not p then
+      return
+    end
+    slots[slot] = nil
+    if not next(slots) then
+      active[win] = nil
+    end
+    drop_placement(p)
+    return
+  end
+  active[win] = nil
+  local bufs = {}
+  for _, p in pairs(slots) do
+    bufs[p.buf] = true
+    drop_placement(p)
+  end
+  for buf in pairs(bufs) do
+    if api.nvim_buf_is_valid(buf) and not buf_in_use(buf) then
+      api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+    end
   end
 end
 
@@ -76,20 +122,32 @@ api.nvim_create_autocmd('WinClosed', {
 api.nvim_create_autocmd({ 'TabLeave', 'BufHidden' }, {
   group = group,
   callback = function(ev)
-    for win, p in pairs(active) do
-      if ev.event == 'TabLeave' or p.buf == ev.buf then
-        M.clear(win)
+    local clear = {}
+    for win, slots in pairs(active) do
+      if ev.event == 'TabLeave' then
+        clear[#clear + 1] = { win }
+      else
+        for slot, p in pairs(slots) do
+          if p.buf == ev.buf then
+            clear[#clear + 1] = { win, slot }
+          end
+        end
       end
+    end
+    for _, item in ipairs(clear) do
+      M.clear(item[1], item[2])
     end
   end,
 })
 
 local function overlay(p, row, chunks)
-  api.nvim_buf_set_extmark(p.buf, ns, p.top - 1 + row, 0, {
+  local id = api.nvim_buf_set_extmark(p.buf, ns, p.top - 1 + row, 0, {
     virt_text = chunks,
     virt_text_win_col = 0,
     priority = 120,
   })
+  p.extmarks = p.extmarks or {}
+  p.extmarks[#p.extmarks + 1] = id
 end
 
 local function fail(p)
@@ -177,7 +235,7 @@ local function convert(p, input)
     p.codec .. ':-[0]', '-auto-orient', '-strip', '-colorspace', 'sRGB',
   }
   if p.backend == 'kitty' then
-    vim.list_extend(args, { '-thumbnail', '2048x1536>', '-depth', '8', 'PNG32:-' })
+    vim.list_extend(args, { '-thumbnail', '2560x1800>', '-depth', '8', 'PNG32:-' })
   else
     local size = ('%dx%d'):format(p.w, p.h * 2)
     -- stylua: ignore
@@ -277,11 +335,16 @@ local function read(p)
   end)
 end
 
--- Call after painting the detail buffer. Reserve height ordinary lines
--- starting at top (one-based). Repeated dashboard polls are inexpensive.
-function M.show(win, buf, path, top, height, png)
+-- Call after painting the buffer. Reserve height ordinary lines starting at
+-- top (one-based). Multiple slots may coexist on one window without clobbering
+-- each other. Repeated dashboard polls are inexpensive.
+function M.show_slot(win, slot, buf, path, top, height, png)
+  slot = slot == nil and 'primary' or slot
+  if type(slot) ~= 'string' or slot == '' then
+    return nil, 'Invalid image slot'
+  end
   local function refuse(reason)
-    M.clear(win)
+    M.clear(win, slot)
     return nil, reason
   end
   if
@@ -293,8 +356,8 @@ function M.show(win, buf, path, top, height, png)
   then
     return refuse('Preview window changed')
   end
-  -- A document page is already a private PNG in memory. Keep it on
-  -- the same bounded rendering path, without reopening the source file.
+  -- A document page or rendered graph is already a private PNG in memory. Keep
+  -- it on the same bounded rendering path, without reopening any file.
   local stat, codec
   if png then
     if type(png) ~= 'string' or #png > max_bytes or not vim.startswith(png, signatures.png) then
@@ -318,18 +381,29 @@ function M.show(win, buf, path, top, height, png)
   end
   local tick = api.nvim_buf_get_changedtick(buf)
   local source = png or { stat.dev, stat.ino, stat.size, stat.mtime.sec, stat.mtime.nsec }
-  local key = { buf, path, tick, source, top, width, rows }
-  local prev = active[win]
+  local key = { buf, path or '', tick, source, top, width, rows }
+  local slots = active[win]
+  if slots then
+    for _, existing in pairs(slots) do
+      if existing.buf ~= buf then
+        M.clear(win)
+        slots = nil
+        break
+      end
+    end
+  end
+  local prev = slots and slots[slot]
   if prev and vim.deep_equal(prev.key, key) then
     return true, prev.backend
   end
-  M.clear(win)
+  M.clear(win, slot)
   local ok, backend = M.available()
   if not ok then
     return nil, backend
   end
   local p = {
     win = win,
+    slot = slot,
     buf = buf,
     tick = tick,
     path = path,
@@ -342,8 +416,10 @@ function M.show(win, buf, path, top, height, png)
     h = rows,
     key = key,
     backend = backend,
+    extmarks = {},
   }
-  active[win] = p
+  active[win] = active[win] or {}
+  active[win][slot] = p
   if png then
     convert(p, png)
   else
@@ -353,6 +429,65 @@ function M.show(win, buf, path, top, height, png)
     end, 40)
   end
   return true, backend
+end
+
+function M.show(win, buf, path, top, height, png)
+  return M.show_slot(win, 'primary', buf, path, top, height, png)
+end
+
+-- Synchronize a window's active placements to a list of { slot, path, top, height, png }.
+-- Drops unused slots, keeps unchanged slots flicker-free, and uses M.show for the
+-- single primary slot so callers/tests stubbing M.show continue to work.
+function M.sync(win, buf, figures)
+  if type(figures) ~= 'table' or #figures == 0 then
+    M.clear(win)
+    return true
+  end
+  local desired, ordered = {}, {}
+  for i, fig in ipairs(figures) do
+    if type(fig) == 'table' then
+      local slot = (type(fig.slot) == 'string' and fig.slot ~= '') and fig.slot
+        or (i == 1 and 'primary' or ('slot' .. i))
+      if not desired[slot] then
+        desired[slot] = true
+        ordered[#ordered + 1] = {
+          slot = slot,
+          path = fig.path,
+          top = fig.top,
+          height = fig.height,
+          png = fig.png,
+        }
+      end
+    end
+  end
+  if #ordered == 0 then
+    M.clear(win)
+    return true
+  end
+  local existing = active[win]
+  if existing then
+    local stale = {}
+    for slot, p in pairs(existing) do
+      if not desired[slot] or p.buf ~= buf then
+        stale[#stale + 1] = slot
+      end
+    end
+    for _, slot in ipairs(stale) do
+      M.clear(win, slot)
+    end
+  end
+  if #ordered == 1 and ordered[1].slot == 'primary' then
+    local f = ordered[1]
+    return M.show(win, buf, f.path, f.top, f.height, f.png)
+  end
+  local all_ok, last_err = true, nil
+  for _, f in ipairs(ordered) do
+    local ok, err = M.show_slot(win, f.slot, buf, f.path, f.top, f.height, f.png)
+    if not ok then
+      all_ok, last_err = false, err
+    end
+  end
+  return all_ok, last_err
 end
 
 return M

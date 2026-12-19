@@ -46,9 +46,10 @@ function M.remember(s)
   end
   local sel = s.selected
   s.memory.last = s.group.id
+  local keep = sel and (sel.kind == 'task' or sel.kind == 'chat' or sel.kind == 'group')
   s.memory.groups[s.group.id] = {
     tab = s.tab,
-    selected = sel and sel.kind ~= 'file' and sel.kind ~= 'card' and { kind = sel.kind, id = sel.id } or nil,
+    selected = keep and { kind = sel.kind, id = sel.id } or nil,
   }
 end
 
@@ -94,6 +95,22 @@ function M.compute(s)
   s.tabs = jobs and { 'Pending', 'Applied', 'Review', 'Tasks', 'Agents', 'Files', 'Blocked', 'Closed', 'All' }
     or { 'Open', 'Review', 'Agents', 'Files', 'Closed', 'All', 'Blocked' }
   require('compos.dashboard').extend(s, bins)
+  bins.Overview = {}
+  bins.Graph = {}
+  if jobs then
+    table.insert(s.tabs, 'Overview')
+    table.insert(s.tabs, 'Graph')
+  else
+    table.insert(s.tabs, 1, 'Overview')
+    local research_idx
+    for i, name in ipairs(s.tabs) do
+      if name == 'Research' then
+        research_idx = i
+        break
+      end
+    end
+    table.insert(s.tabs, (research_idx or 1) + 1, 'Graph')
+  end
   if s.narrow or #s.groups == 0 then
     table.insert(s.tabs, 1, 'Projects')
   end
@@ -107,6 +124,10 @@ function M.compute(s)
   s.counts.NeedsYou = s.inbox_count or 0
   s.counts.Inbox = #(s.inbox_rows or {})
   local q = s.filter:lower()
+  if s.tab == 'Overview' or s.tab == 'Graph' then
+    s.rows = {}
+    return
+  end
   if s.tab == 'Files' then
     s.rows = require('compos.file_tree').visible(s.files, q)
     return

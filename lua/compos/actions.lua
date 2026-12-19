@@ -121,6 +121,9 @@ function M.on_cursor(s, pane)
     if s.composing then
       s:hide_compose()
     end
+    if s.tab == 'Graph' and (e.kind == 'entity' or e.kind == 'claim' or e.kind == 'bridge') then
+      s.graph_focus = e.id
+    end
     s:select(e)
     s:render()
   end
@@ -222,15 +225,79 @@ local function enter(s, pane)
   if not e then
     return
   end
+  if e.kind == 'all_ops' then
+    s.all_ops = true
+    s.selected = nil
+    return s:change_tab('Overview')
+  end
   if e.kind == 'group' then
     for _, g in ipairs(s.groups) do
       if g.id == e.id then
+        s.all_ops = nil
         return s:switch(g)
       end
     end
   end
-  if e.kind == 'chat' and pane == 'rail' then
-    return open_chat(s, e.id)
+  if e.kind == 'inbox_jump' then
+    s.inbox_pick = e.id
+    return inbox.focus(s)
+  end
+  if e.kind == 'meeting_jump' then
+    if vim.tbl_contains(s.tabs, 'Meetings') then
+      return s:change_tab('Meetings', { kind = 'card', id = e.id })
+    end
+    return
+  end
+  if e.kind == 'report_jump' then
+    if vim.tbl_contains(s.tabs, 'Research') then
+      return s:change_tab('Research', { kind = 'card', id = e.id })
+    end
+    return
+  end
+  if e.kind == 'artifact' then
+    return s:change_tab('Files', { kind = 'file', id = e.id })
+  end
+  if e.kind == 'chat' then
+    s.active_chat_id = e.id
+    if pane == 'board' and s.tab == 'Overview' then
+      s:select(e)
+      s:render()
+      return focus_detail(s)
+    end
+    if pane == 'rail' then
+      return open_chat(s, e.id)
+    end
+  end
+  if e.kind == 'claim' and s.tab == 'Overview' then
+    if e.report and vim.tbl_contains(s.tabs, 'Research') then
+      return s:change_tab('Research', { kind = 'card', id = e.report })
+    end
+    s.graph_focus = e.id
+    return s:change_tab('Graph')
+  end
+  if e.kind == 'bridge' then
+    s.graph_focus = e.target or e.id
+    return s:change_tab('Graph')
+  end
+  if e.kind == 'matrix_row' and s.tab == 'Graph' then
+    if s.matrix_diff_id == e.id then
+      s.matrix_diff_id = nil
+    else
+      s.matrix_diff_id = e.id
+    end
+    return s:draw('board')
+  end
+  if e.kind == 'entity' and s.tab == 'Graph' then
+    s.graph_focus = e.id
+    s:draw('board')
+    return s:sync_graph()
+  end
+  if e.kind == 'task' and s.tab == 'Overview' then
+    for _, t in ipairs(s.tasks or {}) do
+      if t.id == e.id then
+        return s:change_tab(jobs.bucket(t, s.jobs), { kind = 'task', id = t.id })
+      end
+    end
   end
   if e.kind == 'file' then
     return edit(s)
@@ -371,13 +438,39 @@ function M.folder(s, dir)
   end, { default = default })
 end
 
+local function cockpit_context(s)
+  local sel = s.selected
+  if not sel or not s.intel or not s.intel.by_id then
+    return ''
+  end
+  local node = s.intel.by_id[sel.id]
+  if not node then
+    return ''
+  end
+  if sel.kind == 'claim' then
+    return 'About claim: ' .. view_text.fit(view_text.clean(node.text), 200) .. '\n'
+  elseif sel.kind == 'bridge' then
+    return 'About entity bridge: ' .. view_text.fit(view_text.clean(node.label or node.name), 160) .. '\n'
+  elseif sel.kind == 'entity' then
+    return 'About entity: ' .. view_text.fit(view_text.clean(node.name), 160) .. '\n'
+  end
+  return ''
+end
+
 local function compose(s, kind, topic)
   if not need_group(s) then
     return
   end
   local t, chat, file = s.task, s.chat, s.file
   local initial, title, id, task_id = ''
-  if kind == 'ask' and (s.busy or not s.selected or (s.tab == 'Agents' and not chat)) then
+  local on_cockpit = s.tab == 'Overview' or s.tab == 'Graph'
+  if kind == 'ask' and on_cockpit and not chat and not t and not s.card then
+    kind = 'new'
+    initial = cockpit_context(s)
+  end
+  if
+    kind == 'ask' and (s.busy or (not on_cockpit and not s.selected) or (s.tab == 'Agents' and not chat))
+  then
     return s:message('Select a loaded task or chat before replying.', true)
   end
   local question = kind == 'ask' and questions.current(s) or nil
@@ -391,6 +484,33 @@ local function compose(s, kind, topic)
     title = 'Research · ' .. view_text.fit(topic, 65)
     key = key .. '/' .. vim.fn.sha256(topic)
     initial = require('compos.research').draft(topic)
+  elseif kind == 'redteam' then
+    local research = require('compos.research')
+    if type(research.redteam_draft) ~= 'function' then
+      return s:message('Red-team draft generator unavailable.', true)
+    end
+    local ok, text = pcall(research.redteam_draft, topic.report, topic.claim)
+    if not ok then
+      return s:message('Could not build red-team draft.', true)
+    end
+    initial = text
+    local label = topic.claim and (topic.claim.text or topic.claim.id)
+      or (topic.report and topic.report.title)
+      or 'claim'
+    title = 'Red-team · ' .. view_text.fit(view_text.clean(label), 60)
+    key = key .. '/' .. vim.fn.sha256(initial)
+  elseif kind == 'dossier' then
+    local research = require('compos.research')
+    if type(research.dossier_draft) ~= 'function' then
+      return s:message('Dossier draft generator unavailable.', true)
+    end
+    local ok, text = pcall(research.dossier_draft, topic.name, topic.org, topic.context)
+    if not ok then
+      return s:message('Could not build dossier draft.', true)
+    end
+    initial = text
+    title = 'Dossier · ' .. view_text.fit(view_text.clean(topic.name or 'Target'), 60)
+    key = key .. '/' .. vim.fn.sha256(initial)
   elseif kind == 'fill' then
     t = ensure_task(s)
     if not t then
@@ -421,6 +541,9 @@ local function compose(s, kind, topic)
       end
       id = chat.id
       title = chat.title
+      if on_cockpit then
+        initial = cockpit_context(s)
+      end
       -- A direct follow-up after an agent restart still needs the job's
       -- current instructions and recorded answers. Never guess between jobs.
       for _, row in ipairs(s.tasks) do
@@ -500,9 +623,15 @@ local function compose(s, kind, topic)
     title = title,
     generated = s.card and kind == 'ask' and initial or nil,
     expected_state = task_id and t.state,
-    anchor = kind ~= 'new' and kind ~= 'search' and kind ~= 'research' and s.selected and vim.deepcopy(
-      s.selected
-    ) or nil,
+    anchor = kind ~= 'new'
+        and kind ~= 'search'
+        and kind ~= 'research'
+        and kind ~= 'redteam'
+        and kind ~= 'dossier'
+        and not on_cockpit
+        and s.selected
+        and vim.deepcopy(s.selected)
+      or nil,
   }
   s.composing = true
   layout.resize(s)
@@ -829,6 +958,10 @@ local function back(s, pane)
   if pane == 'composer' then
     return s:hide_compose()
   end
+  if s.zoom then
+    layout.set_zoom(s, nil)
+    return s:render()
+  end
   if pane == 'inbox' then
     s.inbox_open = false
     layout.focus(s, 'board')
@@ -855,6 +988,16 @@ local function back(s, pane)
 end
 
 local function cycle(s, pane, delta)
+  if s.zoom and s.zoom ~= 'pair' and pane ~= 'composer' then
+    local order = { 'rail', 'inbox', 'board', 'detail' }
+    for i, p in ipairs(order) do
+      if p == s.zoom then
+        local nxt = order[(i - 1 + delta) % #order + 1]
+        layout.set_zoom(s, nxt)
+        return s:render()
+      end
+    end
+  end
   if pane == 'board' and delta == 1 and s.tab == 'Files' and s.small and not s.composing then
     return focus_detail(s)
   end
@@ -880,6 +1023,220 @@ local function switch(s, delta)
   end
 end
 
+local function ensure_intel(s)
+  if s.intel and s.intel.by_id then
+    return s.intel
+  end
+  local ok_intel, intel = pcall(require, 'compos.intel')
+  if not ok_intel or type(intel.build) ~= 'function' then
+    return
+  end
+  local ok_build, built = pcall(intel.build, s)
+  if ok_build then
+    s.intel = built
+    return built
+  end
+end
+
+local function cycle_chat(s, delta)
+  local list = s.chats or {}
+  if #list == 0 then
+    return s:message('No chats in this workspace.')
+  end
+  local cur_id = s.active_chat_id or (s.chat and s.chat.id)
+  local idx = 1
+  for i, c in ipairs(list) do
+    if c.id == cur_id then
+      idx = i
+      break
+    end
+  end
+  local nxt = list[(idx - 1 + delta) % #list + 1]
+  s.active_chat_id = nxt.id
+  if s.tab == 'Agents' then
+    s:select({ kind = 'chat', id = nxt.id })
+    s:render()
+  elseif s.tab == 'Overview' or s.tab == 'Graph' or s.chat_pinned then
+    s:apply_chat(nxt, not s.chat or s.chat.id ~= nxt.id)
+    s:draw('board')
+    s:draw('detail')
+    layout.status(s)
+  else
+    s:message('Active chat: ' .. view_text.clean(nxt.title or nxt.id))
+  end
+end
+
+local function active_figures(s)
+  if s.tab == 'Research' and s.card then
+    local ok, research = pcall(require, 'compos.research')
+    if ok and type(research.figures) == 'function' then
+      return research.figures(s.card)
+    end
+    return {}
+  end
+  local ok, overview = pcall(require, 'compos.overview')
+  if ok and type(overview.figures) == 'function' then
+    return overview.figures(s)
+  end
+  return {}
+end
+
+local function cycle_figure(s, delta)
+  local figs = active_figures(s)
+  if #figs == 0 then
+    return s:message('No figures available.')
+  end
+  s.pinned_visual = nil
+  s.figure_idx = ((tonumber(s.figure_idx) or 1) - 1 + delta) % #figs + 1
+  s:render()
+end
+
+local function toggle_pin_visual(s)
+  if not s.group then
+    return
+  end
+  if s.tab == 'Overview' and s.pinned_visual then
+    s.pinned_visual = nil
+    s.notice = 'Visual unpinned from Overview'
+    return s:render()
+  end
+  local path, caption, report, title
+  if s.tab == 'Files' and s.file and require('compos.research').raster(s.file.path) then
+    path, caption, title = s.file.path, s.file.name, s.file.name
+  else
+    local figs = active_figures(s)
+    if #figs > 0 then
+      local idx = ((tonumber(s.figure_idx) or 1) - 1) % #figs + 1
+      local fig = figs[idx]
+      path, caption, report, title = fig.path, fig.caption, fig.report, fig.title
+    end
+  end
+  if not path then
+    return s:message('No local image to pin.')
+  end
+  if files.resolve(s.group, path) ~= path then
+    return s:message('Image is outside this workspace.', true)
+  end
+  if s.pinned_visual and s.pinned_visual.path == path and s.pinned_visual.group == s.group.id then
+    s.pinned_visual = nil
+    s.notice = 'Visual unpinned from Overview'
+  else
+    s.pinned_visual = {
+      group = s.group.id,
+      path = path,
+      caption = caption,
+      report = report,
+      title = title,
+    }
+    s.notice = 'Pinned to Overview Visual Intel'
+  end
+  s:render()
+end
+
+local function open_hover(s)
+  local index = ensure_intel(s)
+  if not index then
+    return s:message('Intelligence index unavailable.', true)
+  end
+  local intel = require('compos.intel')
+  local sel = s.selected
+  local id
+  if sel and index.by_id[sel.id] then
+    id = sel.id
+  elseif s.card and s.card.kind == 'report' and index.by_id['report:' .. s.card.id] then
+    id = 'report:' .. s.card.id
+  elseif s.graph_focus and index.by_id[s.graph_focus] then
+    id = s.graph_focus
+  elseif type(intel.default_focus) == 'function' then
+    id = intel.default_focus(index)
+  end
+  local lines, title = intel.hover_lines(index, id)
+  layout.popup(lines, ' ' .. view_text.clean(title or 'Dossier') .. ' ')
+end
+
+local function start_redteam(s)
+  local index = ensure_intel(s)
+  local sel = s.selected
+  local report_row, claim_obj
+  local function find_report(id)
+    for _, r in ipairs(s.reports or {}) do
+      if r.id == id then
+        return r
+      end
+    end
+  end
+  if sel and sel.kind == 'claim' and index and index.by_id[sel.id] then
+    claim_obj = index.by_id[sel.id]
+    report_row = find_report(claim_obj.report)
+  elseif sel and sel.kind == 'matrix_row' and index and index.matrix then
+    for _, r in ipairs(index.matrix.rows or {}) do
+      if r.id == sel.id then
+        claim_obj = { text = r.claim }
+        report_row = find_report(r.report)
+        break
+      end
+    end
+  elseif s.card and s.card.kind == 'report' then
+    report_row = s.card
+  elseif s.reports and s.reports[1] then
+    report_row = s.reports[1]
+  end
+  if not claim_obj and report_row and type(report_row.claims) == 'table' then
+    for _, c in ipairs(report_row.claims) do
+      if c.status == 'disputed' then
+        claim_obj = c
+        break
+      end
+    end
+    claim_obj = claim_obj or report_row.claims[1]
+  end
+  if not report_row and not claim_obj then
+    return s:message('Select a report or claim to red-team.', true)
+  end
+  compose(s, 'redteam', { report = report_row, claim = claim_obj })
+end
+
+local function start_dossier(s)
+  local index = ensure_intel(s)
+  local sel = s.selected
+  local name, org, context
+  if sel and (sel.kind == 'entity' or sel.kind == 'bridge') and index and index.by_id[sel.id] then
+    local node = index.by_id[sel.id]
+    if node.kind == 'bridge' then
+      node = index.by_id[node.a] or node
+    end
+    name, org, context = node.name, node.org, node.summary
+  elseif s.card and (s.card.kind == 'person' or s.card.kind == 'match') then
+    name = s.card.title
+    org = s.card.profile and s.card.profile.organization or nil
+    context = 'Reviewed profile dossier'
+  elseif s.card and s.card.kind == 'event' then
+    local guest = s.card.guests and s.card.guests[1]
+    if guest then
+      name, org, context = guest.name, guest.organization, 'Meeting prep dossier'
+    end
+  elseif s.task then
+    name, context = s.task.title, s.task.project
+  end
+  if not name or vim.trim(name) == '' then
+    return ask(s, 'OSINT dossier target:', function(v)
+      compose(s, 'dossier', { name = v })
+    end)
+  end
+  compose(s, 'dossier', { name = name, org = org, context = context })
+end
+
+local function switch_tab_or_zoom(s, i)
+  if s.zoom and i >= 1 and i <= 4 then
+    local target = ({ 'rail', 'inbox', 'board', 'detail' })[i]
+    layout.set_zoom(s, target)
+    return s:render()
+  end
+  if s.tabs[i] then
+    s:change_tab(s.tabs[i])
+  end
+end
+
 function M.maps(s, b, pane)
   local function map(key, fn, label, mode)
     vim.keymap.set(
@@ -902,6 +1259,49 @@ function M.maps(s, b, pane)
   map('?', function()
     layout.popup(require('compos.help'))
   end, 'help')
+  if pane ~= 'composer' then
+    -- Keep detail's z mapping non-nowait so za (toggle tool result) still fires.
+    vim.keymap.set('n', 'z', function()
+      layout.toggle_zoom(s)
+      s:render()
+    end, { buffer = b, silent = true, nowait = pane ~= 'detail', desc = 'Compos toggle zoom' })
+    map('<C-w>z', function()
+      layout.toggle_zoom(s)
+      s:render()
+    end, 'toggle zoom')
+    map('Z', function()
+      layout.toggle_zoom(s, 'pair')
+      s:render()
+    end, 'split-focus zoom')
+    map('gO', function()
+      if s.group then
+        s.all_ops = nil
+        s:change_tab('Overview')
+      end
+    end, 'overview dashboard')
+    map('gG', function()
+      if s.group then
+        s.all_ops = nil
+        s:change_tab('Graph')
+      end
+    end, 'ontology graph')
+    map('gA', function()
+      if s.all_ops then
+        s.all_ops = nil
+        s.selected = nil
+        s:change_tab('Overview')
+      else
+        s.all_ops = true
+        s.selected = nil
+        s:change_tab('Overview')
+      end
+    end, 'ALL OPS global view')
+    map('gp', function()
+      s.chat_pinned = not s.chat_pinned
+      s.notice = s.chat_pinned and 'Chat pinned to right pane' or 'Chat unpinned'
+      s:render()
+    end, 'pin or unpin chat')
+  end
   if pane == 'inbox' then
     map('<CR>', function()
       inbox.visit(s)
@@ -979,6 +1379,12 @@ function M.maps(s, b, pane)
   map(']t', function()
     switch(s, 1)
   end, 'next view')
+  map('[a', function()
+    cycle_chat(s, -1)
+  end, 'previous chat')
+  map(']a', function()
+    cycle_chat(s, 1)
+  end, 'next chat')
   if pane == 'board' then
     for _, key in ipairs({ 'h', 'l', 'H' }) do
       map(key, function()
@@ -1009,17 +1415,44 @@ function M.maps(s, b, pane)
     map('za', function()
       toggle_tool(s)
     end, 'toggle tool result')
+    -- Keep native numeric counts (e.g. 2l, 3h) when not zoomed; switch zoomed pane when zoomed.
+    for i = 1, 4 do
+      local target = ({ 'rail', 'inbox', 'board', 'detail' })[i]
+      vim.keymap.set('n', tostring(i), function()
+        if s.zoom then
+          vim.schedule(function()
+            if s:active() and s.zoom then
+              layout.set_zoom(s, target)
+              s:render()
+            end
+          end)
+          return '<Ignore>'
+        end
+        return tostring(i)
+      end, { buffer = b, expr = true, silent = true, desc = 'Compos zoomed pane ' .. i })
+    end
   else
     -- The detail pane keeps native numeric counts, e.g. 3l.
     for i = 1, 9 do
       map(tostring(i), function()
-        if s.tabs[i] then
-          s:change_tab(s.tabs[i])
-        end
+        switch_tab_or_zoom(s, i)
       end, 'tab ' .. i)
     end
     for key, step in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1, G = 1, gg = -1 }) do
       map(key, function()
+        if
+          key == 'G'
+          and pane == 'board'
+          and (
+            s.tab == 'Overview'
+            or s.tab == 'Graph'
+            or s.tab == 'Meetings'
+            or s.tab == 'People'
+            or (s.jobs and vim.tbl_contains({ 'Pending', 'Review', 'Applied', 'Blocked' }, s.tab))
+          )
+        then
+          return start_dossier(s)
+        end
         move(s, pane, step, key == 'G' or key == 'gg')
       end, 'navigate')
     end
@@ -1169,9 +1602,17 @@ function M.view_maps(s, b, pane)
     return
   end
   local prev = vim.b[b].compos_context or ''
-  local tab = (dashboard.is_view(s.tab) or s.tab == 'Files') and s.tab or ''
+  local is_cockpit = s.tab == 'Overview' or s.tab == 'Graph'
+  local tab = (dashboard.is_view(s.tab) or s.tab == 'Files' or is_cockpit) and s.tab or ''
   local document = tab == 'Files' and require('compos.documents').kind(s.file)
-  local context = document and 'Files/document' or tab
+  local is_image = tab == 'Files' and s.file and require('compos.research').raster(s.file.path)
+  local context = document and 'Files/document'
+    or is_image and 'Files/image'
+    or (s.jobs and vim.tbl_contains({ 'Pending', 'Review', 'Applied', 'Blocked' }, s.tab) and 'Jobs')
+    or tab
+  if pane == 'detail' and s.chat then
+    context = context .. '/chat'
+  end
   if prev == context then
     return
   end
@@ -1183,7 +1624,7 @@ function M.view_maps(s, b, pane)
     vim.keymap.set('n', k, f, { buffer = b, silent = true, nowait = true, desc = 'Compos ' .. desc })
     keys[#keys + 1] = k
   end
-  if tab ~= '' then
+  if tab ~= '' and not is_cockpit then
     bind('gx', function()
       dashboard.links(s)
     end, 'open source')
@@ -1194,6 +1635,34 @@ function M.view_maps(s, b, pane)
         require('compos.documents').navigate(s, delta * vim.v.count1)
       end, delta == 0 and 'toggle page and text' or 'turn page')
     end
+  end
+  if is_image or tab == 'Overview' or tab == 'Research' then
+    bind('P', function()
+      toggle_pin_visual(s)
+    end, 'pin or unpin visual')
+  end
+  if tab == 'Overview' or tab == 'Research' or tab == 'Graph' then
+    bind('[f', function()
+      cycle_figure(s, -1)
+    end, 'previous figure')
+    bind(']f', function()
+      cycle_figure(s, 1)
+    end, 'next figure')
+    bind('K', function()
+      open_hover(s)
+    end, 'entity or claim dossier')
+    bind('X', function()
+      start_redteam(s)
+    end, 'red-team research draft')
+  end
+  if
+    pane == 'detail'
+    and not s.chat
+    and (tab == 'Overview' or tab == 'Graph' or tab == 'Meetings' or tab == 'People' or context == 'Jobs')
+  then
+    bind('G', function()
+      start_dossier(s)
+    end, 'target OSINT dossier draft')
   end
   if tab == 'Research' then
     bind('D', function()

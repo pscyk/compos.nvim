@@ -44,27 +44,63 @@ local function title(c)
   return name == '' and 'Chat' or name
 end
 
+local function chat_index(s)
+  local chats = s.chats
+  if type(chats) ~= 'table' or #chats < 2 or not s.chat then
+    return ''
+  end
+  for i, row in ipairs(chats) do
+    if row.id == s.chat.id then
+      return (' [%d/%d]'):format(i, #chats)
+    end
+  end
+  return ''
+end
+
 function M.header(s, width)
   local c, level = s.chat, M.level(s)
   local short = width < 40
   local room = width - (short and 9 or 20)
+  local pin = s.chat_pinned and (short and '★ ' or '★ ') or ''
+  local pin_w = text.width(pin)
+  local zoom_pill = s.zoom == 'detail' and width >= 46 and '%#ComposZoomPillActive# ZOOM·z %#ComposStatus#'
+    or ''
+  local zoom_w = zoom_pill ~= '' and (text.width(' ZOOM·z ') + 1) or 0
+  local switcher = width >= 52 and chat_index(s) or ''
+  local switcher_w = text.width(switcher)
   local status = text.clean(c.state)
   local turns = c.turns and (' · ' .. c.turns .. (c.turns == 1 and ' turn' or ' turns')) or ''
-  if room < #status + #turns + 19 then
+  local budget = room - pin_w - zoom_w - switcher_w
+  if budget < #status + text.width(turns) + 16 then
     turns = ''
   end
-  if room < #status + 14 then
+  if budget < #status + 12 then
     status = ''
   end
   local ink = (status == 'blocked' or status == 'failed') and '%#ComposBarAlert#' or key
-  local name = text.fit(title(c), math.max(0, room - text.width(turns) - #status - 5))
-  local line = { value, ' ', literal(name), dim, turns, '%=', ink, literal(status), '  ' }
+  local name = text.fit(title(c), math.max(0, budget - text.width(turns) - #status - 5))
+  local line = {
+    value,
+    ' ',
+    pin ~= '' and (key .. pin .. value) or '',
+    literal(name),
+    dim,
+    literal(switcher),
+    turns,
+    '%=',
+    ink,
+    literal(status),
+    '  ',
+  }
   for i, mode in ipairs(M.levels) do
     local label = short and mode:sub(1, 1) or mode
     table.insert(
       line,
       '%' .. i .. '@v:lua.ComposChatViewClick@' .. (level == mode and active or dim) .. ' ' .. label .. ' %X'
     )
+  end
+  if zoom_pill ~= '' then
+    table.insert(line, ' ' .. zoom_pill)
   end
   return table.concat(line)
 end
@@ -81,39 +117,40 @@ end
 
 function M.footer(s, width)
   local c = s.chat
-  local model = c.model or (c.default_model and c.default_model .. ' (default)') or 'unreported'
-  local lane = c.connector
-  local remaining = width - 6
+  local model = text.clean(c.model or (c.default_model and c.default_model .. ' (default)') or 'unreported')
+  local lane = c.connector and text.clean(c.connector) or nil
+  local remaining = width - 7
   local function field(label, data, color)
     if not data or data == '' then
       return
     end
     data = text.clean(data)
-    local cells = text.width(label .. data) + 2
+    local cells = text.width(label .. data) + 1
     if cells <= remaining then
       remaining = remaining - cells
-      return dim .. ' ' .. label .. (color or value) .. literal(data) .. ' '
+      return dim .. label .. (color or value) .. literal(data) .. ' '
     end
   end
   -- Reserve space for the actual connector before optional fields.
-  local llm = field('LLM ', model) or field('', text.fit(model, math.max(0, remaining - 2)))
+  local llm = field('LLM ', model) or field('', text.fit(model, math.max(0, remaining - 1)))
   local connector = field('LANE ', lane, key) or field('', lane, key)
   local effort = field('', c.effort)
   local position
-  if remaining >= 15 then
-    position = dim .. ' L%l:C%v %P '
-    remaining = remaining - 15
+  if remaining >= 12 then
+    position = dim .. 'L%l:C%v %P '
+    remaining = remaining - 12
   end
   local bytes = c.bytes and field('', size(c.bytes))
   local path = c.cwd or (s.group and s.group.dir)
   local cwd
-  if path and path ~= '' and remaining >= 15 then
-    cwd = field('', text.fit(vim.fn.fnamemodify(path, ':~'), remaining - 2), dim)
+  if path and path ~= '' and remaining >= 14 then
+    cwd = field('', text.fit(text.clean(vim.fn.fnamemodify(path, ':~')), remaining - 1), dim)
   end
   return table.concat({
     active,
     ' CHAT ',
     value,
+    ' ',
     cwd or '',
     llm or '',
     effort or '',

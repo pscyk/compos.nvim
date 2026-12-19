@@ -43,6 +43,18 @@ A report needs a title and summary. This is a small example showing optional fie
 
 Use relative file paths under the workspace. A source can have a public HTTPS `url` instead of `path`. Reports are data and cannot run scripts. Keep JSON files below 256 KiB. Keep longer prose in the article. Choose **gx** to open a trusted local HTML lab in the system browser. Its JavaScript executes there. A desktop Compos user can edit a trusted HTML file with `M-x html-edit`. Edits in that mode save automatically.
 
+### Optional OSINT intelligence fields
+
+Reports may include bounded optional fields that feed both the Research detail view and the **Graph** / **Overview** tabs (every field is optional and validated independently):
+
+- `claims` (max 40): `{ id, text, confidence (0..1), status ("verified"|"disputed"|"unverified"), sources[], counter }`
+- `entities` (max 60): `{ name, kind ("person"|"org"|"repo"|"paper"|"asset"|"topic"|"location"), role, org, summary, links[] }` (public HTTPS URLs or workspace-relative paths only)
+- `timeline` (max 40): `{ date, event, source }`
+- `figures` (max 12): `{ path, caption }` (workspace-relative PNG/JPEG, merged after legacy `image`/`caption`; cycle with **[f** / **]f** and pin with **P**)
+- `matrix`: `{ sources[] (max 8), rows[] (max 30 of { claim, cells[], diff }) }` where cells are `"yes"|"no"|"partial"|"unknown"` and `diff` holds `{ left_title, left_quote, right_title, right_quote }`
+
+Use **K** for a floating mini-dossier, **X** to draft a red-team counter-evidence brief, and **G** (outside a docked chat transcript) to draft a target OSINT dossier brief. The **Graph** tab renders an offline, script-free SVG link-analysis graph with `html-preview` when available and a Unicode fallback otherwise.
+
 [Compos Chart](https://github.com/compos-dev/compos-chart) produces SVG. Export the chart as PNG or JPEG for an inline report. Local images in Files use the same [image renderer](MEDIA.md). No remote downloads are required to read a report. Research data stays in its workspace, independent of the model session.
 
 ## Meetings and People

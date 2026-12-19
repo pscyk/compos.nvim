@@ -64,6 +64,8 @@ local rows = [[
             'connector (buffer-local-value 'agent-connector b)
             'model (buffer-local-value 'agent-model b)
             'effort (buffer-local-value 'agent-effort b)
+            'companion (and (boundp 'buffer-relation) (buffer-relation b 'companion))
+            'linked (and (boundp 'buffer-relation) (buffer-relation b 'linked))
             'task_id (or (task-id id)
                          (let ((key (buffer-local-value 'nvim-task-id b)))
                            (and key (find (lambda (t) (equal? key (plist-get t 'id))) tasks) key)))))))

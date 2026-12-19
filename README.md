@@ -35,6 +35,16 @@ With Compos running, the optional menu bar indicator displays a quiet nine-secon
 
 Run `./scripts/install-alerts.sh` with the macOS command line tools installed. Then add `(load "inbox/alerts.scm")` after the packages in `~/.compos/init.scm` and load that file in Compos. The helper starts when there is an outstanding request and exits when the count reaches zero. It uses the same task and question data as the pane. It installs no background service.
 
+## Command cockpit & focus zoom
+
+Run `:Compos` (or `:ComposOverview`) to open the **Overview** dashboard: a Retina 2× tactical Bento HUD (rendered offline via `html-preview` with 4 KPI cards, a live curved-edge mini entity graph, and either a framed local image capture or pipeline & top-org/domain bars) above a compact action deck and a docked right-hand chat pane. Run `:ComposOverview all` (or press **gA**) for the **ALL OPS** global command view.
+
+- **Focus zoom:** Press **z** (or **Ctrl+W z** / `:ComposFocus [pane]`) to maximize the current pane with live telemetry pills in the winbar (**1–4** swap maximized panes while zoomed; **z** restores). Press **Z** for split-focus (`board` + `detail` side by side).
+- **Persistent chat:** Press **gp** to pin or unpin the active workspace chat in the right pane across all tabs, and **[a** / **]a** to cycle workspace chats.
+- **Ontology Graph & Matrix:** Press **gG** to open the **Graph** tab (Retina 2× curved-edge SVG link-analysis graph mining orgs, domains, agents, `companion`/`linked` artifacts, blockers, reports, and claims — or a 2D Unicode fallback — plus 2-hop inspector, entity directory, cross-surface bridges, and Evidence Matrix with inline quote diffs on **Enter**).
+- **Rex & preview:** `media.lua` auto-detects Rex (`TERM_PROGRAM=rex`, `REX_BLOCK`, `REX_SESSION`), Ghostty, and Kitty with up to `2560×1800` Kitty snapshots. `./scripts/preview.sh` auto-compiles and caches `html-preview` under `${XDG_CACHE_HOME:-~/.cache}/compos.nvim/html-preview` and launches straight into `:ComposOverview`.
+- **OSINT actions:** **[f** / **]f** cycles figures, **P** pins or unpins the active figure on Overview (keeping **P** page/text toggle for HTML and PDF previews), **K** opens a floating entity or claim mini-dossier, **X** drafts a red-team counter-evidence brief, and **G** drafts a target OSINT dossier brief (while keeping **G** scroll-to-bottom inside a docked chat transcript).
+
 ## Research and meeting preparation
 
 Run `:ComposResearch` for reports with figures, findings and sources. **D** drafts a new research brief and **gx** opens sources. Run `:ComposMeetings` for the agenda or `:ComposPeople` for profile lookup. **p** searches a public name and optional organization using Exa after confirmation. **A** accepts an exact public URL. **s** reviews a link before saving it. **i** drafts a brief for the selected row.
@@ -160,6 +170,8 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | Command | Result |
 | --- | --- |
 | `:Compos` or `:Compos Reading list` | Resume the dashboard or choose a named workspace |
+| `:ComposOverview [all\|workspace]` | Open the Overview dashboard or **ALL OPS** global command view |
+| `:ComposFocus [rail\|inbox\|board\|detail\|pair\|off]` | Toggle pane maximization or split-focus zoom |
 | `:ComposJobs` | Open the applications queue |
 | `:ComposFolder [directory]` | Reuse the group for a folder or prompt for a name |
 | `:ComposView summary\|info\|log` | Set the active transcript view |
