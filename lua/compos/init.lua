@@ -160,6 +160,24 @@ function M.overview(target)
   M.open(nil, 'Overview')
 end
 
+function M.design(target)
+  local s = client()
+  if s.writing then
+    return vim.notify('A Compos action is still pending', vim.log.levels.WARN)
+  end
+  target = target and vim.trim(target) or ''
+  if s:active() and s.group and target == '' then
+    s.all_ops = nil
+    return require('compos.actions').design(s)
+  end
+  return s:open(target ~= '' and target or nil, 'Overview', function()
+    if s:active() and s.group then
+      s.all_ops = nil
+      require('compos.actions').design(s)
+    end
+  end)
+end
+
 function M.focus(pane)
   if not session or not session:active() then
     return vim.notify('Open :Compos first.', vim.log.levels.INFO)

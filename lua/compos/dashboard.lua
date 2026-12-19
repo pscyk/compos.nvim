@@ -11,14 +11,14 @@ end
 
 function M.leave(s)
   meetings.stop(s.meetings)
-  for _, timer_key in ipairs({ 'graph_timer', 'hud_timer' }) do
+  for _, timer_key in ipairs({ 'graph_timer', 'hud_timer', 'dash_timer' }) do
     if s[timer_key] then
       pcall(s[timer_key].stop, s[timer_key])
       pcall(s[timer_key].close, s[timer_key])
       s[timer_key] = nil
     end
   end
-  for _, cancel_key in ipairs({ 'graph_cancel', 'hud_cancel' }) do
+  for _, cancel_key in ipairs({ 'graph_cancel', 'hud_cancel', 'dash_cancel' }) do
     if s[cancel_key] then
       pcall(s[cancel_key])
       s[cancel_key] = nil
@@ -26,7 +26,10 @@ function M.leave(s)
   end
   s.graph_serial = (s.graph_serial or 0) + 1
   s.hud_serial = (s.hud_serial or 0) + 1
-  s.graph_pending_key, s.hud_pending_key = nil, nil
+  s.dash_serial = (s.dash_serial or 0) + 1
+  s.graph_pending_key, s.hud_pending_key, s.dash_pending_key = nil, nil, nil
+  s.dash_info, s.dash_html, s.dash_md, s.dash_png, s.dash_error = nil, nil, nil, nil, nil
+  s.dash_page, s.dash_pages, s.dash_text_mode, s.dash_staleness = nil, nil, nil, nil
   s.meetings, s.reports, s.report_cache, s.invalid_reports, s.card = nil, nil, nil, nil, nil
   s.intel, s.graph_png, s.hud_png, s.graph_focus, s.matrix_diff_id = nil, nil, nil, nil, nil
   s.pinned_visual, s.figure_idx, s.active_chat_id, s.all_ops, s.files_group = nil, nil, nil, nil, nil

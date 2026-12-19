@@ -480,6 +480,25 @@ local function compose(s, kind, topic)
   end
   if question then
     title = question.question
+  elseif kind == 'design' then
+    local designer = require('compos.designer')
+    local existing = designer.find_chat(s.chats)
+    if existing and (existing.permission or existing.kind == 'permission' or existing.attention) then
+      return s:message('Resolve the pending request in Dashboard Designer first.', true)
+    end
+    if existing and existing.state == 'blocked' then
+      return s:message('Open the question in Dashboard Designer before updating.', true)
+    end
+    if existing and existing.state ~= 'archived' then
+      id = existing.id
+      title = existing.title or 'Dashboard Designer'
+    else
+      id = nil
+      title = 'Dashboard Designer'
+    end
+    pcall(require('compos.cache').export_workspace_cache, s.group, s)
+    initial = designer.design_prompt(s, topic and topic.refresh)
+    key = s.group.id .. '/design/' .. (id or 'new')
   elseif kind == 'research' then
     title = 'Research · ' .. view_text.fit(topic, 65)
     key = key .. '/' .. vim.fn.sha256(topic)
@@ -621,13 +640,14 @@ local function compose(s, kind, topic)
     kind = kind,
     question = question,
     title = title,
-    generated = s.card and kind == 'ask' and initial or nil,
+    generated = (s.card and kind == 'ask' or kind == 'design') and initial or nil,
     expected_state = task_id and t.state,
     anchor = kind ~= 'new'
         and kind ~= 'search'
         and kind ~= 'research'
         and kind ~= 'redteam'
         and kind ~= 'dossier'
+        and kind ~= 'design'
         and not on_cockpit
         and s.selected
         and vim.deepcopy(s.selected)
@@ -820,7 +840,13 @@ local function send(s)
       end
       s:refresh(true, function()
         if not s.composing then
-          open_chat(s, result.id)
+          if d.kind == 'design' and s.tab == 'Overview' then
+            s.active_chat_id = result.id
+            s:select(nil)
+            s:render()
+          else
+            open_chat(s, result.id)
+          end
         end
         s.notice = 'Message ' .. (result.delivery or 'accepted') .. ' · ' .. (result.title or result.id)
       end)
@@ -1226,6 +1252,106 @@ local function start_dossier(s)
   compose(s, 'dossier', { name = name, org = org, context = context })
 end
 
+function M.design(s, refresh)
+  return compose(s, 'design', { refresh = refresh })
+end
+
+local function edit_dashboard(s)
+  local designer = require('compos.designer')
+  local info = s.dash_info or designer.inspect(s.group)
+  local path = info and (info.md_path or info.html_path)
+  if not path then
+    return s:message('No dashboard file yet. Press gD to design one.', true)
+  end
+  local rg = designer.root_group(s.group, path) or s.group
+  files.edit(
+    rg,
+    { path = path },
+    scoped(s, function(err, actual)
+      if err then
+        return s:message(err, true)
+      end
+      files.tabedit(actual)
+    end)
+  )
+end
+
+local function dashboard_links(s)
+  local designer = require('compos.designer')
+  local options = designer.extract_links(s.group, s.dash_html, s.dash_md)
+  if #options == 0 then
+    return s:message('No links in this dashboard.')
+  end
+  vim.ui.select(
+    options,
+    {
+      prompt = 'Open dashboard link',
+      format_item = function(link)
+        local loc = link.url or vim.fn.fnamemodify(link.path, ':~')
+        return view_text.clean(link.title .. '  ·  ' .. loc)
+      end,
+    },
+    scoped(s, function(link)
+      if not link then
+        return
+      end
+      if link.path then
+        local rg = designer.root_group(s.group, link.path)
+        if not rg or files.resolve(rg, link.path) ~= link.path then
+          return s:message('The dashboard file moved.', true)
+        end
+        if link.path:lower():match('%.md$') then
+          return files.edit(
+            rg,
+            { path = link.path },
+            scoped(s, function(err, actual)
+              if err then
+                return s:message(err, true)
+              end
+              files.tabedit(actual)
+            end)
+          )
+        end
+      elseif not tasks.public_link(link.url) then
+        return s:message('Only public HTTPS links can be opened.', true)
+      end
+      local _, err = vim.ui.open(link.path or link.url)
+      if err then
+        s:message(tostring(err), true)
+      end
+    end)
+  )
+end
+
+local function turn_dashboard_page(s, delta)
+  local info = s.dash_info
+  if not info or not info.html_path or s.dash_text_mode then
+    return
+  end
+  local pages = math.max(1, tonumber(s.dash_pages) or (s.dash_png and s.dash_png.pages) or 1)
+  local cur = math.max(1, tonumber(s.dash_page) or 1)
+  local nxt = math.max(1, math.min(pages, cur + delta))
+  if nxt == cur then
+    return
+  end
+  s.dash_page = nxt
+  s:draw('board')
+  s:sync_dashboard()
+end
+
+local function toggle_dashboard_text(s)
+  local info = s.dash_info
+  if not info or not info.html_path then
+    return
+  end
+  s.dash_text_mode = not s.dash_text_mode
+  if layout.valid(s, 'board') then
+    api.nvim_win_set_cursor(s.wins.board, { 1, 0 })
+  end
+  s:draw('board')
+  s:sync_dashboard()
+end
+
 local function switch_tab_or_zoom(s, i)
   if s.zoom and i >= 1 and i <= 4 then
     local target = ({ 'rail', 'inbox', 'board', 'detail' })[i]
@@ -1279,6 +1405,9 @@ function M.maps(s, b, pane)
         s:change_tab('Overview')
       end
     end, 'overview dashboard')
+    map('gD', function()
+      M.design(s)
+    end, 'design AI dashboard')
     map('gG', function()
       if s.group then
         s.all_ops = nil
@@ -1585,6 +1714,9 @@ function M.maps(s, b, pane)
     if s.tab == 'Research' then
       return dashboard.edit(s)
     end
+    if s.tab == 'Overview' and not s.all_ops and s.dash_info then
+      return edit_dashboard(s)
+    end
     edit(s)
   end, 'edit file')
   map('y', function()
@@ -1606,8 +1738,13 @@ function M.view_maps(s, b, pane)
   local tab = (dashboard.is_view(s.tab) or s.tab == 'Files' or is_cockpit) and s.tab or ''
   local document = tab == 'Files' and require('compos.documents').kind(s.file)
   local is_image = tab == 'Files' and s.file and require('compos.research').raster(s.file.path)
+  local has_dash = tab == 'Overview'
+    and not s.all_ops
+    and s.dash_info ~= nil
+    and (s.dash_info.html_path ~= nil or s.dash_info.md_path ~= nil)
   local context = document and 'Files/document'
     or is_image and 'Files/image'
+    or has_dash and 'Overview/dash'
     or (s.jobs and vim.tbl_contains({ 'Pending', 'Review', 'Applied', 'Blocked' }, s.tab) and 'Jobs')
     or tab
   if pane == 'detail' and s.chat then
@@ -1629,6 +1766,20 @@ function M.view_maps(s, b, pane)
       dashboard.links(s)
     end, 'open source')
   end
+  if has_dash and pane == 'board' then
+    bind('gx', function()
+      dashboard_links(s)
+    end, 'open dashboard link')
+    bind('[p', function()
+      turn_dashboard_page(s, -vim.v.count1)
+    end, 'previous dashboard page')
+    bind(']p', function()
+      turn_dashboard_page(s, vim.v.count1)
+    end, 'next dashboard page')
+    bind('P', function()
+      toggle_dashboard_text(s)
+    end, 'toggle dashboard visual and text')
+  end
   if document then
     for key, delta in pairs({ ['[p'] = -1, [']p'] = 1, P = 0 }) do
       bind(key, function()
@@ -1636,7 +1787,7 @@ function M.view_maps(s, b, pane)
       end, delta == 0 and 'toggle page and text' or 'turn page')
     end
   end
-  if is_image or tab == 'Overview' or tab == 'Research' then
+  if is_image or (tab == 'Overview' and not (has_dash and pane == 'board')) or tab == 'Research' then
     bind('P', function()
       toggle_pin_visual(s)
     end, 'pin or unpin visual')

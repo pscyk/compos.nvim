@@ -17,6 +17,9 @@ end, {
   end,
   desc = 'Open the Overview dashboard or ALL OPS command view',
 })
+cmd('ComposDesign', function(c)
+  require('compos').design(c.args)
+end, { nargs = '?', desc = 'Open or update the AI Dashboard Designer draft for this workspace' })
 cmd('ComposFocus', function(c)
   require('compos').focus(c.args)
 end, {

@@ -26,6 +26,12 @@ end
 
 local tmp = assert(uv.fs_mkdtemp(vim.fn.tempname() .. '.XXXXXX'))
 local root = assert(uv.fs_realpath(tmp))
+local cache = require('compos.cache')
+cache.backend = 'sqlite'
+cache.db_path = root .. '/cockpit-cache.sqlite'
+cache.fallback_path = root .. '/cockpit-cache.json'
+cache.socket_key = 'cockpit-test'
+cache.reset_memory()
 local ws1_dir = root .. '/ws1'
 local ws2_dir = root .. '/ws2'
 assert(vim.fn.mkdir(ws1_dir .. '/Research', 'p') == 1)
@@ -340,9 +346,11 @@ assert(api.nvim_win_get_cursor(session.wins.detail)[2] == 4, '2l broke in unzoom
 api.nvim_feedkeys(vim.keycode('3h'), 'mx', false)
 assert(api.nvim_win_get_cursor(session.wins.detail)[2] == 1, '3h broke in unzoomed detail')
 
--- 5. Overview hero cycling [f/]f, P pin/unpin, K popup, X red-team, G dossier.
+-- 5. Overview pre-design launcher, K popup, X red-team, G dossier (figure pin/cycle stays on Research).
 session:change_tab('Overview')
+assert(pane_text('board'):find('AI DASHBOARD DESIGNER', 1, true))
 if has_magick then
+  session:change_tab('Research')
   assert(session.figure_idx == nil or session.figure_idx == 1)
   press('board', ']f')
   assert(session.figure_idx == 2)
@@ -350,8 +358,8 @@ if has_magick then
   assert(session.figure_idx == 1)
   press('board', 'P')
   assert(session.pinned_visual and session.pinned_visual.path == fig1)
-  assert(pane_text('board'):find('PINNED', 1, true))
-  -- Unpinning on Overview always clears the visible pinned visual even when figure_idx differs.
+  session:change_tab('Overview')
+  -- Unpinning on Overview still clears the visible pinned visual even when figure_idx differs.
   session.figure_idx = 2
   press('board', 'P')
   assert(session.pinned_visual == nil)
@@ -588,10 +596,10 @@ do
       end
     end
     assert(found_day1, 'Expected Day-1 workspace image in overview.figures')
-    assert(pane_text('board'):find('diagram.png', 1, true), 'Expected Workspace Artifacts row')
+    assert(pane_text('board'):find('diagram.png', 1, true), 'Expected Research Reports & Artifacts row')
   end
 
-  -- sync_hud debounces, reserves top ~58% slot='hud', and ignores stale callbacks after switch.
+  -- sync_hud debounces on ALL OPS, reserves top ~58% slot='hud', and ignores stale callbacks after switch.
   local saved_ov_render = intel.render_overview_png
   local saved_ov_html = intel.overview_hud_html
   local saved_all_html = intel.all_ops_hud_html
@@ -611,7 +619,9 @@ do
     end
   end
   session:switch(g1, 'Overview')
-  wait('Debounced render_overview_png should fire', function()
+  session.all_ops = true
+  session:sync_graph()
+  wait('Debounced render_overview_png should fire on ALL OPS', function()
     return hud_calls == 1
   end)
   -- Switch workspace cancels pending HUD render cleanly and drops stale callback.

@@ -1,8 +1,10 @@
--- Flagship center dashboard for Overview and global ALL OPS command mode.
--- Snapshot-only and strictly bounded to Neovim display cells (no RPC, no I/O
--- beyond existing workspace containment checks in dashboard_view/media).
+-- Flagship center dashboard for Overview (bespoke AI Dashboard Viewer when
+-- Dashboard/dashboard.html exists, crisp AI Designer Launcher before design)
+-- and global ALL OPS command mode. Snapshot-only and cell-width safe.
 local text = require('compos.view_text')
 local files = require('compos.files')
+local cache = require('compos.cache')
+local designer = require('compos.designer')
 local M = {}
 
 local function present(v)
@@ -92,7 +94,15 @@ function M.hud_height(frame_height)
   return math.max(10, math.min(28, math.floor((tonumber(frame_height) or 30) * 0.58)))
 end
 
-local function reserve_hud(f, png)
+function M.dashboard_height(frame_height)
+  local h = tonumber(frame_height) or 30
+  if h >= 16 then
+    return h - 4
+  end
+  return math.max(4, h - 2)
+end
+
+local function reserve_slot(f, slot, height, png)
   if type(png) ~= 'string' or #png > 16 * 1024 * 1024 or not vim.startswith(png, '\137PNG\r\n\26\n') then
     return false
   end
@@ -100,12 +110,8 @@ local function reserve_hud(f, png)
   if not ok_media or not media.available() then
     return false
   end
-  local height = M.hud_height(f.height)
-  if height >= f.height then
-    height = math.max(4, f.height - 4)
-  end
   local desc = {
-    slot = 'hud',
+    slot = slot,
     path = nil,
     top = #f.lines + 1,
     height = height,
@@ -120,6 +126,14 @@ local function reserve_hud(f, png)
     f:line()
   end
   return true
+end
+
+local function reserve_hud(f, png)
+  local height = M.hud_height(f.height)
+  if height >= f.height then
+    height = math.max(4, f.height - 4)
+  end
+  return reserve_slot(f, 'hud', height, png)
 end
 
 function M.figures(s)
@@ -216,6 +230,139 @@ function M.selected_figure(s)
   end
 end
 
+local function staleness_tag(s)
+  local st = s.dash_staleness
+  if not st then
+    return nil, nil
+  end
+  if st.status == 'stale' then
+    local n = tonumber(st.changes) or 1
+    return ('STALE·%d'):format(n), 'Warn'
+  elseif st.status == 'fresh' then
+    return 'FRESH', 'Mint'
+  end
+  return nil, nil
+end
+
+local function render_markdown_summary(f, s)
+  local md = s.dash_md
+  if not present(md) then
+    f:line({ { 'No Dashboard/dashboard.md yet · Press gD to generate both HTML & Markdown.', 'Muted' } })
+    return
+  end
+  local body = md
+  if present(s.filter) then
+    local needle = s.filter:lower()
+    local kept = {}
+    for _, line in ipairs(vim.split(md, '\n', { plain = true })) do
+      if line:lower():find(needle, 1, true) then
+        kept[#kept + 1] = line
+      end
+    end
+    body = #kept > 0 and table.concat(kept, '\n') or ('No lines match /' .. s.filter)
+  end
+  require('compos.transcript').document(f, body)
+end
+
+local function ai_dashboard_view(f, s)
+  local ws = clean(s.group and s.group.name, 'WORKSPACE'):upper()
+  local info = s.dash_info or {}
+  local has_html = info.html_path ~= nil
+  local page = math.max(1, tonumber(s.dash_page) or 1)
+  local pages = math.max(1, tonumber(s.dash_pages) or (s.dash_png and s.dash_png.pages) or 1)
+  local st_label, st_face = staleness_tag(s)
+  local left = '◉ ' .. ws .. (f.width >= 52 and ' · AI DASHBOARD' or '')
+  local st_prefix = st_label and (st_label .. ' · ') or ''
+  local right
+  if s.dash_text_mode or not has_html then
+    if f.width >= 104 then
+      right = st_prefix .. 'TEXT · P visual · gD update · gx links · e edit · z focus · i tweak'
+    elseif f.width >= 68 then
+      right = st_prefix .. 'TEXT · P visual · gD · gx · e edit'
+    elseif f.width >= 40 then
+      right = st_prefix .. 'TEXT · P visual'
+    else
+      right = st_label or 'TEXT'
+    end
+  else
+    if f.width >= 112 then
+      right = st_prefix
+        .. ('Page %d/%d · [p/]p page · P text · gD refresh · gx links · z focus · i tweak'):format(
+          page,
+          pages
+        )
+    elseif f.width >= 72 then
+      right = st_prefix .. ('Page %d/%d · [p/]p · P · gD · gx'):format(page, pages)
+    elseif f.width >= 48 then
+      right = st_prefix .. ('Page %d/%d · P · gD'):format(page, pages)
+    elseif f.width >= 20 then
+      right = st_prefix .. ('%d/%d'):format(page, pages)
+    end
+  end
+  f:pair({ left, 'PanelHeader' }, right and { right, st_face == 'Warn' and 'Warn' or 'Muted' } or nil)
+  if s.dash_text_mode or not has_html then
+    f:rule()
+    render_markdown_summary(f, s)
+    return
+  end
+  local png = type(s.dash_png) == 'table' and s.dash_png.png or nil
+  local height = M.dashboard_height(f.height)
+  if png and reserve_slot(f, 'dashboard', height, png) then
+    return
+  end
+  f:rule()
+  local ok_media, media = pcall(require, 'compos.media')
+  local media_ok = ok_media and media.available()
+  if not media_ok then
+    f:line({ { 'Text view · terminal image backend unavailable (P toggles mode)', 'Muted' } })
+    f:line()
+    render_markdown_summary(f, s)
+  elseif s.dash_error == 'unavailable' then
+    f:line({ { 'Text view · html-preview helper unavailable (P toggles mode)', 'Muted' } })
+    f:line()
+    render_markdown_summary(f, s)
+  elseif s.dash_error then
+    f:wrap('Dashboard render error: ' .. clean(s.dash_error), 'Warn')
+    if present(s.dash_md) then
+      f:line()
+      render_markdown_summary(f, s)
+    end
+  else
+    f:line({ { 'Rendering Retina 2× AI dashboard… (P for Markdown text)', 'Muted' } })
+    if s.dash_staleness and s.dash_staleness.status == 'stale' then
+      local n = s.dash_staleness.changes or 1
+      f:line({ { ('STALE · %d change(s) since last design · gD to update'):format(n), 'Warn' } })
+    end
+  end
+end
+
+local function designer_launcher(f, s)
+  local ws = clean(s.group and s.group.name, 'this workspace')
+  local dom = designer.domain(s)
+  local badge = dom:upper()
+  f:pair(
+    { '✦ AI DASHBOARD DESIGNER · ' .. ws:upper(), 'PanelHeader' },
+    f.width >= 38 and { 'gD / :ComposDesign', 'Mint' } or { 'gD', 'Mint' }
+  )
+  f:line({
+    { '  Have an LLM design a bespoke, deeply researched dashboard for ', 'Dim' },
+    { ws, 'Title' },
+    f.width >= 56 and { ' [' .. badge .. ']', 'Cyan' } or { '', 'Dim' },
+  })
+  for _, line in ipairs(designer.domain_preview(s)) do
+    f:wrap(line, 'Muted', '  ')
+  end
+  if f.width >= 48 then
+    f:line({
+      { '  gD', 'Mint' },
+      { ' launch draft  ·  ', 'Muted' },
+      { ':ComposDesign', 'Cyan' },
+      { '  ·  ', 'Muted' },
+      { 'Dashboard/dashboard.html auto-reloads', 'Muted' },
+    })
+  end
+end
+
 local function telemetry_strip(f, s, idx)
   local working, waiting, blocked_chat = 0, 0, 0
   for _, c in ipairs(s.chats or {}) do
@@ -304,9 +451,9 @@ local function active_ops(f, s)
     end
     return a.i < b.i
   end)
-  section(f, 'Active Operations', active_n > 0 and (active_n .. ' working') or tostring(#chats))
+  section(f, 'Active Agents', active_n > 0 and (active_n .. ' working') or tostring(#chats))
   if #ranked == 0 then
-    f:line({ { '  No active agents · C to start a chat', 'Muted' } })
+    f:line({ { '  No active agents · C to start a chat · gD to design dashboard', 'Muted' } })
     return
   end
   local limit = math.min(#ranked, 6)
@@ -338,64 +485,12 @@ local function active_ops(f, s)
   end
 end
 
-local function visual_hero(f, s, idx)
-  local hero = M.selected_figure(s)
-  local cards = require('compos.dashboard_view')
-  if not hero then
-    local stats = idx and idx.stats or {}
-    local en, cl, br, co =
-      stats.entities or 0, stats.claims or 0, stats.bridges or 0, stats.contradictions or 0
-    local has_intel = en > 0 or cl > 0
-    section(f, 'Visual Intel', has_intel and 'gG graph' or nil)
-    if has_intel then
-      local function plural(n, one, many)
-        return ('%d %s'):format(n, n == 1 and one or many)
-      end
-      f:line({
-        {
-          ('  %s · %s · %s · %s'):format(
-            plural(en, 'entity', 'entities'),
-            plural(cl, 'claim', 'claims'),
-            plural(br, 'bridge', 'bridges'),
-            plural(co, 'conflict', 'conflicts')
-          ),
-          'Dim',
-        },
-      })
-      f:line({ { '  Press gG to open the Ontology Graph & Evidence Matrix', 'Muted' } })
-    else
-      f:line({ { '  No report figures yet · Press D in Research to generate one', 'Muted' } })
-    end
-    return
-  end
-  local tag
-  if hero.kind == 'pinned' then
-    tag = f.width >= 48 and ('★ PINNED · P unpin · [%d/%d]'):format(hero.idx, hero.total) or '★ PINNED'
-  elseif hero.kind == 'graph' then
-    tag = f.width >= 40 and 'LIVE GRAPH · gG' or 'GRAPH'
-  else
-    tag = f.width >= 52 and ('[%d/%d] · [f/]f · P pin · z zoom'):format(hero.idx, hero.total)
-      or ('[%d/%d]'):format(hero.idx, hero.total)
-  end
-  section(f, 'Visual Intel', tag, hero.kind == 'pinned' and 'Bridge' or 'Muted')
-  if present(hero.title) and f.width >= 24 then
-    f:line({ { '  ' .. clean(hero.title), 'PanelHeader' } })
-  end
-  local caption = hero.caption
-  if not cards.reserve_figure(f, hero.path, caption, s.group, 'primary', hero.png) then
-    if caption then
-      f:wrap(caption, 'Dim', '  ')
-    end
-  end
-end
-
 local function intel_briefing(f, s, idx)
   local claims = idx and idx.claims or {}
   local bridges = idx and idx.bridges or {}
   local hint = f.width >= 46 and 'K dossier · X red-team' or nil
   section(f, 'Intelligence Briefing', hint)
   if #claims == 0 and #bridges == 0 then
-    f:line({ { '  No structured claims or bridges yet · gG for Graph', 'Muted' } })
     return
   end
   local cards = require('compos.dashboard_view')
@@ -458,10 +553,10 @@ local function priority_attention(f, s)
       urgent[#urgent + 1] = t
     end
   end
-  local events = upcoming_meetings(s, 2)
+  local events = upcoming_meetings(s, 3)
   section(
     f,
-    'Priority Attention',
+    'Priority Blockers & Meetings',
     #urgent > 0 and tostring(#urgent) or nil,
     #urgent > 0 and 'Warn' or 'Muted'
   )
@@ -499,7 +594,7 @@ local function priority_attention(f, s)
   end
 end
 
-local function workspace_artifacts(f, s)
+local function workspace_reports_and_files(f, s)
   local rows, seen = {}, {}
   local ok_r, research = pcall(require, 'compos.research')
   local ok_d, documents = pcall(require, 'compos.documents')
@@ -537,8 +632,8 @@ local function workspace_artifacts(f, s)
     return
   end
   f:line()
-  section(f, 'Workspace Artifacts', tostring(#rows))
-  local limit = math.min(#rows, 4)
+  section(f, 'Research Reports & Artifacts', tostring(#rows))
+  local limit = math.min(#rows, 6)
   for i = 1, limit do
     local item = rows[i]
     local is_sel = matches(s.selected, item.kind, item.id)
@@ -555,6 +650,7 @@ end
 local function all_ops(f, s, has_hud)
   local groups = s.groups or {}
   local inbox_rows = s.inbox_rows or {}
+  local dash_map = cache.peek_dashboards()
   local needs, tech = s.inbox_count or 0, math.max(0, #inbox_rows - (s.inbox_count or 0))
   local by_group = {}
   for _, row in ipairs(inbox_rows) do
@@ -592,6 +688,7 @@ local function all_ops(f, s, has_hud)
       local active = s.group and s.group.id == g.id
       local is_sel = matches(s.selected, 'group', g.id)
       local counts = by_group[g.id]
+      local dash_rec = dash_map[g.id]
       local badge
       if counts and (counts.needs > 0 or counts.tech > 0) then
         local bits = {}
@@ -602,6 +699,12 @@ local function all_ops(f, s, has_hud)
           bits[#bits + 1] = counts.tech .. '×'
         end
         badge = { table.concat(bits, ' '), counts.tech > 0 and 'Error' or 'Warn' }
+      elseif active and s.dash_staleness and s.dash_staleness.status == 'stale' and f.width >= 30 then
+        badge = { 'STALE·' .. tostring(s.dash_staleness.changes or 1), 'Warn' }
+      elseif active and s.dash_staleness and s.dash_staleness.status == 'fresh' and f.width >= 28 then
+        badge = { 'FRESH', 'Mint' }
+      elseif dash_rec and f.width >= 30 then
+        badge = { 'AI DASH', 'Cyan' }
       elseif active and f.width >= 26 then
         badge = { 'active', 'Mint' }
       end
@@ -648,57 +751,44 @@ local function all_ops(f, s, has_hud)
   end
   if f.height >= 16 then
     f:line()
-    f:line({ { 'Enter open · gO workspace Overview · gG Graph · gb inbox · z zoom', 'Muted' } })
+    f:line({ { 'Enter open · gD design · gO Overview · gG Graph · gb inbox · z zoom', 'Muted' } })
   end
 end
 
 function M.board(f, s)
-  local hud = type(s.hud_png) == 'table' and s.hud_png or nil
-  local mode_match = hud and (hud.all_ops == nil or hud.all_ops == (s.all_ops == true))
-  local hud_bytes = mode_match and hud.png or nil
-  local has_hud = hud_bytes and reserve_hud(f, hud_bytes) or false
   if s.all_ops then
+    local hud = type(s.hud_png) == 'table' and s.hud_png or nil
+    local mode_match = hud and (hud.all_ops == nil or hud.all_ops == true)
+    local hud_bytes = mode_match and hud.png or nil
+    local has_hud = hud_bytes and reserve_hud(f, hud_bytes) or false
     return all_ops(f, s, has_hud)
   end
-  local idx = s.intel
-  if has_hud then
-    f:line()
+  if s.dash_info and (s.dash_info.html_path or s.dash_info.md_path) then
+    return ai_dashboard_view(f, s)
+  end
+  designer_launcher(f, s)
+  if f.height >= 16 then
+    f:rule()
   else
-    telemetry_strip(f, s, idx)
-    if f.height >= 16 then
-      f:rule()
-    else
-      f:line()
-    end
+    f:line()
   end
+  telemetry_strip(f, s, s.intel)
+  f:line()
   active_ops(f, s)
-  -- Show standalone hero only when HUD PNG is unavailable AND a real raster exists.
-  if not has_hud and M.selected_figure(s) then
-    f:line()
-    visual_hero(f, s, idx)
-  end
-  local urgent = {}
-  for _, t in ipairs(s.tasks or {}) do
-    if t.state == 'blocked' or t.state == 'review' or t.stalled then
-      urgent[#urgent + 1] = t
-    end
-  end
-  local has_attention = #urgent > 0 or #upcoming_meetings(s, 1) > 0
-  if has_attention or not has_hud then
-    f:line()
-    priority_attention(f, s)
-  end
+  f:line()
+  priority_attention(f, s)
+  local idx = s.intel
   local claims = idx and idx.claims or {}
   local bridges = idx and idx.bridges or {}
   if #claims > 0 or #bridges > 0 then
     f:line()
     intel_briefing(f, s, idx)
   end
-  workspace_artifacts(f, s)
+  workspace_reports_and_files(f, s)
   if f.height >= 18 then
     f:line()
     f:line({
-      { 'gG Graph · gp Pin Chat · gA All Ops · [a/]a Chat · [f/]f Fig · z Zoom · ? Keys', 'Muted' },
+      { 'gD Design · gG Graph · gp Pin Chat · gA All Ops · [a/]a Chat · z Zoom · ? Keys', 'Muted' },
     })
   end
 end

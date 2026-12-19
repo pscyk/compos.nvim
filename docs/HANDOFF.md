@@ -35,9 +35,9 @@ export COMPOS_RENDER_MARKDOWN="$HOME/.local/share/nvim/lazy/render-markdown.nvim
 ./scripts/test-daemon.sh
 ```
 
-The preview tests run with basic formatting and again with the optional renderer if `COMPOS_RENDER_MARKDOWN` is set. The document tests exercise late callbacks, selection changes, paging, text and graphics. Install Poppler to include real PDF page extraction. On macOS run `./tests/html-preview.sh` separately with Swift and ImageMagick to check the static renderer, including network isolation and long pages.
+The preview tests run with basic formatting and again with the optional renderer if `COMPOS_RENDER_MARKDOWN` is set. The document tests exercise late callbacks, selection changes, paging, text and graphics. Install Poppler to include real PDF page extraction. On macOS run `./tests/html-preview.sh` separately with Swift and ImageMagick to check the static renderer, including network isolation, long pages, and 4-arg white vs. 5-arg `#RRGGBB` background fills.
 
-The first command suite runs RPC, view, chat view, tool output, lifecycle, intel, OSINT research, cockpit layout, question UI and permission UI tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs the integration suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
+The first command suite runs RPC, view, chat view, tool output, lifecycle, intel, OSINT research, SQLite/JSON dashboard cache (`tests/cache.lua`), AI dashboard designer (`tests/designer.lua`), cockpit layout, question UI and permission UI tests without a daemon if `COMPOS_NVIM_SOCKET` is unset. The second suite creates a temporary home, selects loopback ports, starts the installed `compos` executable, waits for the Unix socket, runs the integration suites and stops only the daemon it started. Set `COMPOS_BIN` to the absolute binary path if needed. It needs Python 3, Neovim with the Markdown inline parser, jq and the Compos binary. Allow a few minutes for cold startup. `KEEP_COMPOS_TEST=1` preserves the temporary directory for debugging. Remove retained fixtures when finished.
 
 **Never point the integration suites at a working daemon.** They create groups and test files, install a stub connector and modify summary and compaction behavior in the disposable process. A fixture deliberately creates conflicting IDs. Tests verify the temporary home before writing. The native RPC socket is privileged. Keep it local.
 
@@ -61,6 +61,7 @@ Formatting uses StyLua and the tracked `.stylua.toml`. Run `stylua --check lua p
 | Model choice | The build team used persistent effort for longer implementation and audit work. The client follows daemon routing. An early isolated experiment explicitly tested persistent effort, then the override was removed. |
 | Independent review | The Codex account rejected the requested Neon model at xhigh. The fallback reviewer ran on GPT-6.3 Astra at xhigh. The review found cross-workspace prompt context and two callback races. Both paths have regression coverage. |
 | Configuration | A copy of the existing Lazy.nvim and Carbonfox setup loaded the client via the site path. No edit to the user's Neovim git checkout is needed. |
+| AI Dashboard Designer & Cache DB | Verified real Retina 2× multi-page WebKit PNG renders across Job Applications, HyperGate-WM (embedded local PNG plot + flat SVG gauge), and Meetings (cached local JPEG/PNG avatars + monogram fallback), `#10171c` Page-2 trailing fill, SQLite SQLi/`0600`/symlink/LRU + atomic JSON fallback (`tests/cache.lua`, `tests/designer.lua`), `1..273` single/double ambiwidth sweeps, `./tests/html-preview.sh`, `stylua --check`, and full disposable `./scripts/test-daemon.sh`. |
 
 ## Failure guide
 
@@ -79,7 +80,7 @@ Formatting uses StyLua and the tracked `.stylua.toml`. Run `stylua --check lua p
 
 Build from a clean detached worktree at the merged commit. Run `./scripts/install-local.sh` there. It copies runtime files, docs and the launcher into a versioned user data directory and installs three links. The data root defaults to `~/.local/share`. The installed links are `nvim/site/lua/compos`, `nvim/site/plugin/compos.lua` and `~/.local/bin/compos-nvim`. A fresh editor uses the release selected by `compos.nvim/current`.
 
-Reinstall a previous clean commit to roll back. For removal, inspect each link with `readlink` and unlink only links targeting this installation. Leave daemon state and workspace folders untouched. The Neovim navigation cache lives in `stdpath('state')/compos.nvim`. Removing that cache resets saved navigation only.
+Reinstall a previous clean commit to roll back. For removal, inspect each link with `readlink` and unlink only links targeting this installation. Leave daemon state and workspace folders untouched. The Neovim navigation state and dashboard SQLite cache (`dashboard-cache.sqlite`) live in `stdpath('state')/compos.nvim`. Removing that directory resets saved navigation and cached dashboard renders only (workspace `Dashboard/` files stay intact).
 
 ## Next maintainer
 
