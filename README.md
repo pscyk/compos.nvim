@@ -178,6 +178,7 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | `:ComposJobs` | Open the applications queue |
 | `:ComposFolder [directory]` | Reuse the group for a folder or prompt for a name |
 | `:ComposView summary\|info\|log` | Set the active transcript view |
+| `:ComposModel [model\|preset]` | Switch model, reasoning effort, backend or saved preset for the active chat (`M`) |
 | `:ComposRefresh` | Fetch the current workspace and records |
 | `:ComposClose` | Close just this dashboard |
 | `:checkhealth compos` | Verify daemon capabilities and optional skill discovery |
@@ -195,7 +196,7 @@ require('compos').setup({
 
 ## What stays in Compos
 
-- The daemon selects connectors, models, reasoning effort and permissions. Use desktop Compos for live runtime prompts and permission options beyond a single request. The plugin does not change those settings.
+- The daemon owns connectors, presets and permissions; use **`M`** / `:ComposModel` to switch an idle live chat's model, effort, backend or saved preset, and **`x`** to interrupt a running turn. Use desktop Compos for live runtime prompts and permission options beyond a single request.
 - Archived chats can be read here. Restore them in Compos to continue. The active transcript shows up to 400 recent blocks and 48,000 characters of messages and tool titles. It updates by polling.
 - Files are local to the workspace. The client checks for pending Compos edits before opening a file. Avoid simultaneous writes in two editors.
 - Use only your own trusted local Compos socket. Its Scheme evaluation API has the authority of your editor. The client does not open a network listener.

@@ -413,5 +413,17 @@ equal(ok(chats.read, gid, alternate).state, 'stopped')
 equal(query('(chat-turn-count (chat-buffer ' .. str(restored) .. '))'), 1)
 equal(#ok(chats.list, gid), count_before + 1)
 
+-- Model options + native chat-switch! / preset verification against live Compos.
+local mopts = ok(chats.model_options, gid, restored)
+assert(mopts.id == restored and type(mopts.connectors) == 'table' and #mopts.connectors >= 1)
+assert(mopts.turn_active ~= true)
+local switched = ok(chats.set_model, gid, restored, { model = 'default', effort = 'high' })
+assert(switched.id == restored and switched.effort == 'high')
+assert(query("(buffer-local-value 'agent-effort (chat-buffer " .. str(restored) .. '))') == 'high')
+local cleared = ok(chats.set_model, gid, restored, { effort = 'default' })
+assert(cleared.id == restored and cleared.effort == nil)
+reject('archived', chats.model_options, gid, 'archive:old.chat')
+reject('archived', chats.set_model, gid, 'archive:old.chat', { model = 'default' })
+
 equal(before, eval(view))
 print('compos.nvim chat integration passed')

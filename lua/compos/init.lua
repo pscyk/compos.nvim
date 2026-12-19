@@ -236,6 +236,13 @@ function M.apply()
   require('compos.actions').apply(session)
 end
 
+function M.model(query)
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').pick_model(session, query)
+end
+
 function M.jobs()
   M.open('Job Applications', 'Pending')
 end

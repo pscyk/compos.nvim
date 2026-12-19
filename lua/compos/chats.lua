@@ -468,6 +468,156 @@ function M.stop(gid, id, cb)
   return rpc.request(group(gid, expr), response(cb))
 end
 
+-- Read available models, efforts, backends and saved presets for one live chat.
+-- Purely read-only: never probes background connectors or moves desktop focus.
+function M.model_options(gid, id, cb)
+  if type(id) ~= 'string' or id == '' then
+    return cb('Choose an agent first.')
+  end
+  if vim.startswith(id, 'archive:') then
+    return cb('Restore archived chats in Compos before changing their model.')
+  end
+  local expr = lookup(
+    id,
+    [[
+    (let* ((s (agent-slug-of b))
+           (cur-conn (or (buffer-local-value 'agent-connector b)
+                         (and (boundp '*default-connector*) *default-connector*)
+                         ""))
+           (cur-model (or (buffer-local-value 'agent-model b) ""))
+           (cur-effort (or (buffer-local-value 'agent-effort b) ""))
+           (cur-preset (or (and (boundp 'llm-config-preset-name)
+                                (ignore-errors (lambda () (llm-config-preset-name b))))
+                           ""))
+           (turn-active (or (and (buffer-local-value 'chat-turn-active b) #t)
+                            (and s (member (agent-status s) '(running starting)) #t)
+                            #f))
+           (eff-for (lambda (cname mid)
+             (let ((info (and (boundp 'chat-model-effort-info)
+                              (ignore-errors (lambda () (chat-model-effort-info b cname mid))))))
+               (if (and (pair? info) (pair? (cdr info)))
+                   info
+                   (list '() "")))))
+           (cur-eff (eff-for cur-conn (if (equal? cur-model "") "default" cur-model)))
+           (models-for (lambda (cname)
+             (let* ((live (and (equal? cname cur-conn) (buffer-local-value 'agent-models b)))
+                    (rem (and (boundp 'llm-models-remembered)
+                              (ignore-errors (lambda () (llm-models-remembered cname)))))
+                    (entries (cond ((pair? live) live)
+                                   ((pair? rem) rem)
+                                   (else '())))
+                    (decl (or (and (boundp 'connector-models)
+                                   (ignore-errors (lambda () (connector-models cname))))
+                              '()))
+                    (pairs (append
+                             (map (lambda (e)
+                                    (if (pair? e)
+                                        (list (car e) (if (and (pair? (cdr e)) (string? (cadr e))) (cadr e) ""))
+                                        (list e "")))
+                                  entries)
+                             (map (lambda (m) (list m ""))
+                                  (filter (lambda (m) (not (assoc m entries))) decl)))))
+               (map (lambda (p)
+                      (let* ((mid (car p))
+                             (lbl (cadr p))
+                             (ei (eff-for cname mid)))
+                        (list 'id mid 'label lbl
+                              'efforts (if (pair? (car ei)) (car ei) '())
+                              'default_effort (if (string? (cadr ei)) (cadr ei) ""))))
+                    pairs))))
+           (raw-conns (if (boundp '*agent-connectors*)
+                          (filter (lambda (cname)
+                                    (let ((conf (and (boundp 'connector-config)
+                                                     (ignore-errors (lambda () (connector-config cname))))))
+                                      (not (and (pair? conf) (plist-get conf 'hidden)))))
+                                  (map car *agent-connectors*))
+                          (if (equal? cur-conn "") '() (list cur-conn))))
+           (conns (if (and (not (equal? cur-conn "")) (not (member cur-conn raw-conns)))
+                      (cons cur-conn raw-conns)
+                      raw-conns))
+           (bundles (if (and (boundp '*llm-bundles*) (boundp 'llm-bundle-name))
+                        (filter (lambda (x) (and (pair? x) (string? (llm-bundle-name x)))) *llm-bundles*)
+                        '())))
+      (list 'id (id-of b)
+            'title (or (chat-title-of b) b)
+            'connector cur-conn
+            'model cur-model
+            'effort cur-effort
+            'preset (if (string? cur-preset) cur-preset "")
+            'turn_active turn-active
+            'efforts (if (pair? (car cur-eff)) (car cur-eff) '())
+            'default_effort (if (string? (cadr cur-eff)) (cadr cur-eff) "")
+            'connectors (map (lambda (cname)
+                               (list 'name cname
+                                     'current (equal? cname cur-conn)
+                                     'models (models-for cname)))
+                             conns)
+            'presets (map (lambda (x)
+                            (list 'name (llm-bundle-name x)
+                                  'connector (or (llm-bundle-connector x) "")
+                                  'model (or (llm-bundle-model x) "default")
+                                  'effort (or (llm-bundle-effort x) "default")))
+                          bundles)))]]
+  )
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Switch model, effort, backend connector, or saved preset on one verified live chat.
+-- Uses Compos's native chat-switch! / llm-bundle-apply! without changing desktop focus.
+function M.set_model(gid, id, opts, cb)
+  if type(id) ~= 'string' or id == '' then
+    return cb('Choose an agent first.')
+  end
+  if vim.startswith(id, 'archive:') then
+    return cb('Restore archived chats in Compos before changing their model.')
+  end
+  opts = type(opts) == 'table' and opts or {}
+  local body
+  if type(opts.preset) == 'string' and opts.preset ~= '' then
+    body = [[
+      (unless (and (boundp 'llm-bundle-named) (boundp 'llm-bundle-apply!))
+        (error "Saved LLM presets are unavailable in this Compos version."))
+      (let ((bundle (llm-bundle-named ]] .. str(opts.preset) .. [[)))
+        (unless bundle (error "Saved preset no longer exists."))
+        (llm-bundle-apply! b bundle)
+        (append (ack b "preset") (list 'preset ]] .. str(opts.preset) .. [[)))
+    ]]
+  elseif opts.connector ~= nil or opts.model ~= nil or opts.effort ~= nil then
+    local conn_expr = (type(opts.connector) == 'string' and opts.connector ~= '') and str(opts.connector)
+      or '#f'
+    local model_val = opts.model
+    local model_expr
+    if model_val == nil and conn_expr == '#f' then
+      model_expr = '(or (buffer-local-value \'agent-model b) "")'
+    elseif type(model_val) == 'string' and model_val ~= '' and model_val ~= 'default' then
+      model_expr = str(model_val)
+    else
+      model_expr = '""'
+    end
+    local effort_expr = (type(opts.effort) == 'string' and opts.effort ~= '') and str(opts.effort) or '#f'
+    body = [[
+      (unless (boundp 'chat-switch!)
+        (error "Model switching is unavailable in this Compos version."))
+      (let* ((mode (chat-switch! b ]] .. conn_expr .. ' ' .. model_expr .. ' ' .. effort_expr .. [[))
+             (cur-preset (or (and (boundp 'llm-config-preset-name)
+                                  (ignore-errors (lambda () (llm-config-preset-name b))))
+                             "")))
+        (append (ack b (if (symbol? mode) (symbol->string mode) "switched"))
+                (list 'preset (if (string? cur-preset) cur-preset ""))))
+    ]]
+  else
+    return cb('Specify a model, effort, connector or preset.')
+  end
+  local expr = lookup(id, [[
+    (let* (]] .. ack .. owner_check .. [[ (s (agent-slug-of b)))
+      (check-owner b s)
+      (when (or (buffer-local-value 'chat-turn-active b)
+                (and s (member (agent-status s) '(running starting))))
+        (error "Stop the running turn with x before changing the model."))
+      ]] .. body .. ')')
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
 -- Serialize assignments across Neovim instances. A task with an assignee
 -- reopens that chat; a stale/moved assignment is never an invitation to resend.
 function M.assign(gid, task_id, expected_state, cb)

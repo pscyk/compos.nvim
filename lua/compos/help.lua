@@ -49,6 +49,7 @@ return {
   '  Ctrl+C      Review a permission in the selected chat (Normal mode)',
   '  Ctrl+Y      Allow once in review          Ctrl+N            Deny once',
   '  x           Interrupt a working agent after confirmation',
+  '  M           Change chat model, effort, backend or saved preset (:ComposModel)',
   '  e           Edit selected file in Neovim  y                 Copy link/path',
   '  Files only  h Parent / collapse   l Open / expand   H Hidden files',
   '              r Rename   d Delete   R Refresh   E Snacks Explorer',

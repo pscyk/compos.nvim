@@ -66,6 +66,9 @@ end, {
   end,
   desc = 'Set the selected Compos chat view',
 })
+cmd('ComposModel', function(c)
+  require('compos').model(c.args)
+end, { nargs = '?', desc = 'Switch model, effort, backend or saved preset for the active Compos chat' })
 
 cmd('ComposResearch', function(c)
   require('compos').research(c.args)
