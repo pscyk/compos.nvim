@@ -345,11 +345,13 @@ local function compact(expr)
   return (expr:gsub('\n[ \t]*', ' '))
 end
 
-local function send_body(direct)
+local function send_body(direct, explicit_model)
   local submit = '(deliver b active (or (skill-expand-input text) text) #t)'
   if direct then
     submit = '(bf-apply-start! t b request-key (lambda () ' .. submit .. '))'
   end
+  local route = explicit_model and ''
+    or "(when (and (not task-reply) (boundp 'syk-route-draft!)) (syk-route-draft! b text))"
   return [[
   (when (or (not (equal? "" (chat-input-text b))) (pair? (buffer-local-value 'chat-pending-images b)))
     (error "This chat has an unsent Compos draft. Finish it there first."))
@@ -363,7 +365,7 @@ local function send_body(direct)
     (when (and task-reply (not (and existing (equal? existing candidate)
                                     (memq (agent-status existing) '(idle api running starting)))))
       (error "Task agent stopped or changed. Reply from the original chat."))
-    (when (and (not task-reply) (boundp 'syk-route-draft!)) (syk-route-draft! b text))
+    ]] .. route .. [[
     (let* ((s (if task-reply existing (or (agent-slug-of b) (chat-ensure-runtime! b))))
            (active (if (and (not task-reply) (eq? (agent-status s) 'dead)) (agent-revive! s) s)))
       (check-owner b active)
@@ -373,6 +375,38 @@ local function send_body(direct)
              (now (or (chat-buffer id) b)))
         (ack now (symbol->string result)))))
 ]]
+end
+
+local function new_chat_model_expr(mc)
+  if type(mc) ~= 'table' then
+    return '', false
+  end
+  if type(mc.preset) == 'string' and mc.preset ~= '' then
+    return [[
+      (when (and (boundp 'llm-bundle-named) (boundp 'llm-bundle-apply!))
+        (let ((bundle (llm-bundle-named ]] .. str(mc.preset) .. [[)))
+          (unless bundle (error "Saved preset no longer exists."))
+          (llm-bundle-apply! b bundle)))
+    ]],
+      true
+  end
+  local parts = {}
+  if type(mc.connector) == 'string' and mc.connector ~= '' then
+    parts[#parts + 1] = "(buffer-set-local! b 'agent-connector " .. str(mc.connector) .. ')'
+  end
+  if type(mc.model) == 'string' and mc.model ~= '' then
+    local val = mc.model == 'default' and '#f' or str(mc.model)
+    parts[#parts + 1] = "(buffer-set-local! b 'agent-model " .. val .. ')'
+  end
+  if type(mc.effort) == 'string' and mc.effort ~= '' then
+    local val = mc.effort == 'default' and '#f' or str(mc.effort)
+    parts[#parts + 1] = "(buffer-set-local! b 'agent-effort " .. val .. ')'
+  end
+  if #parts == 0 then
+    return '', false
+  end
+  parts[#parts + 1] = "(when (boundp 'agent-update-modeline!) (agent-update-modeline! b))"
+  return table.concat(parts, ' '), true
 end
 
 function M.send(gid, id, text, opts, cb)
@@ -400,7 +434,11 @@ function M.send(gid, id, text, opts, cb)
   then
     return cb('Invalid application identity.')
   end
-  local send = send_body(opts.application)
+  local model_setup, explicit_model = '', false
+  if not id then
+    model_setup, explicit_model = new_chat_model_expr(opts.model_choice)
+  end
+  local send = send_body(opts.application, explicit_model)
   local expr = '(let* ('
     .. ack
     .. owner_check
@@ -438,6 +476,7 @@ function M.send(gid, id, text, opts, cb)
         (chat-quiet! b #t)
         (when task (buffer-set-local! b 'nvim-task-id (plist-get task 'id)))
       ]]
+      .. model_setup
       .. send
       .. '))'
   end
@@ -468,39 +507,58 @@ function M.stop(gid, id, cb)
   return rpc.request(group(gid, expr), response(cb))
 end
 
--- Read available models, efforts, backends and saved presets for one live chat.
+-- Read available models, efforts, backends and saved presets for one live chat,
+-- or for the workspace defaults when id is nil (e.g. composing a new chat).
 -- Purely read-only: never probes background connectors or moves desktop focus.
 function M.model_options(gid, id, cb)
-  if type(id) ~= 'string' or id == '' then
-    return cb('Choose an agent first.')
+  if type(id) == 'function' then
+    cb, id = id, nil
   end
-  if vim.startswith(id, 'archive:') then
+  if id ~= nil and (type(id) ~= 'string' or id == '') then
+    id = nil
+  end
+  if id and vim.startswith(id, 'archive:') then
     return cb('Restore archived chats in Compos before changing their model.')
   end
-  local expr = lookup(
-    id,
-    [[
-    (let* ((s (agent-slug-of b))
-           (cur-conn (or (buffer-local-value 'agent-connector b)
+  local core = [[
+    (let* ((s (and b (agent-slug-of b)))
+           (gb (if b #f (and (boundp 'llm-chat-bundle) (ignore-errors (lambda () (llm-chat-bundle g))))))
+           (cur-conn (or (and b (buffer-local-value 'agent-connector b))
+                         (and (pair? gb) (plist-get gb 'connector))
                          (and (boundp '*default-connector*) *default-connector*)
                          ""))
-           (cur-model (or (buffer-local-value 'agent-model b) ""))
-           (cur-effort (or (buffer-local-value 'agent-effort b) ""))
-           (cur-preset (or (and (boundp 'llm-config-preset-name)
+           (cur-model (or (and b (buffer-local-value 'agent-model b))
+                          (and (pair? gb) (let ((m (plist-get gb 'model))) (and (string? m) (not (equal? m "default")) m)))
+                          ""))
+           (cur-effort (or (and b (buffer-local-value 'agent-effort b))
+                           (and (pair? gb) (let ((e (plist-get gb 'effort))) (and (string? e) (not (equal? e "default")) e)))
+                           ""))
+           (cur-preset (or (and b (boundp 'llm-config-preset-name)
                                 (ignore-errors (lambda () (llm-config-preset-name b))))
                            ""))
-           (turn-active (or (and (buffer-local-value 'chat-turn-active b) #t)
+           (turn-active (or (and b (buffer-local-value 'chat-turn-active b) #t)
                             (and s (member (agent-status s) '(running starting)) #t)
                             #f))
+           (entry-eff (lambda (e)
+             (let* ((t1 (if (pair? e) (cdr e) '()))
+                    (t2 (if (pair? t1) (cdr t1) '()))
+                    (effs (if (and (pair? t2) (pair? (car t2))) (car t2) '()))
+                    (t3 (if (pair? t2) (cdr t2) '()))
+                    (def (if (and (pair? t3) (string? (car t3))) (car t3) "")))
+               (list effs def))))
            (eff-for (lambda (cname mid)
-             (let ((info (and (boundp 'chat-model-effort-info)
+             (let ((info (and b (boundp 'chat-model-effort-info)
                               (ignore-errors (lambda () (chat-model-effort-info b cname mid))))))
-               (if (and (pair? info) (pair? (cdr info)))
+               (if (and (pair? info) (pair? (cdr info)) (pair? (car info)))
                    info
-                   (list '() "")))))
-           (cur-eff (eff-for cur-conn (if (equal? cur-model "") "default" cur-model)))
+                   (let* ((r (and (string? mid) (not (equal? mid "")) (not (equal? mid "default"))
+                                  (boundp 'llm-model-reasoning)
+                                  (ignore-errors (lambda () (llm-model-reasoning mid)))))
+                          (eff (and (pair? r) (plist-get r 'effort))))
+                     (list (or (and (pair? eff) (plist-get eff 'values)) '())
+                           (or (and (pair? eff) (plist-get eff 'default)) "")))))))
            (models-for (lambda (cname)
-             (let* ((live (and (equal? cname cur-conn) (buffer-local-value 'agent-models b)))
+             (let* ((live (and b (equal? cname cur-conn) (buffer-local-value 'agent-models b)))
                     (rem (and (boundp 'llm-models-remembered)
                               (ignore-errors (lambda () (llm-models-remembered cname)))))
                     (entries (cond ((pair? live) live)
@@ -509,22 +567,28 @@ function M.model_options(gid, id, cb)
                     (decl (or (and (boundp 'connector-models)
                                    (ignore-errors (lambda () (connector-models cname))))
                               '()))
-                    (pairs (append
+                    (items (append
                              (map (lambda (e)
                                     (if (pair? e)
-                                        (list (car e) (if (and (pair? (cdr e)) (string? (cadr e))) (cadr e) ""))
-                                        (list e "")))
+                                        (let* ((mid (car e))
+                                               (lbl (if (and (pair? (cdr e)) (string? (cadr e))) (cadr e) ""))
+                                               (ee (entry-eff e))
+                                               (ei (if (pair? (car ee)) ee (eff-for cname mid))))
+                                          (list 'id mid 'label lbl
+                                                'efforts (if (pair? (car ei)) (car ei) '())
+                                                'default_effort (if (string? (cadr ei)) (cadr ei) "")))
+                                        (let ((ei (eff-for cname e)))
+                                          (list 'id e 'label ""
+                                                'efforts (if (pair? (car ei)) (car ei) '())
+                                                'default_effort (if (string? (cadr ei)) (cadr ei) "")))))
                                   entries)
-                             (map (lambda (m) (list m ""))
+                             (map (lambda (m)
+                                    (let ((ei (eff-for cname m)))
+                                      (list 'id m 'label ""
+                                            'efforts (if (pair? (car ei)) (car ei) '())
+                                            'default_effort (if (string? (cadr ei)) (cadr ei) ""))))
                                   (filter (lambda (m) (not (assoc m entries))) decl)))))
-               (map (lambda (p)
-                      (let* ((mid (car p))
-                             (lbl (cadr p))
-                             (ei (eff-for cname mid)))
-                        (list 'id mid 'label lbl
-                              'efforts (if (pair? (car ei)) (car ei) '())
-                              'default_effort (if (string? (cadr ei)) (cadr ei) ""))))
-                    pairs))))
+               items)))
            (raw-conns (if (boundp '*agent-connectors*)
                           (filter (lambda (cname)
                                     (let ((conf (and (boundp 'connector-config)
@@ -535,11 +599,29 @@ function M.model_options(gid, id, cb)
            (conns (if (and (not (equal? cur-conn "")) (not (member cur-conn raw-conns)))
                       (cons cur-conn raw-conns)
                       raw-conns))
+           (conn-rows (map (lambda (cname)
+                             (let* ((conf (and (boundp 'connector-config)
+                                               (ignore-errors (lambda () (connector-config cname)))))
+                                    (ttl (and (pair? conf) (plist-get conf 'title)))
+                                    (dsc (and (boundp 'connector-description)
+                                              (ignore-errors (lambda () (connector-description cname))))))
+                               (list 'name cname
+                                     'title (if (string? ttl) ttl "")
+                                     'desc (if (string? dsc) dsc "")
+                                     'current (equal? cname cur-conn)
+                                     'models (models-for cname))))
+                           conns))
+           (cur-row (find (lambda (c) (equal? (plist-get c 'name) cur-conn)) conn-rows))
+           (cur-m (and cur-row (not (equal? cur-model ""))
+                       (find (lambda (m) (equal? (plist-get m 'id) cur-model)) (plist-get cur-row 'models))))
+           (cur-eff (if (and cur-m (pair? (plist-get cur-m 'efforts)))
+                        (list (plist-get cur-m 'efforts) (or (plist-get cur-m 'default_effort) ""))
+                        (eff-for cur-conn (if (equal? cur-model "") "default" cur-model))))
            (bundles (if (and (boundp '*llm-bundles*) (boundp 'llm-bundle-name))
                         (filter (lambda (x) (and (pair? x) (string? (llm-bundle-name x)))) *llm-bundles*)
                         '())))
-      (list 'id (id-of b)
-            'title (or (chat-title-of b) b)
+      (list 'id (if b (id-of b) "")
+            'title (if b (or (chat-title-of b) b) "")
             'connector cur-conn
             'model cur-model
             'effort cur-effort
@@ -547,18 +629,15 @@ function M.model_options(gid, id, cb)
             'turn_active turn-active
             'efforts (if (pair? (car cur-eff)) (car cur-eff) '())
             'default_effort (if (string? (cadr cur-eff)) (cadr cur-eff) "")
-            'connectors (map (lambda (cname)
-                               (list 'name cname
-                                     'current (equal? cname cur-conn)
-                                     'models (models-for cname)))
-                             conns)
+            'connectors conn-rows
             'presets (map (lambda (x)
                             (list 'name (llm-bundle-name x)
                                   'connector (or (llm-bundle-connector x) "")
                                   'model (or (llm-bundle-model x) "default")
                                   'effort (or (llm-bundle-effort x) "default")))
-                          bundles)))]]
-  )
+                          bundles)))
+  ]]
+  local expr = id and lookup(id, core) or ('(let ((b #f)) ' .. core .. ')')
   return rpc.request(compact(group(gid, expr)), response(cb))
 end
 

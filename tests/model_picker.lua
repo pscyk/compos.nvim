@@ -81,15 +81,38 @@ local mock_info = {
     },
     {
       name = 'codex-app-server',
+      title = 'Codex',
+      desc = 'Codex App Server',
       current = false,
       models = {
         {
           id = 'gpt-6.3-astra',
-          label = 'GPT 6.3 Astra',
+          label = 'GPT-6.3-Astra',
           efforts = { 'medium', 'high', 'xhigh' },
           default_effort = 'high',
         },
       },
+    },
+    {
+      name = 'antigravity',
+      title = 'Antigravity',
+      desc = 'Antigravity CLI — Gemini models',
+      current = false,
+      models = {
+        {
+          id = 'gemini-4-neon',
+          label = 'Gemini 4 Neon',
+          efforts = {},
+          default_effort = '',
+        },
+      },
+    },
+    {
+      name = 'rex-agy',
+      title = 'Rex AGY',
+      desc = 'Antigravity (agy), live in a Rex block',
+      current = false,
+      models = {},
     },
   },
   presets = {
@@ -98,12 +121,20 @@ local mock_info = {
 }
 
 local set_calls = {}
+local send_calls = {}
 chats.model_options = function(gid, id, cb)
+  if type(id) == 'function' then
+    cb, id = id, nil
+  end
   assert(gid == grp.id)
-  if vim.startswith(id, 'archive:') then
+  if id and vim.startswith(id, 'archive:') then
     return cb('Restore archived chats in Compos before changing their model.')
   end
   cb(nil, vim.deepcopy(mock_info))
+end
+chats.send = function(gid, id, text, opts, cb)
+  send_calls[#send_calls + 1] = { gid = gid, id = id, text = text, opts = vim.deepcopy(opts) }
+  cb(nil, { id = id or 'chat:new', title = opts.title or 'New chat', delivery = 'sent' })
 end
 chats.set_model = function(gid, id, opts, cb)
   assert(gid == grp.id and id == live_chat.id)
@@ -205,23 +236,25 @@ assert(#set_calls == 1 and set_calls[1].model == 'claude-opus-4-6' and set_calls
 assert(session.chat.model == 'claude-opus-4-6' and session.chat.effort == 'high')
 assert(session.notice and session.notice:find('in%-place'))
 
--- 2. Interactive M picker: switch backend -> choose model -> choose effort.
+-- 2. Interactive M picker: flat cross-connector list shows BOTH gpt-6.3-astra and antigravity gemini-4-neon at top level!
 select_queue = {
   function(items, _, on_choice)
+    local has_neon, has_astra
     for _, item in ipairs(items) do
-      if item.kind == 'connector' and item.conn.name == 'codex-app-server' then
-        return on_choice(item)
+      if item.kind == 'model' and item.connector == 'antigravity' and item.model == 'gemini-4-neon' then
+        assert(item.label:find('agy', 1, true), 'antigravity label should be searchable via agy')
+        has_neon = item
+      elseif
+        item.kind == 'model'
+        and item.connector == 'codex-app-server'
+        and item.model == 'gpt-6.3-astra'
+      then
+        has_astra = item
       end
     end
-    error('Missing codex-app-server backend option')
-  end,
-  function(items, _, on_choice)
-    for _, item in ipairs(items) do
-      if item.model == 'gpt-6.3-astra' then
-        return on_choice(item)
-      end
-    end
-    error('Missing gpt-6.3-astra model option')
+    assert(has_neon, 'Missing antigravity gemini-4-neon in top-level picker')
+    assert(has_astra, 'Missing codex-app-server gpt-6.3-astra in top-level picker')
+    return on_choice(has_astra)
   end,
   function(items, _, on_choice)
     for _, item in ipairs(items) do
@@ -238,23 +271,76 @@ assert(set_calls[2].connector == 'codex-app-server' and set_calls[2].model == 'g
 assert(set_calls[2].effort == 'xhigh')
 assert(session.chat.connector == 'codex-app-server' and session.chat.model == 'gpt-6.3-astra')
 
--- 3. Direct :ComposModel preset & model shortcut.
+-- 2b. One-click switch to antigravity gemini-4-neon (no efforts -> applies immediately) from rail pane too.
+select_queue = {
+  function(items, _, on_choice)
+    for _, item in ipairs(items) do
+      if item.kind == 'model' and item.connector == 'antigravity' and item.model == 'gemini-4-neon' then
+        return on_choice(item)
+      end
+    end
+    error('Missing gemini-4-neon in rail M picker')
+  end,
+}
+press('rail', 'M')
+assert(#set_calls == 3)
+assert(set_calls[3].connector == 'antigravity' and set_calls[3].model == 'gemini-4-neon')
+assert(session.chat.connector == 'antigravity' and session.chat.model == 'gemini-4-neon')
+
+-- 3. Direct :ComposModel preset & multi-word cross-connector queries.
 vim.cmd('ComposModel deep-review')
-assert(#set_calls == 3 and set_calls[3].preset == 'deep-review')
+assert(#set_calls == 4 and set_calls[4].preset == 'deep-review')
 assert(session.notice and session.notice:find('Preset: deep%-review'))
+
+vim.cmd('ComposModel agy neon')
+assert(#set_calls == 5 and set_calls[5].connector == 'antigravity' and set_calls[5].model == 'gemini-4-neon')
+
+vim.cmd('ComposModel gpt 6.3 astra')
+assert(
+  #set_calls == 6 and set_calls[6].connector == 'codex-app-server' and set_calls[6].model == 'gpt-6.3-astra'
+)
 
 -- 4. Reject while a turn is actively running.
 mock_info.turn_active = true
 press('detail', 'M')
-assert(#set_calls == 3, 'Must refuse switching while turn_active is true')
+assert(#set_calls == 6, 'Must refuse switching while turn_active is true')
 assert(session.error and session.error:find('Stop the running turn with x'))
 mock_info.turn_active = false
 
 -- 5. Reject archived chats cleanly without calling RPC.
 session:select({ kind = 'chat', id = arch_chat.id })
 press('board', 'M')
-assert(#set_calls == 3, 'Must refuse archived chats')
+assert(#set_calls == 6, 'Must refuse archived chats')
 assert(session.error and session.error:find('archived'))
+
+-- 6. Composer draft model picking (C -> M -> pick agy neon -> Ctrl+s sends model_choice).
+session:select({ kind = 'chat', id = live_chat.id })
+press('board', 'C')
+assert(session.composing and session.compose and not session.compose.id)
+select_queue = {
+  function(items, _, on_choice)
+    for _, item in ipairs(items) do
+      if item.kind == 'model' and item.connector == 'antigravity' and item.model == 'gemini-4-neon' then
+        return on_choice(item)
+      end
+    end
+    error('Missing gemini-4-neon in composer M picker')
+  end,
+}
+press('composer', 'M')
+assert(
+  session.compose.model_choice
+    and session.compose.model_choice.connector == 'antigravity'
+    and session.compose.model_choice.model == 'gemini-4-neon'
+)
+vim.api.nvim_buf_set_lines(session.buffers.composer, 0, -1, false, { 'Hello from neon draft' })
+press('composer', '<C-s>')
+assert(#send_calls == 1)
+assert(
+  send_calls[1].opts.model_choice
+    and send_calls[1].opts.model_choice.connector == 'antigravity'
+    and send_calls[1].opts.model_choice.model == 'gemini-4-neon'
+)
 
 vim.ui.select = orig_select
 compos.close()

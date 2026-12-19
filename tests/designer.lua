@@ -257,7 +257,8 @@ local p_meet = designer.design_prompt({
 })
 assert(p_meet:find('profile picture', 1, true) and p_meet:find('LinkedIn', 1, true))
 assert(p_meet:find('talking points', 1, true))
-assert(p_meet:find('sqlite-open!', 1, true) and p_meet:find(cache.sqlite_path(), 1, true))
+assert(not p_meet:find('sqlite-open!', 1, true) and p_meet:find('M-x questions', 1, true))
+assert(p_meet:find('Write **ONLY** inside this workspace', 1, true))
 
 -- Folderless workspace (dir == '', home == ws_home) resolves dashboards, images, links, export & prompt.
 local ws_home = root .. '/ws_home'
@@ -296,7 +297,7 @@ assert(
   cache.export_workspace_cache(g_home, { group = g_home, tasks = {} }) == ws_home .. '/Dashboard/cache.json'
 )
 local p_home = designer.design_prompt({ group = g_home })
-assert(p_home:find(ws_home, 1, true) and p_home:find('sqlite-open!', 1, true))
+assert(p_home:find(ws_home, 1, true) and not p_home:find('sqlite-open!', 1, true))
 -- When both dir and home exist, dir wins while home remains a fallback for missing files.
 local g_both = { id = 'grp:both', name = 'both', dir = ws_jobs, home = ws_home }
 local bi = designer.inspect(g_both)
