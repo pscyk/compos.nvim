@@ -4,10 +4,28 @@ local api, uv = vim.api, vim.uv
 local files = require('compos.files')
 local M = {}
 local here = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h')
-local helper = vim.fs.joinpath(here, 'support/html-preview')
+local local_helper = vim.fs.joinpath(here, 'support/html-preview')
+
+function M.resolve_helper()
+  local env = vim.env.COMPOS_HTML_PREVIEW
+  local xdg_data = vim.env.XDG_DATA_HOME or vim.fs.joinpath(vim.env.HOME or '', '.local/share')
+  local xdg_cache = vim.env.XDG_CACHE_HOME or vim.fs.joinpath(vim.env.HOME or '', '.cache')
+  local candidates = {
+    env and env ~= '' and env or nil,
+    local_helper,
+    vim.fs.joinpath(xdg_data, 'compos.nvim/current/lua/compos/support/html-preview'),
+    vim.fs.joinpath(xdg_cache, 'compos.nvim/html-preview'),
+  }
+  for i = 1, 4 do
+    local p = candidates[i]
+    if type(p) == 'string' and p ~= '' and vim.fn.executable(p) == 1 then
+      return p
+    end
+  end
+end
 
 function M.html_available()
-  return vim.fn.executable(helper) == 1
+  return M.resolve_helper() ~= nil
 end
 
 local formats = { pdf = 'pdf', html = 'html', htm = 'html' }
@@ -85,7 +103,8 @@ local function html(doc, width, height, done)
     end
     doc.html = body:gsub('\r\n', '\n'):gsub('[%z\1-\8\11-\31]', ' ')
   end
-  if not M.html_available() then
+  local helper = M.resolve_helper()
+  if not helper then
     return done('WebKit helper unavailable')
   end
   local args = { helper, tostring(width), tostring(height), tostring(doc.page) }

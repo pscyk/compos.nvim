@@ -53,8 +53,143 @@ function C.new(config)
   return s
 end
 
+local function dock_active(s)
+  return s.tab == 'Overview' or s.tab == 'Graph' or s.chat_pinned == true
+end
+
+local cockpit_kinds = {
+  chat = true,
+  claim = true,
+  entity = true,
+  bridge = true,
+  matrix_row = true,
+  task = true,
+  group = true,
+  card = true,
+  inbox_jump = true,
+  meeting_jump = true,
+  all_ops = true,
+  report_jump = true,
+  artifact = true,
+}
+
+local function pick_docked_chat(s)
+  local list = s.chats or {}
+  if #list == 0 then
+    return
+  end
+  if s.active_chat_id then
+    local found = get(list, s.active_chat_id)
+    if found then
+      return found
+    end
+  end
+  if s.task then
+    for _, c in ipairs(list) do
+      if c.task_id == s.task.id or c.id == s.task.assignee then
+        return c
+      end
+    end
+  end
+  local best, rank
+  local order = { working = 1, running = 1, waiting = 2, blocked = 3, failed = 3, observing = 4, idle = 5 }
+  for _, c in ipairs(list) do
+    local st = type(c.state) == 'string' and c.state:lower() or ''
+    local r = order[st] or (st == 'archived' and 8 or 6)
+    if not rank or r < rank then
+      best, rank = c, r
+    end
+  end
+  return best
+end
+
+local function has_research(group, config)
+  if not group then
+    return false
+  end
+  if config and group.name == config.research_workspace then
+    return true
+  end
+  return require('compos.research').directory(group) ~= nil
+end
+
+local function load_cockpit_sources(s, force)
+  if not s.group then
+    return
+  end
+  if has_research(s.group, s.config) then
+    dashboard.reports(s)
+  end
+  if files.resolve(s.group) and (force or s.files_group ~= s.group.id) then
+    tree.reload(s, force)
+    s.files_group = s.group.id
+  end
+end
+
+local function stop_hud(s)
+  s.hud_serial = (s.hud_serial or 0) + 1
+  s.hud_pending_key = nil
+  if s.hud_timer then
+    pcall(s.hud_timer.stop, s.hud_timer)
+    pcall(s.hud_timer.close, s.hud_timer)
+    s.hud_timer = nil
+  end
+  if s.hud_cancel then
+    pcall(s.hud_cancel)
+    s.hud_cancel = nil
+  end
+end
+
+local function stop_graph(s)
+  stop_hud(s)
+  s.graph_serial = (s.graph_serial or 0) + 1
+  s.graph_pending_key = nil
+  if s.graph_timer then
+    pcall(s.graph_timer.stop, s.graph_timer)
+    pcall(s.graph_timer.close, s.graph_timer)
+    s.graph_timer = nil
+  end
+  if s.graph_cancel then
+    pcall(s.graph_cancel)
+    s.graph_cancel = nil
+  end
+end
+
+local function stop_only_graph(s)
+  s.graph_serial = (s.graph_serial or 0) + 1
+  s.graph_pending_key = nil
+  if s.graph_timer then
+    pcall(s.graph_timer.stop, s.graph_timer)
+    pcall(s.graph_timer.close, s.graph_timer)
+    s.graph_timer = nil
+  end
+  if s.graph_cancel then
+    pcall(s.graph_cancel)
+    s.graph_cancel = nil
+  end
+end
+
+local function sync_media(s, pane, win, buf, figure, figures)
+  local raw = type(figures) == 'table' and #figures > 0 and figures or (figure and { figure }) or {}
+  local safe = {}
+  for _, fig in ipairs(raw) do
+    if type(fig) == 'table' then
+      if
+        type(fig.png) == 'string' or (s.group and fig.path and files.resolve(s.group, fig.path) == fig.path)
+      then
+        safe[#safe + 1] = fig
+      end
+    end
+  end
+  if #safe > 0 then
+    require('compos.media').sync(win, buf, safe)
+  elseif package.loaded['compos.media'] then
+    require('compos.media').clear(win)
+  end
+end
+
 function C:active()
-  return layout.active(self) and layout.valid(self, 'board')
+  return layout.active(self) and layout.valid(self, layout.primary_pane(self))
 end
 
 function C:current(pane)
@@ -72,11 +207,16 @@ function C:current(pane)
   return found
 end
 
-function C:select(item)
-  local prev = self.selected
-  local changed = (prev and prev.id) ~= (item and item.id) or (prev and prev.kind) ~= (item and item.kind)
-  self.selected = item and { kind = item.kind, id = item.id } or nil
-  self.task, self.file, self.card = nil, nil, nil
+function C:apply_chat(row, changed)
+  if not row then
+    if self.chat or changed then
+      self.chat = nil
+      self.opened_tools = nil
+      self.read_serial = (self.read_serial or 0) + 1
+      self.reading = nil
+    end
+    return
+  end
   if changed then
     self.chat = nil
     self.opened_tools = nil
@@ -84,6 +224,42 @@ function C:select(item)
     self.follow = true
     self.read_serial = (self.read_serial or 0) + 1
     self.reading = nil
+  end
+  -- Keep single-chat metadata across list refreshes without carrying
+  -- the old question or permission after it has been resolved.
+  local old = self.chat or {}
+  local retained = {}
+  for _, key in ipairs({
+    'text',
+    'parts',
+    'truncated',
+    'read_error',
+    'bytes',
+    'summary',
+    'turns',
+    'cwd',
+    'default_model',
+  }) do
+    retained[key] = old[key]
+  end
+  if row.state == 'archived' then
+    retained.model, retained.effort, retained.connector = old.model, old.effort, old.connector
+  end
+  self.chat = vim.tbl_extend('force', retained, row)
+  self.active_chat_id = row.id
+  if changed then
+    self:read_chat()
+  end
+end
+
+function C:select(item)
+  local prev = self.selected
+  local prev_chat_id = self.chat and self.chat.id
+  local changed = (prev and prev.id) ~= (item and item.id) or (prev and prev.kind) ~= (item and item.kind)
+  self.selected = item and { kind = item.kind, id = item.id } or nil
+  self.task, self.file, self.card = nil, nil, nil
+  if changed then
+    self.scroll_top = true
   end
   if item then
     if item.kind == 'task' then
@@ -100,37 +276,21 @@ function C:select(item)
       then
         self.file.text = files.preview(self.group, self.file)
       end
-    elseif item.kind == 'chat' then
-      local row = get(self.chats, item.id)
-      if row then
-        -- Keep single-chat metadata across list refreshes without carrying
-        -- the old question or permission after it has been resolved.
-        local old = self.chat or {}
-        local retained = {}
-        for _, key in ipairs({
-          'text',
-          'parts',
-          'truncated',
-          'read_error',
-          'bytes',
-          'summary',
-          'turns',
-          'cwd',
-          'default_model',
-        }) do
-          retained[key] = old[key]
-        end
-        if row.state == 'archived' then
-          retained.model, retained.effort, retained.connector = old.model, old.effort, old.connector
-        end
-        self.chat = vim.tbl_extend('force', retained, row)
-        if changed then
-          self:read_chat()
-        end
-      end
     end
   end
-  documents.select(self)
+  local chat_row
+  if item and item.kind == 'chat' then
+    chat_row = get(self.chats, item.id)
+  elseif dock_active(self) then
+    chat_row = pick_docked_chat(self)
+  end
+  local chat_changed = prev_chat_id ~= (chat_row and chat_row.id)
+  self:apply_chat(chat_row, chat_changed)
+  if self.chat and dock_active(self) then
+    documents.clear(self)
+  else
+    documents.select(self)
+  end
   state.remember(self)
 end
 
@@ -144,8 +304,12 @@ function C:draw(pane)
   end
   local preview
   if pane == 'detail' then
-    documents.prepare(self)
-    preview = preview_text.language(self)
+    if self.chat then
+      documents.clear(self)
+    else
+      documents.prepare(self)
+      preview = preview_text.language(self)
+    end
     layout.detail_buffer(self, preview)
   end
   local w, b = self.wins[pane], self.buffers[pane]
@@ -158,19 +322,15 @@ function C:draw(pane)
   if pane == 'detail' and not self.rendering then
     layout.status(self, pane)
   end
-  local entries, targets, figure
+  local entries, targets, figure, figures
   if preview then
     preview_text.render(self, preview)
   else
-    entries, targets, figure =
+    entries, targets, figure, figures =
       view.render(b, pane, self, api.nvim_win_get_width(w), api.nvim_win_get_height(w))
   end
-  if pane == 'detail' then
-    if figure and files.resolve(self.group, figure.path) == figure.path then
-      require('compos.media').show(w, b, figure.path, figure.top, figure.height, figure.png)
-    elseif package.loaded['compos.media'] then
-      require('compos.media').clear(w)
-    end
+  if pane == 'detail' or pane == 'board' then
+    sync_media(self, pane, w, b, figure, figures)
   end
   entries = entries or {}
   self.items[pane] = entries
@@ -211,6 +371,191 @@ function C:draw(pane)
   end
 end
 
+function C:sync_hud(intel, win)
+  if type(intel.render_overview_png) ~= 'function' then
+    return
+  end
+  local cols = math.max(24, api.nvim_win_get_width(win))
+  local win_h = math.max(12, api.nvim_win_get_height(win))
+  local pad = cols >= 30 and 4 or cols >= 8 and 2 or 0
+  local rows = require('compos.overview').hud_height(win_h)
+  local logical_w = math.min(1024, math.max(640, (cols - pad) * 10))
+  local logical_h = math.min(768, math.max(380, rows * 20))
+  local is_all_ops = self.all_ops == true
+  local html_fn = is_all_ops and intel.all_ops_hud_html or intel.overview_hud_html
+  local digest = ''
+  if type(html_fn) == 'function' then
+    local ok_h, html = pcall(html_fn, self, self.intel, logical_w, logical_h)
+    digest = ok_h and type(html) == 'string' and vim.fn.sha256(html):sub(1, 16) or ''
+  end
+  local key = table.concat({
+    is_all_ops and 'all' or (self.group and self.group.id or ''),
+    logical_w,
+    logical_h,
+    digest,
+  }, '|')
+  if self.hud_png and self.hud_png.key == key then
+    return
+  end
+  if self.hud_pending_key == key then
+    return
+  end
+  stop_hud(self)
+  self.hud_serial = (self.hud_serial or 0) + 1
+  local serial, gen, index = self.hud_serial, self.generation, self.intel
+  local snap = self
+  self.hud_pending_key = key
+  local timer = vim.uv.new_timer()
+  self.hud_timer = timer
+  timer:start(
+    60,
+    0,
+    vim.schedule_wrap(function()
+      if self.hud_timer == timer then
+        pcall(timer.stop, timer)
+        pcall(timer.close, timer)
+        self.hud_timer = nil
+      end
+      if serial ~= self.hud_serial or gen ~= self.generation or not self:active() then
+        return
+      end
+      if self.tab ~= 'Overview' then
+        return
+      end
+      self.hud_cancel = intel.render_overview_png(snap, index, logical_w, logical_h, function(err, png)
+        if serial ~= self.hud_serial or gen ~= self.generation then
+          return
+        end
+        self.hud_cancel = nil
+        self.hud_pending_key = nil
+        self.hud_png = {
+          key = key,
+          all_ops = is_all_ops,
+          png = (not err) and png or nil,
+          error = err,
+        }
+        if self:active() and self.tab == 'Overview' then
+          self:draw('board')
+        end
+      end)
+    end)
+  )
+end
+
+function C:sync_graph()
+  local want = self:active()
+    and layout.valid(self, 'board')
+    and (self.tab == 'Graph' or self.tab == 'Overview')
+  if not want or not self.intel then
+    stop_graph(self)
+    return
+  end
+  local ok_intel, intel = pcall(require, 'compos.intel')
+  if not ok_intel then
+    return
+  end
+  local win = self.wins.board
+  if self.tab == 'Overview' then
+    stop_only_graph(self)
+    if type(intel.render_overview_png) == 'function' then
+      self:sync_hud(intel, win)
+      if not self.hud_png or self.hud_png.error ~= 'unavailable' then
+        return
+      end
+    end
+    if self.all_ops then
+      return
+    end
+    local ok_ov, overview = pcall(require, 'compos.overview')
+    if ok_ov then
+      local hero = overview.selected_figure(self)
+      if hero and (hero.kind == 'pinned' or hero.kind == 'report') then
+        stop_only_graph(self)
+        return
+      end
+    end
+    local stats = self.intel.stats or {}
+    if (stats.entities or 0) == 0 and (stats.claims or 0) == 0 then
+      stop_only_graph(self)
+      return
+    end
+  else
+    stop_hud(self)
+  end
+  if type(intel.render_graph_png) ~= 'function' then
+    return
+  end
+  local cols = math.max(24, api.nvim_win_get_width(win))
+  local win_h = math.max(12, api.nvim_win_get_height(win))
+  local pad = cols >= 30 and 4 or cols >= 8 and 2 or 0
+  local rows = math.max(12, math.min(34, math.floor(win_h * 0.65)))
+  local width = math.min(1024, math.max(640, (cols - pad) * 10))
+  local height = math.min(768, math.max(380, rows * 20))
+  local focus = self.graph_focus
+  if not (focus and self.intel.by_id and self.intel.by_id[focus]) then
+    local sel = self.selected
+    if
+      sel
+      and sel.id
+      and self.intel.by_id
+      and self.intel.by_id[sel.id]
+      and (sel.kind == 'entity' or sel.kind == 'claim' or sel.kind == 'bridge')
+    then
+      focus = sel.id
+    elseif type(intel.default_focus) == 'function' then
+      focus = intel.default_focus(self.intel)
+    end
+  end
+  local ok_html, html = pcall(intel.graph_html, self.intel, focus, width, height)
+  local digest = ok_html and type(html) == 'string' and vim.fn.sha256(html):sub(1, 16) or ''
+  local key = table.concat({ self.group and self.group.id or '', focus or '', width, height, digest }, '|')
+  if self.graph_png and self.graph_png.key == key then
+    return
+  end
+  if self.graph_pending_key == key then
+    return
+  end
+  stop_only_graph(self)
+  self.graph_serial = (self.graph_serial or 0) + 1
+  local serial, gen, index = self.graph_serial, self.generation, self.intel
+  self.graph_pending_key = key
+  local timer = vim.uv.new_timer()
+  self.graph_timer = timer
+  timer:start(
+    80,
+    0,
+    vim.schedule_wrap(function()
+      if self.graph_timer == timer then
+        pcall(timer.stop, timer)
+        pcall(timer.close, timer)
+        self.graph_timer = nil
+      end
+      if serial ~= self.graph_serial or gen ~= self.generation or not self:active() then
+        return
+      end
+      if self.tab ~= 'Graph' and self.tab ~= 'Overview' then
+        return
+      end
+      self.graph_cancel = intel.render_graph_png(index, focus, width, height, function(err, png)
+        if serial ~= self.graph_serial or gen ~= self.generation then
+          return
+        end
+        self.graph_cancel = nil
+        self.graph_pending_key = nil
+        self.graph_png = {
+          key = key,
+          focus = focus,
+          png = (not err) and png or nil,
+          error = err,
+        }
+        if self:active() and (self.tab == 'Graph' or self.tab == 'Overview') then
+          self:draw('board')
+        end
+      end)
+    end)
+  )
+end
+
 function C:render()
   if not self:active() then
     return
@@ -223,12 +568,25 @@ function C:render()
     end
     self.rows = self.groups
   end
-  local kind = dashboard.is_view(self.tab) and 'card'
-    or ({ Agents = 'chat', Files = 'file', Projects = 'group' })[self.tab]
-    or 'task'
+  if self.tab == 'Overview' or self.tab == 'Graph' then
+    local ok_intel, intel = pcall(require, 'compos.intel')
+    if ok_intel and type(intel.build) == 'function' then
+      local ok_build, built = pcall(intel.build, self)
+      self.intel = ok_build and built or nil
+    end
+  end
   local chosen = self.selected
-  if not chosen or chosen.kind ~= kind or not get(self.rows, chosen.id) then
-    chosen = self.rows[1] and { kind = kind, id = self.rows[1].id } or nil
+  if self.tab == 'Overview' or self.tab == 'Graph' then
+    if chosen and not cockpit_kinds[chosen.kind] then
+      chosen = nil
+    end
+  else
+    local kind = dashboard.is_view(self.tab) and 'card'
+      or ({ Agents = 'chat', Files = 'file', Projects = 'group' })[self.tab]
+      or 'task'
+    if not chosen or chosen.kind ~= kind or not get(self.rows, chosen.id) then
+      chosen = self.rows[1] and { kind = kind, id = self.rows[1].id } or nil
+    end
   end
   local anchor = self.compose and self.compose.anchor
   if anchor and (not chosen or anchor.kind ~= chosen.kind or anchor.id ~= chosen.id) then
@@ -250,6 +608,7 @@ function C:render()
   if not ok then
     error(why)
   end
+  self:sync_graph()
 end
 
 function C:message(msg, bad)
@@ -306,16 +665,30 @@ function C:change_tab(tab, selection)
   if self.tab == 'People' and tab ~= 'People' then
     require('compos.meetings').stop(self.meetings)
   end
+  if tab ~= 'Overview' then
+    self.all_ops = nil
+  end
+  if self.tab == 'Graph' or self.tab == 'Overview' then
+    if tab ~= 'Graph' and tab ~= 'Overview' then
+      stop_graph(self)
+    end
+  end
   self.tab = tab
   if tab == 'Research' then
     dashboard.reports(self)
+  elseif tab == 'Overview' or tab == 'Graph' then
+    load_cockpit_sources(self, false)
   end
   if tab == 'Files' then
     tree.reload(self)
   end
   self:select(selection)
   self:render()
-  layout.focus(self, 'board')
+  if self.zoom and self.zoom ~= 'pair' then
+    layout.focus(self, layout.primary_pane(self))
+  else
+    layout.focus(self, 'board')
+  end
 end
 
 function C:switch(group, initial_tab, after)
@@ -330,6 +703,7 @@ function C:switch(group, initial_tab, after)
   self.refreshing = nil
   self.resolving = false
   self.reconnect = nil
+  stop_graph(self)
   dashboard.leave(self)
   self.group = group
   self.expanded, self.show_hidden, self.hidden_count = {}, false, 0
@@ -346,12 +720,17 @@ function C:switch(group, initial_tab, after)
     old = {}
   end
   local home = dashboard.enter(self, initial_tab)
-  self.tab = initial_tab or old.tab or home
+  local use_overview = self.config.cockpit_default == true or (self.bare_open and group ~= nil)
+  self.bare_open = nil
+  self.tab = initial_tab or old.tab or (use_overview and 'Overview') or home
+  if self.tab == 'Overview' or self.tab == 'Graph' then
+    load_cockpit_sources(self, true)
+  end
   self.restore_tab = self.tab
   self.restore = not initial_tab and old.selected or nil
   self.busy = true
   if self:active() and not after then
-    layout.focus(self, 'board')
+    layout.focus(self, layout.primary_pane(self))
   end
   self:render()
   if group then
@@ -420,6 +799,8 @@ function C:refresh(force, after)
         end
         if self.tab == 'Research' then
           dashboard.reports(self)
+        elseif self.tab == 'Overview' or self.tab == 'Graph' then
+          load_cockpit_sources(self, force)
         end
         if self.tab == 'Files' then
           if force and self.document and self.document.error then
@@ -463,6 +844,7 @@ function C:connect(target, tab, after)
   if self.writing then
     return
   end
+  self.bare_open = (target == nil and tab == nil)
   self.serial = (self.serial or 0) + 1
   self.refreshing = nil
   self.connecting = (self.connecting or 0) + 1
@@ -554,7 +936,7 @@ function C:hide_compose()
   self.composing = false
   self.compose = nil
   if self:active() then
-    layout.focus(self, 'board')
+    layout.focus(self, layout.primary_pane(self))
     layout.resize(self)
     self:render()
   end
@@ -612,6 +994,8 @@ function C:open(target, tab, after)
 end
 
 function C:detach()
+  stop_graph(self)
+  self.graph_pending_key = nil
   documents.clear(self)
   dashboard.leave(self)
   self.reviewing_answer = nil

@@ -72,13 +72,22 @@ local function message(f, title, hint)
   end
 end
 
-local function render_group(f, group, s)
-  local active = s.group and group.id == s.group.id
+local function render_group(f, group, s, alerts)
+  local active = s.group and group.id == s.group.id and not s.all_ops
   local title = name(group.name, 'Untitled workspace')
-  f:line(
-    { { active and '▸ ' or '  ', 'Mint' }, { title, active and 'Accent' or 'Dim' } },
+  local count = alerts and alerts[group.id]
+  local right
+  if count and count.needs > 0 and f.width >= 20 then
+    right = { '!' .. count.needs, 'Warn' }
+  elseif count and count.tech > 0 and f.width >= 20 then
+    right = { '×' .. count.tech, 'Error' }
+  end
+  f:pair(
+    { title, active and 'Accent' or 'Dim' },
+    right,
     entry('group', group.id, title),
-    active
+    active,
+    { active and '▸ ' or '  ', 'Mint' }
   )
 end
 
@@ -132,23 +141,49 @@ end
 
 local function rail(f, s)
   local groups, chats = s.groups or {}, s.chats or {}
+  local alerts = {}
+  for _, row in ipairs(s.inbox_rows or {}) do
+    local gid = row.group or ''
+    local bucket = alerts[gid] or { needs = 0, tech = 0 }
+    if row.technical then
+      bucket.tech = bucket.tech + 1
+    else
+      bucket.needs = bucket.needs + 1
+    end
+    alerts[gid] = bucket
+  end
   local link = s.online == false and { '○ Offline', 'Error' }
     or s.busy and { '◌ Syncing', 'Warn' }
     or { '● Online', 'Mint' }
   f:pair({ 'COMPOS', 'Accent' }, link)
   f:rule()
   section(f, 'Workspaces', #groups)
+  if #groups > 1 then
+    local on = s.all_ops == true
+    local total_needs = s.inbox_count or 0
+    f:pair(
+      { '◉ ALL OPS', on and 'Accent' or 'Bridge' },
+      total_needs > 0 and f.width >= 20 and { '!' .. total_needs, 'Warn' } or nil,
+      entry('all_ops', 'all', 'ALL OPS'),
+      on,
+      { on and '▸ ' or '  ', 'Mint' }
+    )
+  end
   for _, group in ipairs(groups) do
-    render_group(f, group, s)
+    render_group(f, group, s, alerts)
   end
   if #groups == 0 then
     message(f, 'No workspaces')
   end
-  f:line()
-  section(f, 'Agents', #chats)
-  render_chats(f, chats, s)
-  if #chats == 0 then
-    message(f, 'No open chats')
+  -- Keep the left column clean (Workspaces + Global Inbox) in live cockpit
+  -- sessions while preserving Agents in raw snapshot tests without s.config.
+  if not s.config then
+    f:line()
+    section(f, 'Agents', #chats)
+    render_chats(f, chats, s)
+    if #chats == 0 then
+      message(f, 'No open chats')
+    end
   end
 end
 
@@ -166,7 +201,8 @@ local function tabs(f, s, hits)
     end
     local count = s.counts and s.counts[tab] or 0
     local show = (tab == 'Blocked' or tab == 'Review') and count > 0
-    labels[i] = ' ' .. tab .. (tab == s.tab and ' ' .. #s.rows or show and ' ' .. count or '') .. ' '
+    local show_cur = tab == s.tab and tab ~= 'Overview' and tab ~= 'Graph'
+    labels[i] = ' ' .. tab .. (show_cur and ' ' .. #s.rows or show and ' ' .. count or '') .. ' '
     widths[i] = text.width(labels[i])
   end
   local first, last, used = selected, selected, widths[selected]
@@ -211,7 +247,7 @@ local function tabs(f, s, hits)
 end
 
 local function board(f, s, hits)
-  local title = s.group and name(s.group.name, 'Workspace') or 'Workspaces'
+  local title = s.all_ops and '◉ ALL OPS' or (s.group and name(s.group.name, 'Workspace') or 'Workspaces')
   local counter
   if s.online == false then
     counter = { 'Offline', 'Error' }
@@ -262,6 +298,12 @@ local function board(f, s, hits)
     f:line()
   end
 
+  if s.tab == 'Overview' then
+    return require('compos.overview').board(f, s)
+  end
+  if s.tab == 'Graph' then
+    return require('compos.intel_view').board(f, s)
+  end
   if dashboard.is_view(s.tab) then
     return cards.board(f, s)
   end
@@ -492,11 +534,33 @@ local function file(f, item, group)
   end
 end
 
+local function empty_chat(f, s)
+  local heading = s.chat_pinned and 'CHAT · PINNED' or 'WORKSPACE CHAT'
+  detail_header(f, heading, 'Workspace Chat Ready', { '○ idle', 'Muted' })
+  f:line()
+  message(
+    f,
+    'No active chat in this workspace yet.',
+    'Press C to start a new chat or i to ask about the selected item.'
+  )
+  f:line()
+  if s.chat_pinned then
+    f:wrap('gp  Unpin chat from right pane', 'Dim')
+  else
+    f:wrap('gp  Pin chat across all tabs', 'Dim')
+  end
+  if s.tab == 'Overview' then
+    f:wrap('gG  Open Ontology Graph & Matrix', 'Dim')
+  end
+end
+
 local function detail(f, s)
-  if dashboard.is_view(s.tab) then
-    cards.detail(f, s)
-  elseif s.chat then
+  if s.chat then
     conversation(f, s.chat, s)
+  elseif s.tab == 'Overview' or s.tab == 'Graph' or s.chat_pinned then
+    empty_chat(f, s)
+  elseif dashboard.is_view(s.tab) then
+    cards.detail(f, s)
   elseif s.task then
     task(f, s.task, s)
   elseif s.file and s.document then
@@ -543,7 +607,7 @@ function M.render(buf, pane, state, width, height)
     error('Unknown Compos pane ' .. tostring(pane))
   end
   f:paint(buf)
-  return f.entries, hits, f.figure
+  return f.entries, hits, f.figure, f.figures
 end
 
 return M

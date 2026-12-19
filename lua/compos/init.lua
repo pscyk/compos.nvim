@@ -26,8 +26,13 @@ local function attach(s)
   end)
   on('TabLeave', function()
     if layout.active(s) then
-      if s.wins.detail and package.loaded['compos.media'] then
-        require('compos.media').clear(s.wins.detail)
+      if package.loaded['compos.media'] then
+        local media = require('compos.media')
+        for _, pane in ipairs({ 'detail', 'board' }) do
+          if s.wins[pane] then
+            media.clear(s.wins[pane])
+          end
+        end
       end
       s:save_draft()
       require('compos.state').save(s.memory)
@@ -70,7 +75,7 @@ local function attach(s)
       if not s.page or s.sizing then
         return
       end
-      if not api.nvim_tabpage_is_valid(s.page) or not layout.valid(s, 'board') then
+      if not api.nvim_tabpage_is_valid(s.page) or not layout.valid(s, layout.primary_pane(s)) then
         s:detach()
         layout.cleanup(s)
       elseif s.composing and not layout.valid(s, 'composer') then
@@ -125,6 +130,45 @@ function M.open(target, tab)
     return vim.notify('A Compos action is still pending', vim.log.levels.WARN)
   end
   s:open(target, tab)
+end
+
+function M.overview(target)
+  local s = client()
+  if s.writing then
+    return vim.notify('A Compos action is still pending', vim.log.levels.WARN)
+  end
+  target = target and vim.trim(target) or ''
+  if target == 'all' then
+    if s:active() and s.group then
+      s.all_ops = true
+      s.selected = nil
+      return s:change_tab('Overview')
+    end
+    return s:open(nil, 'Overview', function()
+      s.all_ops = true
+      s.selected = nil
+      s:render()
+    end)
+  end
+  s.all_ops = nil
+  if target ~= '' then
+    return M.open(target, 'Overview')
+  end
+  if s:active() and s.group then
+    return s:change_tab('Overview')
+  end
+  M.open(nil, 'Overview')
+end
+
+function M.focus(pane)
+  if not session or not session:active() then
+    return vim.notify('Open :Compos first.', vim.log.levels.INFO)
+  end
+  local ok, err = layout.toggle_zoom(session, pane ~= '' and pane or nil)
+  if not ok then
+    return vim.notify(err, vim.log.levels.WARN)
+  end
+  session:render()
 end
 
 function M.research(target)
@@ -209,6 +253,10 @@ function M.status()
     online = s.online,
     group = s.group and s.group.name,
     tab = s.tab,
+    zoom = s.zoom,
+    chat_pinned = s.chat_pinned or false,
+    all_ops = s.all_ops or false,
+    active_chat_id = s.active_chat_id,
     chat_view = s.chat and require('compos.chatbar').level(s) or nil,
     selected = s.selected and vim.deepcopy(s.selected),
     busy = s.busy or s.writing or false,

@@ -6,6 +6,28 @@ local cmd = vim.api.nvim_create_user_command
 cmd('Compos', function(c)
   require('compos').open(c.args ~= '' and c.args or nil)
 end, { nargs = '?', desc = 'Open Compos or switch workspace' })
+cmd('ComposOverview', function(c)
+  require('compos').overview(c.args)
+end, {
+  nargs = '?',
+  complete = function(prefix)
+    return vim.tbl_filter(function(opt)
+      return vim.startswith(opt, prefix)
+    end, { 'all' })
+  end,
+  desc = 'Open the Overview dashboard or ALL OPS command view',
+})
+cmd('ComposFocus', function(c)
+  require('compos').focus(c.args)
+end, {
+  nargs = '?',
+  complete = function(prefix)
+    return vim.tbl_filter(function(opt)
+      return vim.startswith(opt, prefix)
+    end, { 'rail', 'inbox', 'board', 'detail', 'pair', 'off' })
+  end,
+  desc = 'Toggle focus zoom on a Compos pane',
+})
 cmd('ComposInbox', function()
   require('compos').inbox()
 end, { desc = 'Open requests and blockers from all Compos workspaces' })

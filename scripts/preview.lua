@@ -11,4 +11,4 @@ for name, kind in vim.fs.dir(root .. '/lua/compos') do
 end
 vim.g.loaded_compos_nvim = nil
 dofile(root .. '/plugin/compos.lua')
-vim.cmd('Compos')
+vim.cmd('ComposOverview')

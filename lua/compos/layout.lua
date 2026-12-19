@@ -32,6 +32,116 @@ function M.valid(s, pane)
     and api.nvim_win_get_tabpage(w) == s.page
 end
 
+function M.primary_pane(s)
+  local z = s and s.zoom
+  if z == 'rail' or z == 'inbox' or z == 'detail' then
+    return z
+  end
+  return 'board'
+end
+
+local function any_valid(s)
+  for _, p in ipairs({ 'board', 'detail', 'rail', 'inbox', 'composer' }) do
+    if M.valid(s, p) then
+      return p
+    end
+  end
+end
+
+local function literal(v)
+  return (require('compos.view_text').clean(v):gsub('%%', '%%%%'))
+end
+
+local function pane_of(s, win)
+  for _, p in ipairs(panes) do
+    if s.wins[p] == win and M.valid(s, p) then
+      return p
+    end
+  end
+end
+
+local function zoom_label(pane)
+  return ({
+    rail = 'SPACES',
+    inbox = 'INBOX',
+    board = 'CANVAS',
+    detail = 'CHAT',
+    pair = 'SPLIT FOCUS',
+  })[pane] or 'FOCUS'
+end
+
+function M.zoom_bar(s, pane, width)
+  local z = s.zoom
+  if not z then
+    return ''
+  end
+  local bar = '%#ComposZoomBar#'
+  local dim = '%#ComposStatusDim#'
+  local text = require('compos.view_text')
+  local spaces_n = #(s.groups or {})
+  local inbox_n = s.inbox_count or 0
+  local chat_state = s.chat and text.clean(s.chat.state):lower() or ''
+  local chat_dot = (chat_state == 'working' or chat_state == 'running') and '●'
+    or chat_state == 'waiting' and '◷'
+    or (chat_state == 'blocked' or chat_state == 'failed') and '!'
+    or ''
+  local detail_name = s.chat and 'Chat' or 'Detail'
+  local pills
+  if width >= 72 then
+    pills = {
+      { 'rail', '1:Spaces(' .. spaces_n .. ')', false },
+      { 'inbox', inbox_n > 0 and ('2:Inbox(!' .. inbox_n .. ')') or '2:Inbox', inbox_n > 0 },
+      { 'board', z == 'board' and '3:Canvas ★' or '3:Canvas', false },
+      {
+        'detail',
+        '4:' .. detail_name .. (chat_dot ~= '' and ('(' .. chat_dot .. ')') or ''),
+        chat_dot == '!',
+      },
+    }
+  elseif width >= 44 then
+    pills = {
+      { 'rail', '1:Spc', false },
+      { 'inbox', inbox_n > 0 and ('2:In!' .. inbox_n) or '2:In', inbox_n > 0 },
+      { 'board', '3:Cnv', false },
+      { 'detail', '4:' .. (s.chat and 'Cht' or 'Dtl'), chat_dot == '!' },
+    }
+  else
+    pills = {
+      { 'rail', '1', false },
+      { 'inbox', '2', inbox_n > 0 },
+      { 'board', '3', false },
+      { 'detail', '4', chat_dot == '!' },
+    }
+  end
+  local title = z == 'pair' and 'SPLIT FOCUS' or ('ZOOM: ' .. zoom_label(z))
+  if z == 'detail' and not s.chat then
+    title = 'ZOOM: DETAIL'
+  end
+  local hint = z == 'pair' and ' Z restore ' or ' z restore '
+  local parts = { '%#ComposStatusActive# ' .. title .. ' ', bar }
+  local used = text.width(' ' .. title .. ' ')
+  if width >= 30 then
+    parts[#parts + 1] = dim .. ' │ ' .. bar
+    used = used + 3
+  end
+  local hint_w = text.width(hint)
+  for _, p in ipairs(pills) do
+    local is_active = z == p[1] or (z == 'pair' and (p[1] == 'board' or p[1] == 'detail'))
+    local chunk = ' ' .. p[2] .. ' '
+    local cw = text.width(chunk)
+    if used + cw + 1 + (width >= 56 and hint_w or 0) <= width then
+      local hl = is_active and '%#ComposZoomPillActive#'
+        or p[3] and '%#ComposZoomAlert#'
+        or '%#ComposZoomPill#'
+      parts[#parts + 1] = hl .. literal(chunk) .. bar .. ' '
+      used = used + cw + 1
+    end
+  end
+  if width >= 56 and used + hint_w <= width then
+    parts[#parts + 1] = '%=' .. dim .. hint
+  end
+  return table.concat(parts)
+end
 function M.focus(s, pane)
   if M.valid(s, pane) and api.nvim_get_current_tabpage() == s.page then
     api.nvim_set_current_win(s.wins[pane])
@@ -125,6 +235,8 @@ local function status(s, pane)
   end
   if pane == 'board' or pane == 'detail' then
     local hints = {
+      Overview = { 'gG', 'graph', 'gp', 'pin chat', 'z', 'zoom' },
+      Graph = { 'K', 'dossier', 'X', 'red-team', 'gp', 'pin chat' },
       Research = { 'D', 'research', 'gx', 'sources', 'e', 'edit' },
       Meetings = { 'p', 'person', 'gx', 'links', 'i', 'brief' },
       People = { 'p', 'search', 's', 'review', 'gx', 'open' },
@@ -150,7 +262,7 @@ local function status(s, pane)
         .. h[6]
     end
   end
-  if pane == 'detail' and s.tab == 'Files' and s.document then
+  if pane == 'detail' and s.tab == 'Files' and s.document and not s.chat then
     local doc = s.document
     hint = ' gx ' .. text .. 'open  ' .. keys .. 'q ' .. text .. 'back'
     local html = doc.kind == 'html'
@@ -165,8 +277,13 @@ local function status(s, pane)
   local label = ({
     inbox = 'INBOX',
     rail = 'SPACES',
-    board = 'BOARD',
-    detail = ({ Research = 'REPORT', Meetings = 'BRIEF', People = 'PERSON' })[s.tab] or 'DETAIL',
+    board = s.all_ops and 'ALL OPS'
+      or s.tab == 'Overview' and 'OVERVIEW'
+      or s.tab == 'Graph' and 'GRAPH'
+      or 'BOARD',
+    detail = s.chat and 'CHAT'
+      or ({ Research = 'REPORT', Meetings = 'BRIEF', People = 'PERSON' })[s.tab]
+      or 'DETAIL',
     composer = answering and 'ANSWER' or 'DRAFT',
   })[pane]
   return '%#ComposStatusActive# ' .. label .. ' ' .. keys .. hint .. '%=' .. text .. ' '
@@ -182,8 +299,19 @@ function M.status(s, only)
       local chat = pane == 'detail' and s.chat
       local width = api.nvim_win_get_width(w)
       local header = chat and chatbar.header(s, width) or ''
-      if pane == 'detail' and s.file and (vim.b[s.buffers.detail].compos_preview or s.document) then
+      if
+        pane == 'detail'
+        and not chat
+        and s.file
+        and (vim.b[s.buffers.detail].compos_preview or s.document)
+      then
         header = require('compos.documents').header(s)
+        if s.zoom == 'detail' then
+          header = header .. '%#ComposZoomBar# %#ComposZoomPillActive# ZOOM·z '
+        end
+      end
+      if header == '' and (s.zoom == pane or (s.zoom == 'pair' and pane == 'board')) then
+        header = M.zoom_bar(s, pane, width)
       end
       local footer = chat and chatbar.footer(s, width) or status(s, pane)
       if window.winbar ~= header then
@@ -247,23 +375,28 @@ end
 
 function M.open(s)
   style.setup()
-  if s.page and not M.valid(s, 'board') then
+  if s.page and not M.valid(s, M.primary_pane(s)) then
     s:detach()
     M.cleanup(s)
   end
-  if s.page and api.nvim_tabpage_is_valid(s.page) and M.valid(s, 'board') then
+  if s.page and api.nvim_tabpage_is_valid(s.page) and M.valid(s, M.primary_pane(s)) then
     api.nvim_set_current_tabpage(s.page)
     return
   end
   s.wins = {}
+  s.zoom = nil
   vim.cmd('tab sbuffer ' .. buffer(s, 'board'))
   s.page = api.nvim_get_current_tabpage()
   configure(s, 'board', api.nvim_get_current_win())
 end
 
 local function drop(s, pane)
+  local w = s.wins[pane]
+  if w and package.loaded['compos.media'] then
+    require('compos.media').clear(w)
+  end
   if M.valid(s, pane) and #api.nvim_tabpage_list_wins(s.page) > 1 then
-    api.nvim_win_close(s.wins[pane], true)
+    api.nvim_win_close(w, true)
   end
   s.wins[pane] = nil
 end
@@ -276,18 +409,135 @@ local function add(s, pane, base, side)
   return s.wins[pane]
 end
 
+local valid_zoom = { rail = true, inbox = true, board = true, detail = true, pair = true }
+
+function M.set_zoom(s, target)
+  if target == 'off' or target == false or target == '' then
+    target = nil
+  end
+  if target ~= nil and not valid_zoom[target] then
+    return false, 'Use rail, inbox, board, detail, pair or off'
+  end
+  if s.zoom == target then
+    return true
+  end
+  s.zoom = target
+  M.resize(s)
+  if target == 'pair' then
+    if not M.valid(s, pane_of(s, api.nvim_get_current_win()) or '') then
+      M.focus(s, 'board')
+    end
+  elseif target then
+    M.focus(s, target)
+  end
+  return true
+end
+
+function M.toggle_zoom(s, target)
+  if target == nil or target == '' or target == 'toggle' then
+    if s.zoom then
+      return M.set_zoom(s, nil)
+    end
+    local here = pane_of(s, api.nvim_get_current_win())
+    if here == 'composer' then
+      here = M.valid(s, 'detail') and 'detail' or 'board'
+    end
+    return M.set_zoom(s, here or 'board')
+  end
+  if target == 'off' then
+    return M.set_zoom(s, nil)
+  end
+  if not valid_zoom[target] then
+    return false, 'Use rail, inbox, board, detail, pair or off'
+  end
+  if s.zoom == target then
+    return M.set_zoom(s, nil)
+  end
+  return M.set_zoom(s, target)
+end
+
 function M.resize(s)
-  if not M.active(s) or not M.valid(s, 'board') or s.sizing then
+  if not M.active(s) or s.sizing then
+    return
+  end
+  if not any_valid(s) then
     return
   end
   s.sizing = true
   local ok, why = pcall(function()
     local total = vim.o.columns
-    local was_small = s.small
     local focused = api.nvim_get_current_win()
+    local focused_pane = pane_of(s, focused)
     local restore
     s.narrow = total < 138
     s.small = total < 96
+    local z = s.zoom
+    if z and valid_zoom[z] then
+      if z == 'pair' then
+        if not M.valid(s, 'board') then
+          local surv = any_valid(s)
+          local side = surv == 'detail' and 'left' or 'right'
+          add(s, 'board', surv, side)
+          if surv == 'rail' or surv == 'inbox' then
+            drop(s, surv)
+          end
+        end
+        local split_side = total >= 40 and 'right' or 'below'
+        if M.valid(s, 'detail') and split_side == 'below' then
+          -- Only keep existing split orientation cleanly when wide enough.
+          drop(s, 'detail')
+        end
+        add(s, 'detail', 'board', split_side)
+        drop(s, 'rail')
+        drop(s, 'inbox')
+        if s.composing and vim.o.lines >= 8 then
+          local win = add(s, 'composer', 'detail', 'below')
+          api.nvim_win_set_height(win, math.max(3, math.min(10, math.floor(vim.o.lines * 0.24))))
+        else
+          drop(s, 'composer')
+        end
+        if split_side == 'right' then
+          api.nvim_win_set_width(s.wins.board, math.max(1, math.floor((total - 1) * 0.58)))
+        end
+        if focused_pane and not M.valid(s, focused_pane) then
+          M.focus(s, 'board')
+        end
+        M.status(s)
+        return
+      end
+      -- Single-pane maximize: keep composer docked under detail/board when composing.
+      local keep_composer = s.composing and (z == 'detail' or z == 'board') and vim.o.lines >= 8
+      if not M.valid(s, z) then
+        local surv = any_valid(s)
+        add(s, z, surv, 'right')
+      end
+      M.focus(s, keep_composer and focused_pane == 'composer' and 'composer' or z)
+      for _, pane in ipairs(panes) do
+        if pane ~= z and not (keep_composer and pane == 'composer') then
+          drop(s, pane)
+        end
+      end
+      if keep_composer then
+        local win = add(s, 'composer', z, 'below')
+        api.nvim_win_set_height(win, math.max(3, math.min(10, math.floor(vim.o.lines * 0.24))))
+      end
+      M.status(s)
+      return
+    end
+    -- Normal adaptive 4-zone cockpit layout. If returning from zoom where board
+    -- was hidden, re-open board beside the surviving pane first.
+    if not M.valid(s, 'board') then
+      local surv = any_valid(s)
+      local side = surv == 'detail' and 'left' or 'right'
+      add(s, 'board', surv, side)
+      if surv == 'rail' or surv == 'inbox' then
+        drop(s, surv)
+      elseif surv == 'composer' then
+        drop(s, 'composer')
+      end
+    end
+    local was_small = s.was_small
+    s.was_small = s.small
     if was_small ~= nil and was_small ~= s.small then
       for _, pane in ipairs({ 'composer', 'detail' }) do
         if s.wins[pane] == focused and M.valid(s, pane) then
@@ -328,14 +578,19 @@ function M.resize(s)
       drop(s, 'inbox')
     end
     if not s.narrow then
-      api.nvim_win_set_width(s.wins.rail, math.min(42, math.floor(total * 0.22)))
+      local rail_w = math.min(36, math.max(24, math.floor(total * 0.20)))
+      api.nvim_win_set_width(s.wins.rail, rail_w)
     end
     if not s.small then
       local left = total - (M.valid(s, 'rail') and api.nvim_win_get_width(s.wins.rail) + 1 or 0)
-      api.nvim_win_set_width(s.wins.board, math.floor(left * 0.47))
+      api.nvim_win_set_width(s.wins.board, math.max(1, math.floor(left * 0.56)))
     end
     if restore and M.focus(s, restore[1]) then
       api.nvim_win_set_cursor(s.wins[restore[1]], restore[2])
+    elseif focused_pane and M.valid(s, focused_pane) then
+      M.focus(s, focused_pane)
+    elseif M.valid(s, 'board') and not pane_of(s, api.nvim_get_current_win()) then
+      M.focus(s, 'board')
     end
     M.status(s)
   end)
@@ -356,6 +611,9 @@ function M.cleanup(s)
       local w = api.nvim_tabpage_list_wins(s.page)[1]
       local b = api.nvim_win_get_buf(w)
       if vim.tbl_contains(s.buffers, b) and vim.b[b].compos_pane then
+        if package.loaded['compos.media'] then
+          require('compos.media').clear(w)
+        end
         if #api.nvim_list_tabpages() > 1 then
           api.nvim_win_close(w, true)
         else
@@ -366,6 +624,7 @@ function M.cleanup(s)
   end
   s.wins = {}
   s.page = nil
+  s.zoom = nil
 end
 
 function M.close(s)
@@ -381,15 +640,26 @@ function M.close(s)
       drop(s, p)
     end
   elseif #api.nvim_list_tabpages() > 1 then
+    if package.loaded['compos.media'] then
+      for _, p in ipairs(panes) do
+        if s.wins[p] then
+          require('compos.media').clear(s.wins[p])
+        end
+      end
+    end
     vim.cmd('tabclose')
   else
     for _, p in ipairs({ 'composer', 'detail', 'inbox', 'rail' }) do
       drop(s, p)
     end
+    if s.wins.board and package.loaded['compos.media'] then
+      require('compos.media').clear(s.wins.board)
+    end
     vim.cmd('enew')
   end
   s.wins = {}
   s.page = nil
+  s.zoom = nil
 end
 
 function M.popup(lines, title)
