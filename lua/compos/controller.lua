@@ -380,6 +380,13 @@ function C:draw(pane)
   elseif pane == 'inbox' then
     local pick = entries[index(entries, { kind = 'inbox', id = self.inbox_pick })]
     line = pick and pick.line or 1
+  elseif pane == 'board' and require('compos.overview').is_markdown_mode(self) then
+    -- Preserve smooth manual scroll position on interactive Markdown dashboards.
+    local max_line = math.max(1, api.nvim_buf_line_count(b))
+    local cur = api.nvim_win_get_cursor(w)[1]
+    if cur > max_line then
+      line = max_line
+    end
   else
     local pick = self.selected
     if pane == 'rail' and (not pick or pick.kind ~= 'chat') and self.group then
@@ -418,11 +425,14 @@ function C:refresh_dashboard(force)
       self.dash_info, self.dash_html, self.dash_md, self.dash_png, self.dash_error = nil, nil, nil, nil, nil
       self.dash_page, self.dash_pages = nil, nil
     else
-      local path_changed = not old or old.html_path ~= info.html_path
+      local path_changed = not old or old.html_path ~= info.html_path or old.md_path ~= info.md_path
       if path_changed then
         self.dash_page = 1
         self.dash_pages = nil
         self.dash_png = nil
+        self.dash_text_mode = nil
+        self.dash_collapsed = {}
+        self.dash_expanded_images = {}
       end
       self.dash_info = info
       self.dash_error = nil
@@ -443,14 +453,15 @@ function C:refresh_dashboard(force)
       else
         self.dash_md = nil
       end
-      if self.dash_html and self.dash_html ~= '' then
+      if (self.dash_html and self.dash_html ~= '') or (self.dash_md and self.dash_md ~= '') then
         designer.sync_cache(self, info, self.dash_html, self.dash_md)
       end
       self.dash_pending_key = nil
     end
   end
-  local has_html = self.dash_info ~= nil and self.dash_info.html_path ~= nil
-  local st = cache.staleness(self, has_html)
+  local has_dash = self.dash_info ~= nil
+    and (self.dash_info.md_path ~= nil or self.dash_info.html_path ~= nil)
+  local st = cache.staleness(self, has_dash)
   if not vim.deep_equal(st, self.dash_staleness) then
     self.dash_staleness = st
     changed = true
@@ -466,7 +477,7 @@ function C:sync_dashboard()
     or self.all_ops
     or not self.dash_info
     or not self.dash_info.html_path
-    or self.dash_text_mode
+    or require('compos.overview').is_markdown_mode(self)
     or type(self.dash_html) ~= 'string'
   then
     stop_dashboard(self)
@@ -511,7 +522,7 @@ function C:sync_dashboard()
       if serial ~= self.dash_serial or gen ~= self.generation or not self:active() then
         return
       end
-      if self.tab ~= 'Overview' or self.all_ops or self.dash_text_mode then
+      if self.tab ~= 'Overview' or self.all_ops or require('compos.overview').is_markdown_mode(self) then
         return
       end
       self.dash_cancel = designer.render_png(group, html, logical_w, logical_h, page, function(err, res)

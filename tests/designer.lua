@@ -245,7 +245,7 @@ assert(designer.find_chat({ c_other }) == nil)
 local p_jobs =
   designer.design_prompt({ group = { id = 'gj', name = 'Job Applications', dir = ws_jobs }, jobs = true })
 assert(p_jobs:find('expected comp', 1, true) and p_jobs:find('interview questions', 1, true))
-assert(p_jobs:find('radialGradient', 1, true) and p_jobs:find('Dashboard/dashboard.html', 1, true))
+assert(p_jobs:find('Dashboard/dashboard.md', 1, true))
 
 local p_res = designer.design_prompt({ group = { id = 'gr', name = 'HyperGate-WM', dir = ws_res } })
 assert(p_res:find('Hypotheses', 1, true) and p_res:find('Acceptance confidence', 1, true))
@@ -398,30 +398,71 @@ assert(uv.fs_stat(ws_jobs .. '/Dashboard/cache.json'))
 press('composer', '<C-s>')
 assert(#sent_msgs == 1 and sent_msgs[1].id == 'c3' and session.tab == 'Overview')
 
--- Write Dashboard/dashboard.html + .md and trigger live reload via read_chat (tick)!
+-- Write Dashboard/dashboard.md (+ optional dashboard.html) and trigger live reload via tick()!
+-- Native interactive Markdown is now the DEFAULT on Overview (scrollable, foldable, clickable).
 write_bytes(
   ws_jobs .. '/Dashboard/dashboard.html',
   '<div class="dash"><h1>Jobs v1</h1><a href="https://acme.example/job">Acme</a></div>'
 )
-write_bytes(ws_jobs .. '/Dashboard/dashboard.md', '# Jobs Summary\n\n- Acme Robotics\n- Beta Labs\n')
+write_bytes(ws_jobs .. '/Dashboard/dashboard.md', table.concat({
+  '# Jobs Summary',
+  '',
+  '> [!WARNING] Verify GitLab before reapplying.',
+  '',
+  '- **36** Roles tracked',
+  '- **5** Receipts confirmed',
+  '',
+  '## Pipeline',
+  '',
+  '| Company | Comp | Status |',
+  '| --- | --- | --- |',
+  '| [Acme Robotics](https://acme.example/job) | $200k | Receipt confirmed |',
+  '| Beta Labs | $180k | Review |',
+  '',
+  '## Visuals',
+  '',
+  '127 / 180 verified · 70.6%',
+  '',
+  '## Notes',
+  '',
+  '- Follow up with [Beta Labs](https://beta.example/careers)',
+}, '\n') .. '\n')
 session:tick()
-assert(vim.wait(3000, function()
-  return session.dash_png ~= nil and session.dash_pages == 2
-end, 15))
 assert(session.dash_info and session.dash_staleness.status == 'fresh')
-assert(
-  pane_text('board'):find('AI DASHBOARD', 1, true) and pane_text('board'):find('Page 1/2', 1, true),
-  pane_text('board')
-)
+assert(require('compos.overview').is_markdown_mode(session), 'Native Markdown must be default')
+local md_board = pane_text('board')
+assert(md_board:find('AI DASHBOARD', 1, true), md_board)
+assert(md_board:find('PIPELINE', 1, true) and md_board:find('Acme Robotics', 1, true), md_board)
+assert(md_board:find('36 Roles tracked', 1, true) and md_board:find('70.6%', 1, true), md_board)
 
--- Page turning with ]p / [p.
-press('board', ']p')
-assert(session.dash_page == 2)
-assert(vim.wait(3000, function()
-  return session.dash_png and session.dash_png.page == 2
-end, 15))
-press('board', '[p')
-assert(session.dash_page == 1)
+-- Smooth line-by-line scrolling (j / k / G / gg) and section jumping ([[ / ]]).
+api.nvim_win_set_cursor(session.wins.board, { 1, 0 })
+press('board', 'j')
+assert(api.nvim_win_get_cursor(session.wins.board)[1] == 2, 'j must scroll line by line')
+press('board', 'G')
+assert(api.nvim_win_get_cursor(session.wins.board)[1] == api.nvim_buf_line_count(session.buffers.board))
+press('board', 'gg')
+assert(api.nvim_win_get_cursor(session.wins.board)[1] == 1)
+press('board', ']]')
+local sec1_line = api.nvim_win_get_cursor(session.wins.board)[1]
+assert(
+  api.nvim_buf_get_lines(session.buffers.board, sec1_line - 1, sec1_line, false)[1]:find('PIPELINE', 1, true)
+)
+press('board', ']]')
+local sec2_line = api.nvim_win_get_cursor(session.wins.board)[1]
+assert(sec2_line > sec1_line)
+press('board', '[[')
+assert(api.nvim_win_get_cursor(session.wins.board)[1] == sec1_line)
+
+-- Folding section with Enter / za and zM / zR.
+press('board', '<CR>')
+assert(not pane_text('board'):find('Acme Robotics', 1, true), 'Section should collapse on Enter')
+press('board', 'za')
+assert(pane_text('board'):find('Acme Robotics', 1, true), 'Section should expand on za')
+press('board', 'zM')
+assert(not pane_text('board'):find('Beta Labs', 1, true), 'zM collapses all sections')
+press('board', 'zR')
+assert(pane_text('board'):find('Beta Labs', 1, true), 'zR expands all sections')
 
 -- Adding a task flips staleness to STALE·1.
 cur_tasks[#cur_tasks + 1] = { id = 'j2', title = 'New Role', state = 'todo', project = 'applications' }
@@ -429,19 +470,32 @@ session:refresh(true)
 assert(session.dash_staleness and session.dash_staleness.status == 'stale')
 assert(pane_text('board'):find('STALE·1', 1, true), pane_text('board'))
 
--- P toggles Markdown text view and / filters it.
-press('board', 'P')
-assert(session.dash_text_mode == true and pane_text('board'):find('Acme Robotics', 1, true))
+-- / filters sections in native Markdown mode.
 session.filter = 'beta'
 session:draw('board')
-assert(
-  pane_text('board'):find('Beta Labs', 1, true) and not pane_text('board'):find('Acme Robotics', 1, true)
-)
+assert(pane_text('board'):find('Beta Labs', 1, true) and not pane_text('board'):find('70.6%', 1, true))
 session.filter = ''
-press('board', 'P')
-assert(session.dash_text_mode == false)
+session:draw('board')
 
--- gx opens vim.ui.select of extracted links.
+-- P still toggles optional HTML PNG preview + [p / ]p paging when dashboard.html exists!
+press('board', 'P')
+assert(not require('compos.overview').is_markdown_mode(session))
+assert(vim.wait(3000, function()
+  return session.dash_png ~= nil and session.dash_pages == 2
+end, 15))
+assert(pane_text('board'):find('Page 1/2', 1, true), pane_text('board'))
+press('board', ']p')
+assert(session.dash_page == 2)
+assert(vim.wait(3000, function()
+  return session.dash_png and session.dash_png.page == 2
+end, 15))
+press('board', '[p')
+assert(session.dash_page == 1)
+press('board', 'P')
+assert(require('compos.overview').is_markdown_mode(session))
+
+-- Context-aware gx: on a non-link line opens full link picker; on a link line opens directly.
+api.nvim_win_set_cursor(session.wins.board, { 1, 0 })
 local picked_items
 local orig_select = vim.ui.select
 vim.ui.select = function(items, _, cb)
@@ -465,15 +519,12 @@ assert(vim.fn.tabpagenr('$') == tabs_before + 1)
 assert(vim.fn.expand('%:p') == ws_jobs .. '/Dashboard/dashboard.md')
 vim.cmd('tabclose')
 
--- Live reload on mtime/content change during read_chat().
+-- Live reload on Dashboard/dashboard.md update during tick() (pure Markdown history too!).
 uv.sleep(20)
-write_bytes(ws_jobs .. '/Dashboard/dashboard.html', '<div class="dash"><h1>Jobs v2 updated live!</h1></div>')
-local prev_key = session.dash_png.key
+write_bytes(ws_jobs .. '/Dashboard/dashboard.md', '# Jobs v2 live\n\n## Status\n\n- Updated live!\n')
 session:tick()
-assert(vim.wait(3000, function()
-  return session.dash_png and session.dash_png.key ~= prev_key
-end, 15))
-assert(session.dash_html:find('v2 updated live!', 1, true))
+assert(session.dash_md and session.dash_md:find('Updated live!', 1, true))
+assert(pane_text('board'):find('Updated live!', 1, true))
 assert(#cache.list_history(g_jobs.id) >= 2)
 
 -- Display-width sweep across 1..273 for single and double ambiwidth.
