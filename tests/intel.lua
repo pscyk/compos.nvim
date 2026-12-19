@@ -338,8 +338,11 @@ do
   uv.fs_close(fd_b)
 end
 
--- Helper resolution honors override + COMPOS_HTML_PREVIEW env.
+-- Helper resolution honors override + COMPOS_HTML_PREVIEW env, AND falls through
+-- when COMPOS_HTML_PREVIEW is nil (no ipairs nil-hole truncation!).
 local orig_env = vim.env.COMPOS_HTML_PREVIEW
+local orig_xdg_data = vim.env.XDG_DATA_HOME
+local orig_xdg_cache = vim.env.XDG_CACHE_HOME
 local h_tmp = assert(uv.fs_mkdtemp(vim.fn.tempname() .. '.XXXXXX'))
 local h_fake = h_tmp .. '/hp'
 do
@@ -350,7 +353,26 @@ end
 intel.helper = intel.default_helper
 vim.env.COMPOS_HTML_PREVIEW = h_fake
 assert(intel.resolve_helper() == h_fake)
+-- Regression: when COMPOS_HTML_PREVIEW is nil, XDG_DATA_HOME / XDG_CACHE_HOME still resolve.
+local xdg_data_dir = h_tmp .. '/data/compos.nvim/current/lua/compos/support'
+vim.fn.mkdir(xdg_data_dir, 'p')
+local h_installed = xdg_data_dir .. '/html-preview'
+do
+  local fd_i = assert(uv.fs_open(h_installed, 'w', 493))
+  uv.fs_write(fd_i, '#!/bin/sh\nexit 0\n', 0)
+  uv.fs_close(fd_i)
+end
+vim.env.COMPOS_HTML_PREVIEW = nil
+vim.env.XDG_DATA_HOME = h_tmp .. '/data'
+vim.env.XDG_CACHE_HOME = h_tmp .. '/empty-cache'
+local resolved_when_nil_env = intel.resolve_helper()
+assert(
+  resolved_when_nil_env == intel.default_helper or resolved_when_nil_env == h_installed,
+  'resolve_helper must not stop on nil COMPOS_HTML_PREVIEW'
+)
 vim.env.COMPOS_HTML_PREVIEW = orig_env
+vim.env.XDG_DATA_HOME = orig_xdg_data
+vim.env.XDG_CACHE_HOME = orig_xdg_cache
 
 -- Retina 2x stays inside html-preview's 4,194,304 px budget even for huge viewports.
 local _, _, rpx_w, rpx_h = intel.retina_size(960, 540)
@@ -403,6 +425,16 @@ local day1_snap = {
       title = 'TODO: Clean inbox',
       state = 'todo',
     },
+    {
+      id = 'j4',
+      title = 'Deep research · HyperGate-WM hypothesis and evidence · 18 Dec 2026',
+      state = 'todo',
+    },
+    {
+      id = 'j5',
+      title = 'Audit interrupted Humanoid R2R2 · seed 14',
+      state = 'todo',
+    },
   },
   chats = {
     { id = 'c1', title = 'Lead Agent', state = 'working', task_id = 'j1', companion = img_path },
@@ -420,6 +452,50 @@ local day1_idx = intel.build(day1_snap)
 assert(day1_idx.by_id[intel.entity_id('org', 'Stripe')], 'Company · Role must mine ORG node')
 assert(day1_idx.by_id[intel.entity_id('org', 'Anthropic')], 'Company - Role must mine ORG node')
 assert(not day1_idx.by_id[intel.entity_id('org', 'TODO')], 'Generic TODO prefix must not mine ORG')
+assert(
+  not day1_idx.by_id[intel.entity_id('org', 'Deep research')],
+  'Action phrase Deep research must not mine ORG'
+)
+assert(
+  not day1_idx.by_id[intel.entity_id('org', 'Audit interrupted Humanoid R2R2')],
+  'Verb phrase Audit ... must not mine ORG'
+)
+assert(not day1_idx.by_id['ws:grp:res'], 'Unrelated workspace must not pollute single-workspace graph')
+assert(
+  day1_idx.entities[1].conflict or day1_idx.entities[1].degree > 0,
+  'Entity directory must sort connected/conflict hubs first'
+)
+
+-- Ordinary Research reports without explicit entities[]/claims[] must still connect
+-- via topic, linked artifacts/domains, and active workspace hub (no 0-edge isolation).
+local hg_snap = vim.deepcopy(day1_snap)
+hg_snap.reports = {
+  {
+    id = 'replay.report.json',
+    title = 'What should the replay gate trust?',
+    summary = 'Summary without explicit entities array.',
+    topic = 'Replay Gate',
+    links = {
+      { title = 'Full review', path = v2_root .. '/Review.md' },
+      { title = 'Paper', url = 'https://arxiv.org/abs/2612.0001' },
+    },
+  },
+  {
+    id = 'isolated.report.json',
+    title = 'Minimal report',
+    summary = 'Report with no topic or links.',
+    links = {},
+  },
+}
+local hg_idx = intel.build(hg_snap)
+assert(
+  hg_idx.by_id['report:replay.report.json'].degree >= 3,
+  'Ordinary report must connect to topic, artifact and domain'
+)
+assert(
+  hg_idx.by_id['report:isolated.report.json'].degree >= 1,
+  'Minimal report must anchor to active workspace hub'
+)
 assert(day1_idx.by_id['domain:greenhouse.io'], 'Source URL must mine DOMAIN node')
 assert(day1_idx.by_id['domain:github.com'], 'Notes URL must mine DOMAIN node')
 assert(day1_idx.by_id['domain:lever.co'], 'Lever URL must mine DOMAIN node')
