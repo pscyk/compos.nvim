@@ -244,50 +244,49 @@ local function staleness_tag(s)
   return nil, nil
 end
 
+function M.is_markdown_mode(s)
+  if not s or s.tab ~= 'Overview' or s.all_ops or not s.dash_info then
+    return false
+  end
+  local info = s.dash_info
+  if info.md_path then
+    return s.dash_text_mode ~= false
+  end
+  return s.dash_text_mode == true or info.html_path == nil
+end
+
 local function render_markdown_summary(f, s)
-  local md = s.dash_md
-  if not present(md) then
-    f:line({ { 'No Dashboard/dashboard.md yet · Press gD to generate both HTML & Markdown.', 'Muted' } })
-    return
-  end
-  local body = md
-  if present(s.filter) then
-    local needle = s.filter:lower()
-    local kept = {}
-    for _, line in ipairs(vim.split(md, '\n', { plain = true })) do
-      if line:lower():find(needle, 1, true) then
-        kept[#kept + 1] = line
-      end
-    end
-    body = #kept > 0 and table.concat(kept, '\n') or ('No lines match /' .. s.filter)
-  end
-  require('compos.transcript').document(f, body)
+  require('compos.dash_markdown').render(f, s, s.dash_md)
 end
 
 local function ai_dashboard_view(f, s)
   local ws = clean(s.group and s.group.name, 'WORKSPACE'):upper()
   local info = s.dash_info or {}
   local has_html = info.html_path ~= nil
+  local md_mode = M.is_markdown_mode(s)
   local page = math.max(1, tonumber(s.dash_page) or 1)
   local pages = math.max(1, tonumber(s.dash_pages) or (s.dash_png and s.dash_png.pages) or 1)
   local st_label, st_face = staleness_tag(s)
   local left = '◉ ' .. ws .. (f.width >= 52 and ' · AI DASHBOARD' or '')
   local st_prefix = st_label and (st_label .. ' · ') or ''
   local right
-  if s.dash_text_mode or not has_html then
-    if f.width >= 104 then
-      right = st_prefix .. 'TEXT · P visual · gD update · gx links · e edit · z focus · i tweak'
-    elseif f.width >= 68 then
-      right = st_prefix .. 'TEXT · P visual · gD · gx · e edit'
-    elseif f.width >= 40 then
-      right = st_prefix .. 'TEXT · P visual'
+  if md_mode or not has_html then
+    local html_hint = has_html and ' · P html' or ''
+    if f.width >= 114 then
+      right = st_prefix
+        .. '[[ ]] sections · Enter/za fold · gx open · I imgs · gD update · e edit'
+        .. html_hint
+    elseif f.width >= 78 then
+      right = st_prefix .. '[[ ]] · Enter fold/open · gx · I imgs · gD' .. html_hint
+    elseif f.width >= 44 then
+      right = st_prefix .. 'Enter fold · gx · gD' .. html_hint
     else
-      right = st_label or 'TEXT'
+      right = st_label or 'MD'
     end
   else
     if f.width >= 112 then
       right = st_prefix
-        .. ('Page %d/%d · [p/]p page · P text · gD refresh · gx links · z focus · i tweak'):format(
+        .. ('Page %d/%d · [p/]p page · P markdown · gD refresh · gx links · z focus · i tweak'):format(
           page,
           pages
         )
@@ -300,7 +299,7 @@ local function ai_dashboard_view(f, s)
     end
   end
   f:pair({ left, 'PanelHeader' }, right and { right, st_face == 'Warn' and 'Warn' or 'Muted' } or nil)
-  if s.dash_text_mode or not has_html then
+  if md_mode or not has_html then
     f:rule()
     render_markdown_summary(f, s)
     return
@@ -358,7 +357,7 @@ local function designer_launcher(f, s)
       { ' launch draft  ·  ', 'Muted' },
       { ':ComposDesign', 'Cyan' },
       { '  ·  ', 'Muted' },
-      { 'Dashboard/dashboard.html auto-reloads', 'Muted' },
+      { 'Dashboard/dashboard.md auto-reloads live', 'Muted' },
     })
   end
 end

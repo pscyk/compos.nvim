@@ -250,8 +250,10 @@ local function status(s, pane)
       .. 'refresh'
   end
   if pane == 'board' or pane == 'detail' then
+    local md_dash = pane == 'board' and require('compos.overview').is_markdown_mode(s)
     local hints = {
-      Overview = { 'gG', 'graph', 'gp', 'pin chat', 'z', 'zoom' },
+      Overview = md_dash and { '[[ ]]', 'sections', 'Enter', 'fold/open', 'gx', 'links' }
+        or { 'gG', 'graph', 'gp', 'pin chat', 'z', 'zoom' },
       Graph = { 'K', 'dossier', 'X', 'red-team', 'gp', 'pin chat' },
       Research = { 'D', 'research', 'gx', 'sources', 'e', 'edit' },
       Meetings = { 'p', 'person', 'gx', 'links', 'i', 'brief' },

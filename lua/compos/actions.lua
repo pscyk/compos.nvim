@@ -211,7 +211,173 @@ local function toggle_tool(s)
   return true
 end
 
+local function on_md_dashboard(s, pane)
+  return pane == 'board' and require('compos.overview').is_markdown_mode(s)
+end
+
+local function md_entry_at_cursor(s)
+  if not layout.valid(s, 'board') then
+    return nil
+  end
+  local row = api.nvim_win_get_cursor(s.wins.board)[1]
+  local fallback
+  for _, e in ipairs(s.items.board or {}) do
+    if (e.kind == 'md_section' or e.kind == 'md_image') and e.line == row then
+      return e
+    end
+    if e.kind == 'md_link' and e.line and row >= e.line and row <= (e.last or e.line) then
+      fallback = fallback or e
+    end
+  end
+  return fallback
+end
+
+local function open_md_link(s, link)
+  if not link then
+    return
+  end
+  local designer = require('compos.designer')
+  if link.path then
+    local rg = designer.root_group(s.group, link.path)
+    if not rg or files.resolve(rg, link.path) ~= link.path then
+      return s:message('The linked workspace file moved.', true)
+    end
+    local lower = link.path:lower()
+    if not link.is_image and not lower:match('%.pdf$') and not lower:match('%.html?$') then
+      return files.edit(
+        rg,
+        { path = link.path },
+        scoped(s, function(err, actual)
+          if err then
+            return s:message(err, true)
+          end
+          files.tabedit(actual)
+        end)
+      )
+    end
+    local _, err = vim.ui.open(link.path)
+    if err then
+      return s:message(tostring(err), true)
+    end
+    return s:message('Opened ' .. (link.title or vim.fs.basename(link.path)))
+  end
+  if not tasks.public_link(link.url) then
+    return s:message('Only public HTTPS links can be opened.', true)
+  end
+  local _, err = vim.ui.open(link.url)
+  if err then
+    return s:message(tostring(err), true)
+  end
+  s:message('Opened ' .. (link.title or link.url))
+end
+
+local function toggle_md_entry(s, e)
+  if not e then
+    return false
+  end
+  if e.kind == 'md_section' then
+    s.dash_collapsed = s.dash_collapsed or {}
+    s.dash_collapsed[e.id] = not s.dash_collapsed[e.id]
+    s:draw('board')
+    return true
+  end
+  if e.kind == 'md_image' then
+    s.dash_expanded_images = s.dash_expanded_images or {}
+    local cur = s.dash_expanded_images[e.id]
+    if cur == nil then
+      cur = (not s.dash_hide_images) and e.default_open == true
+    end
+    s.dash_hide_images = false
+    s.dash_expanded_images[e.id] = not cur
+    s:draw('board')
+    return true
+  end
+  return false
+end
+
+local function jump_md_section(s, delta)
+  if not layout.valid(s, 'board') then
+    return
+  end
+  local row = api.nvim_win_get_cursor(s.wins.board)[1]
+  local lines = {}
+  for _, e in ipairs(s.items.board or {}) do
+    if e.kind == 'md_section' and e.line then
+      lines[#lines + 1] = e.line
+    end
+  end
+  if #lines == 0 then
+    return
+  end
+  local target
+  if delta > 0 then
+    for _, l in ipairs(lines) do
+      if l > row then
+        target = l
+        break
+      end
+    end
+    target = target or lines[1]
+  else
+    for i = #lines, 1, -1 do
+      if lines[i] < row then
+        target = lines[i]
+        break
+      end
+    end
+    target = target or lines[#lines]
+  end
+  api.nvim_win_set_cursor(s.wins.board, { target, 0 })
+end
+
+local function fold_all_md_sections(s, collapse)
+  s.dash_collapsed = {}
+  if collapse then
+    for _, e in ipairs(s.items.board or {}) do
+      if e.kind == 'md_section' then
+        s.dash_collapsed[e.id] = true
+      end
+    end
+  end
+  s:draw('board')
+  s:message(collapse and 'Collapsed all sections (Enter / zR to expand)' or 'Expanded all sections')
+end
+
+local function toggle_md_images(s)
+  s.dash_hide_images = not s.dash_hide_images
+  s.dash_expanded_images = {}
+  s:draw('board')
+  s:message(
+    s.dash_hide_images and 'Inline dashboard images hidden (I to show)' or 'Inline dashboard images shown'
+  )
+end
+
 local function enter(s, pane)
+  if on_md_dashboard(s, pane) then
+    local me = md_entry_at_cursor(s)
+    if toggle_md_entry(s, me) then
+      return
+    end
+    if me and me.kind == 'md_link' and type(me.links) == 'table' and #me.links > 0 then
+      if #me.links == 1 then
+        return open_md_link(s, me.links[1])
+      end
+      return vim.ui.select(
+        me.links,
+        {
+          prompt = 'Open link on line',
+          format_item = function(link)
+            local loc = link.url or vim.fn.fnamemodify(link.path, ':~')
+            return view_text.clean((link.title or 'Link') .. '  ·  ' .. loc)
+          end,
+        },
+        scoped(s, function(pick)
+          open_md_link(s, pick)
+        end)
+      )
+    end
+    return
+  end
   local e = s:current(pane)
   if pane == 'detail' then
     if toggle_tool(s) then
@@ -1777,54 +1943,63 @@ end
 
 local function dashboard_links(s)
   local designer = require('compos.designer')
-  local options = designer.extract_links(s.group, s.dash_html, s.dash_md)
-  if #options == 0 then
-    return s:message('No links in this dashboard.')
+  local function show_all()
+    local options = designer.extract_links(s.group, s.dash_html, s.dash_md)
+    if #options == 0 then
+      return s:message('No links in this dashboard.')
+    end
+    vim.ui.select(
+      options,
+      {
+        prompt = 'Open dashboard link',
+        format_item = function(link)
+          local loc = link.url or vim.fn.fnamemodify(link.path, ':~')
+          return view_text.clean(link.title .. '  ·  ' .. loc)
+        end,
+      },
+      scoped(s, function(link)
+        open_md_link(s, link)
+      end)
+    )
   end
-  vim.ui.select(
-    options,
-    {
-      prompt = 'Open dashboard link',
-      format_item = function(link)
-        local loc = link.url or vim.fn.fnamemodify(link.path, ':~')
-        return view_text.clean(link.title .. '  ·  ' .. loc)
-      end,
-    },
-    scoped(s, function(link)
-      if not link then
-        return
+  if on_md_dashboard(s, 'board') then
+    local me = md_entry_at_cursor(s)
+    if me and type(me.links) == 'table' and #me.links > 0 then
+      if #me.links == 1 then
+        return open_md_link(s, me.links[1])
       end
-      if link.path then
-        local rg = designer.root_group(s.group, link.path)
-        if not rg or files.resolve(rg, link.path) ~= link.path then
-          return s:message('The dashboard file moved.', true)
-        end
-        if link.path:lower():match('%.md$') then
-          return files.edit(
-            rg,
-            { path = link.path },
-            scoped(s, function(err, actual)
-              if err then
-                return s:message(err, true)
-              end
-              files.tabedit(actual)
-            end)
-          )
-        end
-      elseif not tasks.public_link(link.url) then
-        return s:message('Only public HTTPS links can be opened.', true)
-      end
-      local _, err = vim.ui.open(link.path or link.url)
-      if err then
-        s:message(tostring(err), true)
-      end
-    end)
-  )
+      local items = vim.deepcopy(me.links)
+      items[#items + 1] = { all_links = true, title = 'All dashboard links…' }
+      return vim.ui.select(
+        items,
+        {
+          prompt = 'Open link on line',
+          format_item = function(link)
+            if link.all_links then
+              return link.title
+            end
+            local loc = link.url or vim.fn.fnamemodify(link.path, ':~')
+            return view_text.clean((link.title or 'Link') .. '  ·  ' .. loc)
+          end,
+        },
+        scoped(s, function(pick)
+          if not pick then
+            return
+          end
+          if pick.all_links then
+            return show_all()
+          end
+          open_md_link(s, pick)
+        end)
+      )
+    end
+  end
+  show_all()
 end
 
 local function turn_dashboard_page(s, delta)
   local info = s.dash_info
-  if not info or not info.html_path or s.dash_text_mode then
+  if not info or not info.html_path or require('compos.overview').is_markdown_mode(s) then
     return
   end
   local pages = math.max(1, tonumber(s.dash_pages) or (s.dash_png and s.dash_png.pages) or 1)
@@ -1841,9 +2016,9 @@ end
 local function toggle_dashboard_text(s)
   local info = s.dash_info
   if not info or not info.html_path then
-    return
+    return s:message('Native Markdown dashboard (no HTML preview file).')
   end
-  s.dash_text_mode = not s.dash_text_mode
+  s.dash_text_mode = not require('compos.overview').is_markdown_mode(s)
   if layout.valid(s, 'board') then
     api.nvim_win_set_cursor(s.wins.board, { 1, 0 })
   end
@@ -1885,11 +2060,16 @@ function M.maps(s, b, pane)
     layout.popup(require('compos.help'))
   end, 'help')
   if pane ~= 'composer' then
-    -- Keep detail's z mapping non-nowait so za (toggle tool result) still fires.
+    -- Keep detail & board z mappings non-nowait so za/zM/zR still fire cleanly.
     vim.keymap.set('n', 'z', function()
       layout.toggle_zoom(s)
       s:render()
-    end, { buffer = b, silent = true, nowait = pane ~= 'detail', desc = 'Compos toggle zoom' })
+    end, {
+      buffer = b,
+      silent = true,
+      nowait = pane ~= 'detail' and pane ~= 'board',
+      desc = 'Compos toggle zoom',
+    })
     map('<C-w>z', function()
       layout.toggle_zoom(s)
       s:render()
@@ -2077,6 +2257,11 @@ function M.maps(s, b, pane)
     end
     for key, step in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1, G = 1, gg = -1 }) do
       map(key, function()
+        if on_md_dashboard(s, pane) then
+          local count = vim.v.count > 0 and tostring(vim.v.count) or ''
+          local cmd = key == '<Down>' and 'j' or key == '<Up>' and 'k' or key
+          return vim.cmd.normal({ args = { count .. cmd }, bang = true })
+        end
         if
           key == 'G'
           and pane == 'board'
@@ -2117,6 +2302,11 @@ function M.maps(s, b, pane)
     M.on_cursor(s, pane)
     if pane == 'rail' then
       enter(s, pane)
+    elseif on_md_dashboard(s, pane) then
+      local me = md_entry_at_cursor(s)
+      if me and (me.kind == 'md_section' or me.kind == 'md_image') then
+        toggle_md_entry(s, me)
+      end
     end
   end, 'select')
   if pane == 'rail' then
@@ -2278,6 +2468,36 @@ function M.view_maps(s, b, pane)
     bind('gx', function()
       dashboard_links(s)
     end, 'open dashboard link')
+    bind('[[', function()
+      if on_md_dashboard(s, 'board') then
+        jump_md_section(s, -1)
+      end
+    end, 'previous dashboard section')
+    bind(']]', function()
+      if on_md_dashboard(s, 'board') then
+        jump_md_section(s, 1)
+      end
+    end, 'next dashboard section')
+    bind('za', function()
+      if on_md_dashboard(s, 'board') then
+        toggle_md_entry(s, md_entry_at_cursor(s))
+      end
+    end, 'toggle dashboard section or image')
+    bind('zM', function()
+      if on_md_dashboard(s, 'board') then
+        fold_all_md_sections(s, true)
+      end
+    end, 'collapse all dashboard sections')
+    bind('zR', function()
+      if on_md_dashboard(s, 'board') then
+        fold_all_md_sections(s, false)
+      end
+    end, 'expand all dashboard sections')
+    bind('I', function()
+      if on_md_dashboard(s, 'board') then
+        toggle_md_images(s)
+      end
+    end, 'toggle inline dashboard images')
     bind('[p', function()
       turn_dashboard_page(s, -vim.v.count1)
     end, 'previous dashboard page')
@@ -2286,7 +2506,7 @@ function M.view_maps(s, b, pane)
     end, 'next dashboard page')
     bind('P', function()
       toggle_dashboard_text(s)
-    end, 'toggle dashboard visual and text')
+    end, 'toggle dashboard markdown and html preview')
   end
   if document then
     for key, delta in pairs({ ['[p'] = -1, [']p'] = 1, P = 0 }) do
