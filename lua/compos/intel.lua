@@ -66,7 +66,8 @@ function M.resolve_helper()
       or nil,
     xdg_cache ~= '' and vim.fs.joinpath(xdg_cache, 'compos.nvim/html-preview') or nil,
   }
-  for _, p in ipairs(candidates) do
+  for i = 1, 4 do
+    local p = candidates[i]
     if type(p) == 'string' and p ~= '' and vim.fn.executable(p) == 1 then
       return p
     end
@@ -236,6 +237,7 @@ local bad_org_prefix = {
   add = 1,
   check = 1,
   ['follow up'] = 1,
+  follow = 1,
   prepare = 1,
   draft = 1,
   write = 1,
@@ -259,9 +261,35 @@ local bad_org_prefix = {
   question = 1,
   blocked = 1,
   inbox = 1,
+  audit = 1,
+  deep = 1,
+  explain = 1,
+  publish = 1,
+  recover = 1,
+  compare = 1,
+  select = 1,
+  trace = 1,
+  complete = 1,
+  create = 1,
+  open = 1,
+  close = 1,
+  sync = 1,
+  clean = 1,
+  migrate = 1,
+  setup = 1,
+  install = 1,
+  deploy = 1,
+  benchmark = 1,
+  profile = 1,
+  train = 1,
+  eval = 1,
+  evaluate = 1,
+  summarize = 1,
+  analyze = 1,
+  analyse = 1,
 }
 
-local function parse_task_org(title)
+local function parse_task_org(title, project)
   local t = str(title, 180)
   for _, sep in ipairs({ ' · ', ' — ', ' – ', ' - ', ' | ', ': ' }) do
     local a, b = t:find(sep, 1, true)
@@ -269,12 +297,16 @@ local function parse_task_org(title)
       local head = vim.trim(t:sub(1, a - 1))
       local tail = vim.trim(t:sub(b + 1))
       local hnorm = org_norm(head)
+      local first_word = hnorm:match('^(%S+)') or ''
+      local words = select(2, hnorm:gsub('%S+', ''))
       if
         #head >= 2
         and #head <= 44
         and #tail >= 2
         and hnorm ~= ''
         and not bad_org_prefix[hnorm]
+        and not bad_org_prefix[first_word]
+        and (project == 'applications' or words <= 3)
         and not head:match('^%d+$')
         and not head:match('^[%p%s]+$')
         and not head:match('^[%a][%w+.-]*://')
@@ -501,6 +533,50 @@ local function add_reports(self, s)
         report = rid,
       })
       self.report_nodes[rid] = rn
+      -- Connect ordinary research reports to their topic, linked artifacts and source domains
+      -- even when explicit entities[] / claims[] have not been authored yet.
+      local rtopic = str(r.topic, 80)
+      local rt_norm = lower(rtopic)
+      if rtopic ~= '' and rt_norm ~= 'report' and rt_norm ~= 'research' then
+        local tid = M.entity_id('topic', rtopic)
+        local tnode = self.by_id[tid]
+          or self:node(tid, 'topic', rtopic, 'research', {
+            reports = {},
+            report = rid,
+          })
+        tnode.reports = tnode.reports or {}
+        tnode.reports[rid] = true
+        self:edge(rn, tnode, 'TOPIC_OF')
+      end
+      for _, link in ipairs(list(r.links, 16)) do
+        if type(link) == 'table' then
+          local host = public_host(link.url)
+          if host then
+            local did = 'domain:' .. host
+            local dnode = self.by_id[did]
+              or self:node(did, 'domain', host, 'research', { host = host, report = rid })
+            self:edge(rn, dnode, 'HOSTED_ON')
+          elseif type(link.path) == 'string' and link.path ~= '' then
+            local apath = str(link.path, 240)
+            local aname = str(vim.fs.basename(apath), 120)
+            if aname ~= '' then
+              local aid = 'artifact:' .. apath
+              local anode = self.by_id[aid]
+              if not anode then
+                local ext = (aname:match('%.(%w+)$') or ''):lower()
+                anode = self:node(aid, 'artifact', aname, 'research', {
+                  path = apath,
+                  ext = ext ~= '' and ext or nil,
+                  report = rid,
+                  summary = 'Linked report artifact',
+                })
+                self.artifacts_count = self.artifacts_count + 1
+              end
+              self:edge(anode, rn, 'SOURCE_OF')
+            end
+          end
+        end
+      end
       for _, e in ipairs(list(r.entities, 60)) do
         local name, kind = str(e.name, 120), str(e.kind, 20)
         if name ~= '' then
@@ -779,14 +855,21 @@ local function add_files(self, s)
 end
 
 local function add_work(self, s)
-  local groups = list(s.groups, caps.groups)
-  for _, g in ipairs(groups) do
-    local id = str(g.id, 200)
-    if id ~= '' then
-      self:node('ws:' .. id, 'workspace', str(g.name, 120), 'groups', { group = id })
+  local active_gid = s.group and str(s.group.id, 200) or ''
+  local active_ws_node
+  if active_gid ~= '' then
+    active_ws_node = self:node('ws:' .. active_gid, 'workspace', str(s.group.name, 120), 'groups', {
+      group = active_gid,
+    })
+  else
+    local groups = list(s.groups, caps.groups)
+    for _, g in ipairs(groups) do
+      local id = str(g.id, 200)
+      if id ~= '' then
+        self:node('ws:' .. id, 'workspace', str(g.name, 120), 'groups', { group = id })
+      end
     end
   end
-  local active_gid = s.group and str(s.group.id, 200) or ''
   local inbox_by_id, ws_alerts = {}, {}
   local needs_you = 0
   for _, row in ipairs(list(s.inbox_rows, caps.inbox)) do
@@ -931,7 +1014,7 @@ local function add_work(self, s)
       self.bridgeable[#self.bridgeable + 1] = node
 
       -- Parse "Company · Role" / "Company - Role" / "Company: Role" into ORG nodes.
-      local org_name = parse_task_org(t.title)
+      local org_name = parse_task_org(t.title, t.project)
       if org_name then
         local oid = M.entity_id('org', org_name)
         local onode = self.by_id[oid]
@@ -996,6 +1079,21 @@ local function add_work(self, s)
           summary = str(t.status, 240),
         })
         self:edge(node, bnode, 'BLOCKED_BY', { conflict = true, label = 'blocked' })
+      end
+    end
+  end
+  -- Anchor isolated reports and workspace files to the active workspace hub so
+  -- real workspaces never show 0-edge disconnected reports in Graph.
+  if active_ws_node then
+    local anchored_files = 0
+    for _, n in ipairs(self.nodes) do
+      if n.id ~= active_ws_node.id and n.degree == 0 then
+        if n.kind == 'report' then
+          self:edge(n, active_ws_node, 'IN_WORKSPACE')
+        elseif n.kind == 'artifact' and anchored_files < 8 then
+          anchored_files = anchored_files + 1
+          self:edge(n, active_ws_node, 'IN_WORKSPACE')
+        end
       end
     end
   end
@@ -1250,6 +1348,18 @@ end
 
 local function sort_nodes(nodes)
   table.sort(nodes, function(a, b)
+    local ac, bc = a.conflict and 1 or 0, b.conflict and 1 or 0
+    if ac ~= bc then
+      return ac > bc
+    end
+    local ab, bb = a.bridged and 1 or 0, b.bridged and 1 or 0
+    if ab ~= bb then
+      return ab > bb
+    end
+    local ad, bd = a.degree or 0, b.degree or 0
+    if ad ~= bd then
+      return ad > bd
+    end
     local x, y = surface_rank[a.surface] or 9, surface_rank[b.surface] or 9
     if x ~= y then
       return x < y
