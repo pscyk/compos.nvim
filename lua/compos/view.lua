@@ -528,7 +528,11 @@ local function file(f, item, group)
     return
   end
   if require('compos.preview_text').markdown(item) then
-    return require('compos.transcript').document(f, item.text)
+    return require('compos.dash_markdown').render(f, {
+      group = group,
+      dash_info = { md_path = item.path },
+      dash_hide_images = true,
+    }, item.text)
   end
   local lines = vim.split(item.text, '\n', { plain = true })
   local digits = #tostring(#lines)
@@ -614,7 +618,7 @@ function M.render(buf, pane, state, width, height)
     error('Unknown Compos pane ' .. tostring(pane))
   end
   f:paint(buf)
-  return f.entries, hits, f.figure, f.figures
+  return f.entries, hits, f.figure, f.figures, f.md_rows
 end
 
 return M

@@ -271,17 +271,21 @@ local function ai_dashboard_view(f, s)
   local st_prefix = st_label and (st_label .. ' · ') or ''
   local right
   if md_mode or not has_html then
-    local html_hint = has_html and ' · P html' or ''
-    if f.width >= 114 then
-      right = st_prefix
-        .. '[[ ]] sections · Enter/za fold · gx open · I imgs · gD update · e edit'
-        .. html_hint
-    elseif f.width >= 78 then
-      right = st_prefix .. '[[ ]] · Enter fold/open · gx · I imgs · gD' .. html_hint
-    elseif f.width >= 44 then
-      right = st_prefix .. 'Enter fold · gx · gD' .. html_hint
-    else
-      right = st_label or 'MD'
+    -- Keep the document calm. The status line follows the cursor and
+    -- supplies actions specific to a heading, row, link or check.
+    left = '◆ AI DASHBOARD'
+    right = st_label
+    if f.width >= 63 then
+      left = left .. '   go outline   g. actions'
+      if f.width >= 86 then
+        left = left .. '   g! ask'
+      end
+    end
+    if f.width >= 50 then
+      right = st_prefix .. 'gD update'
+    end
+    if has_html and f.width >= 84 then
+      right = right .. ' · P html'
     end
   else
     if f.width >= 112 then
@@ -300,6 +304,12 @@ local function ai_dashboard_view(f, s)
   end
   f:pair({ left, 'PanelHeader' }, right and { right, st_face == 'Warn' and 'Warn' or 'Muted' } or nil)
   if md_mode or not has_html then
+    if s.md_table and s.md_table.path == info.md_path then
+      local lens = s.md_table
+      local sort = lens.name and (lens.name .. (lens.descending and ' ↓' or ' ↑')) or ''
+      local match = present(lens.match) and ('  / ' .. lens.match) or ''
+      f:pair({ '  ' .. sort .. match, 'Cyan' }, { 'Esc reset view', 'Muted' })
+    end
     f:rule()
     render_markdown_summary(f, s)
     return

@@ -331,7 +331,18 @@ function M.status(s, only)
       if header == '' and (s.zoom == pane or (s.zoom == 'pair' and pane == 'board')) then
         header = M.zoom_bar(s, pane, width)
       end
-      local footer = chat and chatbar.footer(s, width) or status(s, pane)
+      local doc = require('compos.md_context').active(s, pane)
+      local footer = doc and require('compos.md_display').footer(doc, width)
+        or chat and chatbar.footer(s, width)
+        or status(s, pane)
+      if pane == 'composer' and s.compose and s.compose.markdown then
+        local draft = s.compose.markdown
+        header = '%#ComposStatusActive# ASK %#ComposStatus# '
+          .. literal(draft.ref)
+          .. '%=%#ComposStatusKey# '
+          .. literal(draft.target)
+          .. ' '
+      end
       if window.winbar ~= header then
         window.winbar = header
       end

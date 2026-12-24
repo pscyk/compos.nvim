@@ -82,6 +82,7 @@ local function colors()
     BadgeCyan = { fg = p.paper, bg = p.cyan, bold = true },
     PanelHeader = { fg = p.white, bg = p.surface, bold = true },
     Surface = { fg = p.text, bg = p.surface },
+    Cell = { fg = p.white, bg = p.pill, underline = true, bold = true },
 
     -- Epistemic / OSINT intelligence semantics
     ConfHigh = { fg = p.mint, bold = true },
