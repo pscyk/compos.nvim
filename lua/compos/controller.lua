@@ -2,6 +2,7 @@ local api = vim.api
 local layout = require('compos.layout')
 local state = require('compos.state')
 local view = require('compos.view')
+local md = require('compos.md_context')
 local preview_text = require('compos.preview_text')
 local documents = require('compos.documents')
 local groups = require('compos.tasks')
@@ -329,6 +330,7 @@ function C:draw(pane)
   if not self:active() or not layout.valid(self, pane) then
     return
   end
+  local saved = md.anchor(self, pane)
   local preview
   if pane == 'detail' then
     if self.chat then
@@ -349,11 +351,11 @@ function C:draw(pane)
   if pane == 'detail' and not self.rendering then
     layout.status(self, pane)
   end
-  local entries, targets, figure, figures
+  local entries, targets, figure, figures, md_rows
   if preview then
     preview_text.render(self, preview)
   else
-    entries, targets, figure, figures =
+    entries, targets, figure, figures, md_rows =
       view.render(b, pane, self, api.nvim_win_get_width(w), api.nvim_win_get_height(w))
   end
   if pane == 'detail' or pane == 'board' then
@@ -403,6 +405,12 @@ function C:draw(pane)
   if line and line ~= api.nvim_win_get_cursor(w)[1] then
     api.nvim_win_set_cursor(w, { line, 0 })
   end
+  if pane == 'detail' or pane == 'board' then
+    md.attach(self, pane, md_rows, saved)
+    if not self.rendering then
+      layout.status(self, pane)
+    end
+  end
 end
 
 function C:refresh_dashboard(force)
@@ -431,6 +439,7 @@ function C:refresh_dashboard(force)
         self.dash_pages = nil
         self.dash_png = nil
         self.dash_text_mode = nil
+        self.md_table = nil
         self.dash_collapsed = {}
         self.dash_expanded_images = {}
       end
@@ -829,6 +838,7 @@ function C:read_chat()
 end
 
 function C:change_tab(tab, selection)
+  self.md_return = nil
   self.restore_tab = nil
   self.restore = nil
   if not self.group and tab ~= 'Projects' then
@@ -883,6 +893,7 @@ function C:switch(group, initial_tab, after)
   self.reconnect = nil
   stop_graph(self)
   dashboard.leave(self)
+  self.md_return, self.md_table = nil, nil
   self.group = group
   self.expanded, self.show_hidden, self.hidden_count = {}, false, 0
   self.questions = nil
@@ -1110,6 +1121,7 @@ function C:save_draft()
 end
 
 function C:hide_compose()
+  local origin = self.compose and self.compose.markdown and self.compose.markdown.pane
   self:save_draft()
   self.composing = false
   self.compose = nil
@@ -1117,6 +1129,9 @@ function C:hide_compose()
     layout.focus(self, layout.primary_pane(self))
     layout.resize(self)
     self:render()
+    if origin then
+      layout.focus(self, origin)
+    end
   end
 end
 
@@ -1172,6 +1187,10 @@ function C:open(target, tab, after)
 end
 
 function C:detach()
+  if self.md_doc then
+    require('compos.md_display').clear(self.md_doc)
+  end
+  self.md_doc, self.md_table, self.md_return = nil, nil, nil
   stop_graph(self)
   self.graph_pending_key = nil
   documents.clear(self)

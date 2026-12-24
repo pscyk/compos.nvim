@@ -19,6 +19,10 @@ The only shipped changes are in this client. No Compos fork, migration, extra se
 
 The reference installation was Compos 0.9.46, commit `c0617e9d`, and Neovim 0.12.2 on macOS. Upstream main at implementation time was `e0911db5`. The client is coupled to the Scheme APIs in [the reference release](https://github.com/svs/compos/tree/v0.9.46), including private helpers. Treat new releases as compatibility work until the integration suite passes.
 
+## Markdown interaction
+
+See [the Markdown guide](MARKDOWN.md). The Overview renderer returns a source map alongside its frame. Files indexes its raw preview with Tree-sitter. Both feed `md_context.lua`, `md_display.lua` and `md_actions.lua`. Context and render marks stay in the current Neovim session. The Compos task store and its chat ownership rules remain authoritative. Check `tests/interactive_markdown.lua` for terminal behavior and `tests/md_workspace.lua` for a full task and agent round trip with a stub and temporary home. Never run that test against a working daemon.
+
 ## Development loop
 
 Run `./scripts/preview.sh` from a worktree to try its UI in a fresh, separate Neovim process. It leaves the installed release untouched. A preview still connects to the configured daemon. For disposable tests, set `COMPOS_NVIM_SOCKET` and isolate `XDG_STATE_HOME`.

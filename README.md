@@ -39,7 +39,20 @@ Run `./scripts/install-alerts.sh` with the macOS command line tools installed. T
 
 Run `:Compos` (or `:ComposOverview`) to open a workspace's **Overview** tab, or `:ComposOverview all` (or **gA**) for the **ALL OPS** global command view.
 
-- **Per-workspace AI Dashboard Designer:** Press **gD** (or run `:ComposDesign [workspace]`) in any workspace — Job Applications, Research, Meetings, or any `:ComposFolder` (including folderless workspaces via Compos's `group-home-dir`) — to draft a domain-aware **Dashboard Designer** brief in the right-hand chat pane. The agent writes `Dashboard/dashboard.html` (Retina 2× Palantir Obsidian multi-page layout with local `{{img:relative/path.png}}` plots or cached avatars, zero JS, zero external resources), a plain-Markdown mirror `Dashboard/dashboard.md`, and `Dashboard/dashboard-facts.json`. Once saved, **Overview** auto-reloads live into a full-pane Retina 2× viewer (`[p` / `]p` turn pages, **P** toggles searchable Markdown text, **gx** opens extracted HTTPS links or the local HTML/Markdown, **e** edits the dashboard file) with the `Dashboard Designer` chat docked for instant tweaks (**i**).
+Press **gD** for the Dashboard Designer. It drafts a request to create or update `Dashboard/dashboard.md`. Overview reloads saved changes automatically. **P** switches to an optional HTML dashboard when available.
+
+### [Act on a Markdown record](docs/MARKDOWN.md)
+
+Move to a table row or a checklist item in Overview, or press **Tab** on a Markdown file in Files. Press **g.** for actions at the cursor.
+
+- **K** shows evidence and live task or agent status. **g+** creates or visits a linked Compos task. **gm** opens its agent or offers to start one after confirmation.
+- **g!ip** opens a draft about a paragraph. **V**, **j**, **g!** quotes two rows. Review the text and destination before sending.
+- **Enter** checks an item or stages a table cell edit. **ga** applies the proposed edit and **gX** discards it. **u** undoes a local Markdown change.
+
+![Inspecting an experiment and its linked agent in a synthetic Neovim workspace](docs/markdown-peek.png)
+
+### More dashboard controls
+
 - **Local SQLite cache & freshness:** `stdpath('state')/compos.nvim/dashboard-cache.sqlite` (mode `0600`, WAL mode, parameterized queries, atomic JSON fallback) caches workspace fingerprints, rendered Retina PNGs (0ms instant tab/restart hits, LRU-bounded), extracted facts, and bounded revision history. **Overview**, the workspace rail (`◆` / `ΔN`), and **ALL OPS** (`FRESH` / `STALE·N` / `AI DASH`) show freshness at a glance, and **gD** sends an **incremental delta brief** so updates touch only what changed.
 - **Focus zoom:** Press **z** (or **Ctrl+W z** / `:ComposFocus [pane]`) to maximize the current pane with live telemetry pills in the winbar (**1–4** swap maximized panes while zoomed; **z** restores). Press **Z** for split-focus (`board` + `detail` side by side).
 - **Persistent chat:** Press **gp** to pin or unpin the active workspace chat in the right pane across all tabs, and **[a** / **]a** to cycle workspace chats.

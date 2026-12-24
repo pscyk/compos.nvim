@@ -9,7 +9,8 @@ export COMPOS_HOME="$work/home" COMPOS_STATE_DIR="$work/state"
 export XDG_STATE_HOME="$work/xdg" XDG_CACHE_HOME="$work/cache"
 export COMPOS_NVIM_SOCKET="$COMPOS_STATE_DIR/sock"
 unset COMPOS_CONF COMPOS_CACHE_DIR
-mkdir "$COMPOS_HOME"
+export HOME="$work/user" COMPOS_DAEMON_REGISTRY="$work/registry.json"
+mkdir "$HOME" "$COMPOS_HOME"
 printf 'bind = 127.0.0.1\n' >"$COMPOS_HOME/daemon.conf"
 set -- $(python3 - <<'PY'
 import socket

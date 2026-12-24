@@ -25,6 +25,13 @@ run tests/intel.lua
 run tests/osint_research.lua
 run tests/cache.lua
 run tests/designer.lua
+run tests/checklist.lua
+run tests/dash_markdown_map.lua
+run tests/md_files.lua
+(unset COMPOS_RENDER_MARKDOWN; run tests/interactive_markdown.lua)
+if [ -n "${COMPOS_RENDER_MARKDOWN:-}" ]; then
+  run tests/interactive_markdown.lua
+fi
 run tests/model_picker.lua
 run tests/cockpit_layout.lua
 if [ -n "${COMPOS_SNACKS:-}" ]; then
@@ -42,6 +49,7 @@ if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/answers.lua
   run tests/permissions.lua
   run tests/dashboard.lua
+  run tests/md_workspace.lua
   run tests/research_flow.lua
   run tests/apply.lua
 else
