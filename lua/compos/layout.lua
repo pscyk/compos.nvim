@@ -204,8 +204,7 @@ local function status(s, pane)
   })[pane]
   if
     pane == 'board'
-    and s.group
-    and s.group.name == 'Job Applications'
+    and require('compos.config').is_jobs_workspace(s)
     and s.task
     and s.task.project == 'applications'
     and vim.tbl_contains({ 'Pending', 'Blocked', 'Review' }, s.tab)
@@ -332,7 +331,7 @@ function M.status(s, only)
         header = M.zoom_bar(s, pane, width)
       end
       local doc = require('compos.md_context').active(s, pane)
-      local footer = doc and require('compos.md_display').footer(doc, width)
+      local footer = doc and require('compos.md_display').footer(doc, width, s.config)
         or chat and chatbar.footer(s, width)
         or status(s, pane)
       if pane == 'composer' and s.compose and s.compose.markdown then

@@ -1,4 +1,5 @@
-return {
+local M = {}
+local navigation = {
   '  NAVIGATE',
   '  j k         Move between rows             Tab / Shift+Tab   Cycle panes',
   '  [t ]t       Previous / next view          1 … 9             Board views',
@@ -22,16 +23,34 @@ return {
   '  G           Target OSINT dossier brief',
   '',
   '  MARKDOWN   Overview or a Markdown file preview',
-  '  g.          Actions at cursor             K         Peek at evidence and agent',
-  '  i           Ask about this row            g!ip      Ask about a paragraph',
-  '  g!{motion}  Quote a Vim motion            V then g! Ask about selected rows',
-  '  g+          Create or visit linked task   gm        Assign or open its agent',
-  '  go          Heading picker                [x / ]x   Jump to unchecked items',
-  '  Enter       Check, edit cell, fold or open link     e   Edit source at cursor',
-  '  g=          Stage line or cell edit       ga / gX   Apply / discard proposal',
-  '  u / Ctrl+r  Undo / redo Markdown edit     gy        Yank Markdown or proposal',
-  '  gs / gS     Sort / filter Overview table  Esc       Reset table view',
-  '  gx / gf     Open link / local file        gK        Overview dossier',
+}
+
+local commands = {
+  { 'menu', 'Actions at cursor' },
+  { 'peek', 'Peek at evidence and agent' },
+  { 'ask', 'Ask about a motion or selection' },
+  { 'task', 'Create or visit linked task' },
+  { 'agent', 'Assign or visit agent' },
+  { 'outline', 'Heading picker' },
+  { 'previous', 'Previous unchecked item' },
+  { 'next', 'Next unchecked item' },
+  { 'edit', 'Stage line or cell edit' },
+  { 'apply', 'Apply edit' },
+  { 'discard', 'Discard edit' },
+  { 'copy', 'Yank Markdown or proposal' },
+  { 'sort', 'Sort Overview table' },
+  { 'filter', 'Filter Overview table' },
+  { 'link', 'Open link' },
+  { 'file', 'Open local file' },
+  { 'redo', 'Redo Markdown edit' },
+  { 'mouse', 'Open context menu' },
+}
+
+local other = {
+  '  i           Ask about this row            e         Edit source at cursor',
+  '  Enter       Check, edit cell, follow link or review a pending edit',
+  '  u           Undo Markdown edit            Esc       Reset table view',
+  '  gK          Overview dossier',
   '',
   '  INBOX',
   '  gb          All workspaces                 gB                Blocked here',
@@ -44,7 +63,7 @@ return {
   '  u           Change state                  R                 Rename task',
   '  d           Complete / confirm applied / reopen',
   '  m           Assign to an agent after confirmation',
-  '  f           Apply and submit once on the Job Applications board',
+  '  f           Apply and submit once on the configured jobs board',
   '  F           Prepare a draft only          gb                Inbox',
   '  s           Draft a search for roles open to applicants in India',
   '',
@@ -76,3 +95,37 @@ return {
   '  Your desktop session stays independent. Closing this tab never stops',
   '  an agent. Use desktop Compos for live prompts and other grants.',
 }
+
+function M.lines(config)
+  local keys = require('compos.md_keys')
+  local lines = vim.list_extend({}, navigation)
+  local column
+  for _, pair in ipairs(commands) do
+    local key = keys.get(config, pair[1])
+    if key then
+      local entry = ('  %-12s%s'):format(key, pair[2])
+      if column and vim.fn.strdisplaywidth(column) < 41 then
+        lines[#lines + 1] = ('%-41s%s'):format(column, entry)
+        column = nil
+      else
+        if column then
+          lines[#lines + 1] = column
+        end
+        column = entry
+      end
+    end
+  end
+  if column then
+    lines[#lines + 1] = column
+  end
+  local ask = keys.get(config, 'ask')
+  if ask then
+    lines[#lines + 1] = ('  %sip  Ask about a paragraph     V then %s  Ask about selected rows'):format(
+      ask,
+      ask
+    )
+  end
+  return vim.list_extend(lines, other)
+end
+
+return M

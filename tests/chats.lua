@@ -123,6 +123,9 @@ assert(eval([[
 (begin
   (define *nv-spec-prompts* '())
   (define *nv-spec-recalls* '())
+  (define *nv-spec-routes* '())
+  (define (compos-nvim-route-draft! b text)
+    (set! *nv-spec-routes* (cons (list (buffer-local-value 'chat-id b) text) *nv-spec-routes*)))
   (define (nv-spec-recall b raw)
     (set! *nv-spec-recalls* (cons (list (buffer-local-value 'chat-id b) raw) *nv-spec-recalls*))
     "NV-RECIPE\n")
@@ -232,6 +235,13 @@ end
 assert(sent[1][1]:find(gid, 1, true))
 equal(sent[1][2], draft)
 equal(sent[2][2], 'Another question')
+-- The user's daemon handles routing for the draft and the assignment. Reopening
+-- the same assignment must not launch another route or deliver another message.
+equal(eval('(reverse *nv-spec-routes*)'), {
+  { new.id, draft },
+  { new.id, sent[2][2] },
+  { assignment.id, sent[3][2]:sub(#'[agent] ' + 1) },
+})
 equal(eval('(reverse *nv-spec-recalls*)'), { { new.id, sent[2][2] }, { assignment.id, sent[3][2] } })
 for _, i in ipairs({ 2, 3 }) do
   assert(vim.endswith(sent[i][1], 'NV-RECIPE\n' .. sent[i][2]))

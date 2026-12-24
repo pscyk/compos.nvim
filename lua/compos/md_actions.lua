@@ -8,6 +8,7 @@ local designer = require('compos.designer')
 local files = require('compos.files')
 local tasks = require('compos.tasks')
 local text = require('compos.view_text')
+local keys = require('compos.md_keys')
 local M = {}
 
 local function live(s, doc)
@@ -177,7 +178,12 @@ local function peek(s, doc, item)
     display.update(s, doc, true)
     return require('compos.layout').status(s, doc.pane)
   end
-  local lines = { { doc.name .. ':' .. item.source .. '   ·   K close   e edit', 'Cyan' } }
+  local lines = {
+    {
+      doc.name .. ':' .. item.source .. '   ·' .. keys.hint(s.config, 'peek', 'close') .. '   e edit',
+      'Cyan',
+    },
+  }
   local raw = doc.lines[item.source] or ''
   if item.header and item.kind == 'row' then
     local fields = {}
@@ -266,42 +272,44 @@ end
 
 local function choices(s, doc, item, col)
   local options = {}
-  local function add(key, name, command)
-    options[#options + 1] = { label = string.format('%-7s%s', key, name), command = command }
+  local function add(command, name, fixed)
+    local key = fixed or keys.get(s.config, command) or ''
+    local label = key .. string.rep(' ', math.max(2, 7 - text.width(key))) .. name
+    options[#options + 1] = { label = label, command = command }
   end
   if doc.patch then
     if not doc.patch.conflict then
-      add('ga', 'Apply edit to line ' .. doc.patch.source, 'apply')
+      add('apply', 'Apply edit to line ' .. doc.patch.source)
     end
-    add('gy', 'Yank proposed line', 'copy')
-    add('gX', 'Discard edit', 'discard')
+    add('copy', 'Yank proposed line')
+    add('discard', 'Discard edit')
   elseif item then
     if item.checked ~= nil then
-      add('Enter', item.checked and 'Uncheck item' or 'Check item', 'toggle')
+      add('toggle', item.checked and 'Uncheck item' or 'Check item', 'Enter')
     end
     if #context.links(doc, item) > 0 then
-      add('gx', 'Open link', 'link')
+      add('link', 'Open link')
     end
-    add('i', 'Ask about this ' .. (item.kind == 'row' and 'row' or 'passage'), 'ask')
-    add('g+', doc.task_map[item.source] and 'Open linked task' or 'Create a task from this passage', 'task')
+    add('ask', 'Ask about this ' .. (item.kind == 'row' and 'row' or 'passage'), 'i')
+    add('task', doc.task_map[item.source] and 'Open linked task' or 'Create a task from this passage')
     if doc.task_map[item.source] then
-      add('gm', 'Open or assign the linked agent', 'agent')
+      add('agent', 'Open or assign the linked agent')
     end
-    add('K', 'Peek at source and related work', 'peek')
-    add('gy', 'Yank source Markdown', 'copy')
-    add('g=', item.kind == 'row' and 'Edit a table cell' or 'Edit this line', 'edit')
+    add('peek', doc.peek and 'Close source peek' or 'Peek at source and related work')
+    add('copy', 'Yank source Markdown')
+    add('edit', item.kind == 'row' and 'Edit a table cell' or 'Edit this line')
     if item.table_start and doc.pane == 'board' then
-      add('gs', 'Sort table by column', 'sort')
-      add('gS', 'Filter this table', 'filter')
+      add('sort', 'Sort table by column')
+      add('filter', 'Filter this table')
     end
   end
-  add('go', 'Jump to a heading', 'outline')
+  add('outline', 'Jump to a heading')
   if #doc.unchecked > 0 then
-    add(']x', 'Next unchecked item', 'next')
+    add('next', 'Next unchecked item')
   end
-  add('e', 'Open the Markdown source', 'source')
-  add('u', 'Undo last Markdown change', 'undo')
-  add('Ctrl+r', 'Redo Markdown change', 'redo')
+  add('source', 'Open the Markdown source', 'e')
+  add('undo', 'Undo last Markdown change', 'u')
+  add('redo', 'Redo Markdown change')
   picker(s, doc, options, doc.name .. (item and ' · L' .. item.source or ''), function(choice)
     M.run(s, doc, choice.command, item, col)
   end)
@@ -349,12 +357,14 @@ function M.run(s, doc, command, item, col, selection)
     return edits.write(s, doc, command == 'apply' and 'replace' or command)
   end
   if not item then
-    return s:message('Select a Markdown line or press go for headings.')
+    return s:message('Select a Markdown line.' .. keys.hint(s.config, 'outline', 'headings'))
   end
   if command == 'agent' then
     local t = doc.task_map[item.source]
     if not t then
-      return s:message('Create a linked task with g+ before assigning an agent.')
+      return s:message(
+        'Create a task before assigning an agent.' .. keys.hint(s.config, 'task', 'create task')
+      )
     end
     return require('compos.actions').assign(s, doc, item.source)
   end

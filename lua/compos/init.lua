@@ -3,15 +3,7 @@ local rpc = require('compos.rpc')
 local layout = require('compos.layout')
 local M = {}
 local session
-local defaults = {
-  refresh_ms = 4500,
-  chat_ms = 1000,
-  timeout_ms = 15000,
-  default_workspace = 'Job Applications',
-  research_workspace = 'Deep Research',
-  meetings_workspace = 'Meetings',
-  calendar = { days = 30, all_google = true },
-}
+local config = require('compos.config')
 
 local function attach(s)
   local id = api.nvim_create_augroup('ComposNvim', { clear = true })
@@ -90,13 +82,12 @@ local function attach(s)
   end)
 end
 
+---@param opts? ComposOptions
 function M.setup(opts)
-  local cfg = vim.tbl_extend('force', defaults, opts or {})
-  cfg.refresh_ms = math.max(1000, cfg.refresh_ms)
-  cfg.chat_ms = math.max(300, cfg.chat_ms)
   if session and session.page then
     error('Close the Compos tab before reconfiguring')
   end
+  local cfg = config.resolve(opts)
   rpc.setup(cfg)
   session = require('compos.controller').new(cfg)
   attach(session)
@@ -244,7 +235,7 @@ function M.model(query)
 end
 
 function M.jobs()
-  M.open('Job Applications', 'Pending')
+  M.open(client().config.jobs_workspace, 'Pending')
 end
 function M.folder(path)
   local s = client()

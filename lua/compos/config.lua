@@ -1,0 +1,122 @@
+-- Keep setup independent of the daemon. Resolve options before replacing
+-- the active client so a typo cannot leave a half-configured session.
+local M = {}
+
+---@class ComposCalendarOptions
+---@field provider? 'auto'|'compos'|'google'|'eventkit'
+---@field account? string Google account email or Compos ID.
+---@field self_emails? string[] Exclude these addresses from attendees.
+---@field all_google? boolean Read connected Google accounts together.
+---@field days? integer Look ahead 1–90 days.
+
+---@class ComposMarkdownOptions
+---@field inline_images? boolean Show dashboard figures initially.
+---@field keys? table<string, string|false>|false Override individual actions, or turn off the extra mappings.
+
+---@class ComposOptions
+---@field socket? string Local Compos socket path.
+---@field default_workspace? string Initial workspace before navigation has been saved.
+---@field jobs_workspace? string
+---@field research_workspace? string
+---@field meetings_workspace? string
+---@field cockpit_default? boolean Prefer Overview on first visit to named workspaces too.
+---@field inbox? boolean Open the inbox automatically on new requests.
+---@field question_notifications? boolean Show Neovim alerts while the workspace is active.
+---@field refresh_ms? integer Workspace refresh period, minimum 1000.
+---@field chat_ms? integer Active chat refresh period, minimum 300.
+---@field timeout_ms? integer Socket request timeout.
+---@field calendar? ComposCalendarOptions
+---@field markdown? ComposMarkdownOptions
+
+local defaults = {
+  refresh_ms = 4500,
+  chat_ms = 1000,
+  timeout_ms = 15000,
+  jobs_workspace = 'Job Applications',
+  research_workspace = 'Deep Research',
+  meetings_workspace = 'Meetings',
+  cockpit_default = false,
+  inbox = true,
+  question_notifications = true,
+  calendar = { provider = 'auto', days = 30, all_google = true },
+  markdown = { inline_images = true },
+}
+
+local function nonempty(path, value)
+  assert(
+    type(value) == 'string' and vim.trim(value) ~= '' and not value:find('%c'),
+    path .. ' must be a nonempty string without control characters'
+  )
+end
+
+local function options(path, supplied, base, optional)
+  assert(type(supplied) == 'table', path .. ' must be a table')
+  for name, value in pairs(supplied) do
+    local field = path .. '.' .. tostring(name)
+    local expected = base[name]
+    if expected == nil then
+      assert(optional[name], 'Unknown option ' .. field)
+    elseif type(expected) == 'string' then
+      nonempty(field, value)
+    elseif type(expected) == 'number' then
+      assert(
+        type(value) == 'number' and value % 1 == 0 and value > 0 and value <= 2147483647,
+        field .. ' must be a positive integer up to 2147483647'
+      )
+    else
+      vim.validate(field, value, type(expected))
+    end
+  end
+end
+
+---@param opts? ComposOptions
+---@return ComposOptions
+function M.resolve(opts)
+  if opts == nil then
+    opts = {}
+  end
+  options('compos', opts, defaults, { socket = true, default_workspace = true })
+  for _, name in ipairs({ 'socket', 'default_workspace' }) do
+    if opts[name] ~= nil then
+      nonempty('compos.' .. name, opts[name])
+    end
+  end
+  local calendar, markdown = opts.calendar or {}, opts.markdown or {}
+  options('calendar', calendar, defaults.calendar, { account = true, self_emails = true })
+  options('markdown', markdown, defaults.markdown, { keys = true })
+  if calendar.account ~= nil then
+    nonempty('calendar.account', calendar.account)
+  end
+  if calendar.self_emails ~= nil then
+    assert(
+      type(calendar.self_emails) == 'table' and vim.islist(calendar.self_emails),
+      'calendar.self_emails must be a list of email addresses'
+    )
+    for i, email in ipairs(calendar.self_emails) do
+      nonempty('calendar.self_emails[' .. i .. ']', email)
+    end
+  end
+  require('compos.md_keys').validate(markdown.keys)
+  -- tbl_deep_extend may share nested values with either input.
+  local cfg = vim.deepcopy(vim.tbl_deep_extend('force', defaults, opts))
+  assert(
+    vim.tbl_contains({ 'auto', 'compos', 'google', 'eventkit' }, cfg.calendar.provider),
+    'calendar.provider must be auto, compos, google or eventkit'
+  )
+  assert(cfg.calendar.days <= 90, 'calendar.days must be between 1 and 90')
+  cfg.refresh_ms = math.max(1000, cfg.refresh_ms)
+  cfg.chat_ms = math.max(300, cfg.chat_ms)
+  return cfg
+end
+
+function M.jobs_workspace(s)
+  return (s.config and s.config.jobs_workspace) or defaults.jobs_workspace
+end
+
+-- An applications project alone is enough to show the jobs view. A direct
+-- application also requires the explicitly named workspace and daemon checks.
+function M.is_jobs_workspace(s)
+  return s.group ~= nil and s.group.name == M.jobs_workspace(s)
+end
+
+return M

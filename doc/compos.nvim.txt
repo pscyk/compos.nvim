@@ -1,0 +1,145 @@
+*compos.nvim.txt*              Compos workspaces in Neovim        *compos.nvim*
+
+Start with |compos-start|. For settings see |compos-options|. For key names
+and defaults see |compos-markdown|. Command reference: |compos-commands|.
+
+==============================================================================
+Getting started                                                  *compos-start*
+
+Run a local Compos daemon and install this plugin once. In a lazy.nvim spec
+with package discovery enabled, use >lua
+
+    { 'pscyk/compos.nvim', version = '^0.1.0' }
+<
+The bundled lazy.lua registers command triggers. The first command loads the
+plugin. With package discovery disabled, set lazy = false and opts = {} in
+the spec. Other plugin managers can call require('compos').setup(opts).
+The dashboard connects when you open it. Use only a trusted local socket.
+
+1. Run :ComposFolder in an existing project directory. Select or create its
+   workspace. Press gO for Overview and gD to draft a dashboard request.
+2. Use [t and ]t for views, Tab for panes and ? for the configured key list.
+   Press c to create a task and m to review an agent assignment.
+3. In Files, press Tab to focus a Markdown preview. Try K on a link or g!ip
+   on a paragraph. The quoted text is a draft until you send it.
+4. Use CTRL-S to send, or Esc and q to hide a draft. Press M in Normal mode
+   to choose a model. Sending can use a model and run tools in Compos.
+5. Run :ComposClose to leave the dashboard. Agents stay with the daemon.
+   Unsent drafts are local to this Neovim process.
+
+For optional integrations run :checkhealth compos after loading the plugin.
+Snacks adds file management. render-markdown.nvim decorates file previews.
+On macOS, set build = 'sh scripts/build-html.sh' in the spec to compile the
+optional WebKit preview with installed Swift developer tools.
+
+==============================================================================
+Options                                                        *compos-options*
+
+Pass only the fields you want to change. A lazy.nvim spec can look like >lua
+
+    {
+      'pscyk/compos.nvim',
+      version = '^0.1.0',
+      opts = {
+        default_workspace = 'Lab',
+        refresh_ms = 5000,
+        calendar = { days = 14 },
+        markdown = {
+          keys = { ask = '<leader>aq', peek = false },
+        },
+      },
+    }
+<
+Define mapleader before initializing lazy.nvim. Close the Compos tab before
+calling setup again. Each setup starts with an independent set of defaults.
+
+Workspace and connection fields ~
+
+    socket                Local socket. Defaults to COMPOS_NVIM_SOCKET,
+                          then the Compos state directory.
+    default_workspace     First workspace on a fresh client. If unset, use
+                          the first available group. Saved navigation wins.
+    jobs_workspace        'Job Applications'
+    research_workspace    'Deep Research'
+    meetings_workspace    'Meetings'
+    cockpit_default       false. Set true to prefer Overview when first
+                          opening a named workspace. Saved views still win.
+    inbox                 true. Show the inbox when requests arrive and
+                          space permits. Use gb to open it manually.
+    question_notifications  true. Neovim alerts for pending questions.
+    refresh_ms            4500. Workspace poll interval, minimum 1000 ms.
+    chat_ms               1000. Active chat interval, minimum 300 ms.
+    timeout_ms            15000. Positive socket request timeout in ms.
+
+Nested settings ~
+
+    calendar.provider     'auto', 'compos', 'google' or 'eventkit'.
+    calendar.days         30. Use an integer from 1 through 90.
+    calendar.all_google   true. Read connected Google accounts together.
+    calendar.account      Optional Google account email or Compos ID.
+    calendar.self_emails  Optional list of your addresses to omit from guests.
+    markdown.inline_images  true. Press I in Overview to change visibility.
+    markdown.keys         Table of overrides, or false. See |compos-markdown|.
+
+==============================================================================
+Act on Markdown                                               *compos-markdown*
+
+These extra mappings are local to Markdown in Overview and Files. Press ?
+for the active keys. Set an action to false to remove its shortcut. Set
+markdown.keys = false to disable this set. Regular dashboard controls such
+as Enter, i, e, u and navigation remain available. Choose distinct key
+sequences that do not overlap another action or a fixed dashboard key.
+
+    Field        Default         Action ~
+    menu         g.              Show actions at this record
+    peek         K               Inspect evidence and linked work
+    ask          g!              Quote a motion or Visual selection
+    task         g+              Create or open a linked task
+    agent        gm              Open the owner or review an assignment
+    outline      go              Choose a heading
+    previous     [x              Previous unchecked item
+    next         ]x              Next unchecked item
+    edit         g=              Propose a line or cell change
+    apply        ga              Apply the proposed change
+    discard      gX              Discard the change
+    copy         gy              Copy source or proposed line
+    redo         <C-r>           Redo a local document edit
+    sort         gs              Sort a table in Overview
+    filter       gS              Filter a table in Overview
+    link         gx              Open a link
+    file         gf              Open a workspace file
+    mouse        <RightMouse>    Show actions at the pointer
+
+Try V, j, g! to compare two rows. A task link and its Markdown checkbox have
+independent states. Enter on a checkbox writes the file. Enter on a table
+cell proposes an edit. While a change is pending, Enter opens its review
+menu even when the extra mappings are disabled. Press u to undo a local
+edit. This leaves tasks, chat messages and agent activity unchanged.
+
+==============================================================================
+Commands                                                      *compos-commands*
+
+:Compos [name]             Resume or choose a workspace.              *:Compos*
+:ComposFolder [path]       Open a project directory.           *:ComposFolder*
+:ComposOverview [name]     Show Overview. Use all for a       *:ComposOverview*
+                           cross-workspace dashboard.
+:ComposDesign [name]       Draft a dashboard request.          *:ComposDesign*
+:ComposFocus [pane]        Maximize a pane, pair or off.        *:ComposFocus*
+:ComposInbox               Open requests across workspaces.     *:ComposInbox*
+:ComposView {level}        Show summary, info or log.            *:ComposView*
+:ComposModel [query]       Choose a model or preset.            *:ComposModel*
+:ComposRefresh             Fetch the latest state.            *:ComposRefresh*
+:ComposClose               Close the client dashboard.          *:ComposClose*
+:ComposResearch [name]     Open the research view.           *:ComposResearch*
+:ComposMeetings            Open the agenda.                  *:ComposMeetings*
+:ComposPeople              Open profile research.              *:ComposPeople*
+:ComposCalendarConnect     Connect Apple Calendar.     *:ComposCalendarConnect*
+:ComposGoogleConnect       Choose Google access.         *:ComposGoogleConnect*
+:ComposJobs                Open the jobs board.                  *:ComposJobs*
+:ComposApply               Request one verified submission.     *:ComposApply*
+
+On the jobs board, f requests a real submission. F drafts a request only.
+Direct applications require separate browser controls and a matching
+Compos dispatcher. Setting jobs_workspace alone grants no access.
+
+vim:tw=78:ts=8:noet:ft=help:norl:

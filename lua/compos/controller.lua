@@ -43,6 +43,7 @@ function C.new(config)
     files = {},
     expanded = {},
     config = config,
+    dash_hide_images = config.markdown and not config.markdown.inline_images or false,
     online = false,
     filter = '',
     generation = 0,

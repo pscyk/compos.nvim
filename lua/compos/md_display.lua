@@ -2,6 +2,7 @@
 local api = vim.api
 local source = require('compos.md_context')
 local text = require('compos.view_text')
+local keys = require('compos.md_keys')
 local ns = api.nvim_create_namespace('compos.markdown.cursor')
 local live_ns = api.nvim_create_namespace('compos.markdown.work')
 local jobs = require('compos.jobs')
@@ -25,7 +26,7 @@ local names = {
   text = 'TEXT',
 }
 
-function M.footer(doc, width)
+function M.footer(doc, width, config)
   local item, col = source.at(doc)
   local number = item and item.source
   local title = item and (names[item.kind] or 'TEXT') or 'MARKDOWN'
@@ -44,39 +45,45 @@ function M.footer(doc, width)
     end
   end
   local hints = {}
-  local function add(key, action)
-    hints[#hints + 1] = { key, action }
+  local function add(command, label, fixed)
+    local key = fixed or keys.get(config, command)
+    if key then
+      hints[#hints + 1] = { key, label or command }
+    end
   end
   if doc.patch then
     title = doc.patch.conflict and 'CHANGED' or 'REVIEW'
     if not doc.patch.conflict then
-      add('ga', 'apply')
+      add('apply')
     end
-    add('gy', 'yank')
-    add('gX', 'discard')
-  elseif item then
-    add('Enter', enter)
-    add('i', 'ask')
-    local linked = doc.task_map[item.source]
-    if linked then
-      add('gm', linked.assignee and 'agent' or 'assign')
+    add('copy', 'yank')
+    add('discard')
+    add('menu', 'actions', keys.get(config, 'menu') or 'Enter')
+  else
+    if item then
+      add('enter', enter, 'Enter')
+      add('ask', 'ask', 'i')
+      local linked = doc.task_map[item.source]
+      if linked then
+        add('agent', linked.assignee and 'agent' or 'assign')
+      end
+      add('task', linked and 'open task' or 'task')
+      add('peek', doc.peek and 'close' or 'peek')
     end
-    add('g+', linked and 'open task' or 'task')
-    add('K', doc.peek and 'close' or 'peek')
-  end
-  add('g.', 'actions')
-  if not item then
-    add('go', 'outline')
-    add('g!', 'ask motion')
-  end
-  if item and item.table_start and doc.pane == 'board' then
-    add('gs', 'sort')
-    add('gS', 'filter')
-  elseif #doc.unchecked > 0 then
-    add(']x', 'next open')
-  end
-  if item then
-    add('g=', 'edit')
+    add('menu', 'actions')
+    if not item then
+      add('outline')
+      add('ask', 'ask motion')
+    end
+    if item and item.table_start and doc.pane == 'board' then
+      add('sort')
+      add('filter')
+    elseif #doc.unchecked > 0 then
+      add('next', 'next open')
+    end
+    if item then
+      add('edit')
+    end
   end
   local place = number and ('L' .. number) or ''
   local right = place
@@ -86,12 +93,11 @@ function M.footer(doc, width)
   local bar = { '%#ComposStatusActive# ', title, ' ' }
   local used = #title + 3 + text.width(right)
   for _, h in ipairs(hints) do
-    local cells = #h[1] + #h[2] + 3
-    if used + cells > width then
-      break
+    local cells = text.width(h[1]) + text.width(h[2]) + 3
+    if used + cells <= width then
+      bar[#bar + 1] = '%#ComposStatusKey# ' .. literal(h[1]) .. '%#ComposStatus# ' .. h[2] .. ' '
+      used = used + cells
     end
-    bar[#bar + 1] = '%#ComposStatusKey# ' .. h[1] .. '%#ComposStatus# ' .. h[2] .. ' '
-    used = used + cells
   end
   bar[#bar + 1] = '%#ComposStatus#%=%#ComposStatusDim#' .. literal(right) .. ' '
   return table.concat(bar)
@@ -174,7 +180,11 @@ local function evidence(s, doc, item)
     local status = work_state(t, owner)
     table.insert(lines, 2, { status .. ' · ' .. t.title, 'Mint' })
     if owner then
-      table.insert(lines, 3, { 'Agent · ' .. text.clean(owner.title) .. '   gm open', 'Cyan' })
+      table.insert(
+        lines,
+        3,
+        { 'Agent · ' .. text.clean(owner.title) .. keys.hint(s.config, 'agent', 'open'), 'Cyan' }
+      )
     elseif problem then
       table.insert(lines, 3, { problem, 'Warn' })
     end
@@ -219,8 +229,8 @@ function M.update(s, doc, redraw)
   if patch then
     local at = doc.first[patch.source] or (patch.conflict and api.nvim_win_get_cursor(doc.win)[1])
     if at then
-      local prompt = patch.conflict and 'Source changed  ·  gy yank suggestion   gX discard'
-        or ('Review  ·  ' .. patch.label .. '   ga apply   gX discard')
+      local prompt = (patch.conflict and 'Source changed' or ('Review  ·  ' .. patch.label))
+        .. keys.review(s.config, patch.conflict)
       drawer(doc, doc.rows[at] and doc.rows[at].last or at, {
         { prompt, patch.conflict and 'Warn' or 'Title' },
         { '− ' .. patch.old_value, 'DiffDel' },

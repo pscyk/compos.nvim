@@ -55,7 +55,7 @@ end
 
 local open = { todo = true, inbox = true, doing = true, waiting = true, blocked = true, review = true }
 function M.compute(s)
-  local jobs = s.group and s.group.name == 'Job Applications'
+  local jobs = require('compos.config').is_jobs_workspace(s)
   local bins = {
     Pending = {},
     Applied = {},
