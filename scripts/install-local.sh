@@ -14,7 +14,7 @@ base="$share/compos.nvim"
 site="$share/${NVIM_APPNAME:-nvim}/site"
 bin=${COMPOS_NVIM_BIN:-"$HOME/.local/bin"}
 dest="$base/releases/$sha"
-mkdir -p "$site/lua" "$site/plugin" "$bin" "$base/releases"
+mkdir -p "$site/lua" "$site/plugin" "$site/doc" "$bin" "$base/releases"
 check_target() {
   if [ -L "$1" ]; then
     [ "$(readlink "$1")" = "$base/current/$2" ] && return 0
@@ -27,15 +27,19 @@ check_target() {
 check_target "$site/lua/compos" lua/compos
 check_target "$site/plugin/compos.lua" plugin/compos.lua
 check_target "$bin/compos-nvim" bin/compos-nvim
+check_target "$site/doc/compos.nvim.txt" doc/compos.nvim.txt
+if [ -L "$site/doc/tags" ]; then
+  echo "Refusing to regenerate a symlinked help index in $site/doc" >&2
+  exit 1
+fi
 if [ ! -d "$dest" ]; then
   tmp=$(mktemp -d "$base/releases/.install.XXXXXXXX")
   trap 'rm -rf "$tmp"' EXIT
-  cp -R lua plugin bin docs README.md "$tmp/"
+  cp -R lua plugin bin doc docs README.md "$tmp/"
   # Never ship a local build or symlink copied from the source directory.
   rm -f "$tmp/lua/compos/support/html-preview"
-  if [ "$(uname -s)" = Darwin ] && xcode-select -p >/dev/null 2>&1; then
-    xcrun swiftc -O "$tmp/lua/compos/support/html-preview.swift" -o "$tmp/lua/compos/support/html-preview"
-  fi
+  rm -f "$tmp/doc/tags"
+  sh scripts/build-html.sh "$tmp/lua/compos/support"
   mv "$tmp" "$dest"
   trap - EXIT
 fi
@@ -59,4 +63,9 @@ link_target() {
 link_target "$site/lua/compos" lua/compos
 link_target "$site/plugin/compos.lua" plugin/compos.lua
 link_target "$bin/compos-nvim" bin/compos-nvim
+link_target "$site/doc/compos.nvim.txt" doc/compos.nvim.txt
+# Rebuild the standard help index without loading plugins or the user's setup.
+COMPOS_DOC_DIR="$site/doc" nvim --headless -u NONE -i NONE -n -l - <<'LUA'
+vim.cmd.helptags(vim.fn.fnameescape(vim.env.COMPOS_DOC_DIR))
+LUA
 printf 'Installed compos.nvim %s\n' "$sha"

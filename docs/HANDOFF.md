@@ -37,6 +37,7 @@ export COMPOS_SNACKS="$HOME/.local/share/nvim/lazy/snacks.nvim"
 export COMPOS_RENDER_MARKDOWN="$HOME/.local/share/nvim/lazy/render-markdown.nvim"
 ./tests/run.sh
 ./scripts/test-daemon.sh
+LAZY_PATH="$HOME/.local/share/nvim/lazy/lazy.nvim" ./tests/lazy_install.sh
 ```
 
 The preview tests run with basic formatting and again with the optional renderer if `COMPOS_RENDER_MARKDOWN` is set. The document tests exercise late callbacks, selection changes, paging, text and graphics. Install Poppler to include real PDF page extraction. On macOS run `./tests/html-preview.sh` separately with Swift and ImageMagick to check the static renderer, including network isolation, long pages, and 4-arg white vs. 5-arg `#RRGGBB` background fills.
@@ -82,7 +83,11 @@ Formatting uses StyLua and the tracked `.stylua.toml`. Run `stylua --check lua p
 
 ## Installation and rollback
 
-Build from a clean detached worktree at the merged commit. Run `./scripts/install-local.sh` there. It copies runtime files, docs and the launcher into a versioned user data directory and installs three links. The data root defaults to `~/.local/share`. The installed links are `nvim/site/lua/compos`, `nvim/site/plugin/compos.lua` and `~/.local/bin/compos-nvim`. A fresh editor uses the release selected by `compos.nvim/current`.
+For a lazy.nvim release, keep `lazy.lua` and `plugin/compos.lua` in sync. The isolated lazy test exercises both a bare spec and a configured spec, compares the real command lists and checks the help tags. Verify the public version in a fresh data directory before recommending it. A local installation already provides the client, so avoid also installing a lazy.nvim copy in that profile.
+
+Model routing stays in the daemon. A private `(compos-nvim-route-draft! buffer text)` function can apply local policy. Ordinary Compos installations need no hook.
+
+Build from a clean detached worktree at the merged commit. Run `./scripts/install-local.sh` there. It copies runtime files, docs and the launcher into a versioned user data directory and installs four links. The data root defaults to `~/.local/share`. The installed links are `nvim/site/lua/compos`, `nvim/site/plugin/compos.lua`, `nvim/site/doc/compos.nvim.txt` and `~/.local/bin/compos-nvim`. A fresh editor uses the release selected by `compos.nvim/current`.
 
 Reinstall a previous clean commit to roll back. For removal, inspect each link with `readlink` and unlink only links targeting this installation. Leave daemon state and workspace folders untouched. The Neovim navigation state and dashboard SQLite cache (`dashboard-cache.sqlite`) live in `stdpath('state')/compos.nvim`. Removing that directory resets saved navigation and cached dashboard renders only (workspace `Dashboard/` files stay intact).
 

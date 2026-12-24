@@ -1,0 +1,25 @@
+-- lazy.nvim reads this package spec before adding Compos to the runtime path.
+return {
+  'pscyk/compos.nvim',
+  main = 'compos',
+  opts = {},
+  cmd = {
+    'Compos',
+    'ComposOverview',
+    'ComposDesign',
+    'ComposFocus',
+    'ComposInbox',
+    'ComposApply',
+    'ComposJobs',
+    'ComposFolder',
+    'ComposRefresh',
+    'ComposClose',
+    'ComposView',
+    'ComposModel',
+    'ComposResearch',
+    'ComposMeetings',
+    'ComposPeople',
+    'ComposCalendarConnect',
+    'ComposGoogleConnect',
+  },
+}

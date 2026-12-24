@@ -276,9 +276,10 @@ local function ai_dashboard_view(f, s)
     left = '◆ AI DASHBOARD'
     right = st_label
     if f.width >= 63 then
-      left = left .. '   go outline   g. actions'
+      local hint = require('compos.md_keys').hint
+      left = left .. hint(s.config, 'outline', 'outline') .. hint(s.config, 'menu', 'actions')
       if f.width >= 86 then
-        left = left .. '   g! ask'
+        left = left .. hint(s.config, 'ask', 'ask')
       end
     end
     if f.width >= 50 then

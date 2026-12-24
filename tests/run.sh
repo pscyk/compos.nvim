@@ -5,6 +5,8 @@ run() {
   printf '\n%s\n' "$1"
   nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' -l "$1"
 }
+run tests/config.lua
+run tests/md_keys.lua
 run tests/rpc.lua
 run tests/view.lua
 run tests/chat_views.lua

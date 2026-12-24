@@ -11,6 +11,7 @@ local dashboard = require('compos.dashboard')
 local meetings = require('compos.meetings')
 local inbox = require('compos.inbox')
 local jobs = require('compos.jobs')
+local config = require('compos.config')
 local md = require('compos.md_context')
 local md_actions = require('compos.md_actions')
 local M = {}
@@ -372,6 +373,9 @@ end
 local function enter(s, pane)
   local doc = md.active(s, pane)
   if doc then
+    if doc.patch then
+      return md_actions.run(s, doc, 'menu')
+    end
     local item, col = md.at(doc)
     local link = md.hit(item, col)
     if link then
@@ -1012,7 +1016,7 @@ local function send(s)
     local command = vim.trim(text):lower()
     if
       d.kind == 'ask'
-      and s.group.name == 'Job Applications'
+      and config.is_jobs_workspace(s)
       and t.project == 'applications'
       and vim.tbl_contains({ 'apply', 'apply now', 'submit', 'submit now', '/apply' }, command)
     then
@@ -1106,11 +1110,10 @@ function M.apply(s)
   if
     not s:active()
     or api.nvim_get_current_win() ~= s.wins.board
-    or not s.group
-    or s.group.name ~= 'Job Applications'
+    or not config.is_jobs_workspace(s)
     or not vim.tbl_contains({ 'Pending', 'Review', 'Blocked' }, s.tab)
   then
-    return s:message('Choose a job on the Job Applications board before applying.', true)
+    return s:message('Choose a job on the ' .. config.jobs_workspace(s) .. ' board before applying.', true)
   end
   if s.busy or s.composing or s.writing or s.resolving or s.refreshing or not s.online then
     return s:message('Wait for the board to settle and close any unsent draft before applying.', true)
@@ -1280,7 +1283,7 @@ local function connector_tag(name)
   return name
 end
 
-local function ordered_connectors(connectors, cur_conn, group_name)
+local function ordered_connectors(connectors, cur_conn, job_board)
   local list = {}
   for idx, conn in ipairs(connectors or {}) do
     list[#list + 1] = { conn = conn, idx = idx }
@@ -1289,7 +1292,7 @@ local function ordered_connectors(connectors, cur_conn, group_name)
     if name == cur_conn then
       return 0
     end
-    if group_name == 'Job Applications' and name == 'jobs-codex' then
+    if job_board and name == 'jobs-codex' then
       return 1
     end
     if name == 'codex-app-server' then
@@ -1536,8 +1539,11 @@ function M.pick_model(s, query)
       local cur_model = (draft_mc and draft_mc.model) or info.model or ''
       local cur_effort = (draft_mc and draft_mc.effort) or info.effort or ''
       local cur_preset = (draft_mc and draft_mc.preset) or info.preset or ''
-      local connectors =
-        ordered_connectors(type(info.connectors) == 'table' and info.connectors or {}, cur_conn, s.group.name)
+      local connectors = ordered_connectors(
+        type(info.connectors) == 'table' and info.connectors or {},
+        cur_conn,
+        config.is_jobs_workspace(s)
+      )
       local presets = type(info.presets) == 'table' and info.presets or {}
       local all_models = {}
       local seen_model = {}
@@ -2136,7 +2142,7 @@ function M.maps(s, b, pane)
     cycle(s, pane, -1)
   end, 'previous pane')
   map('?', function()
-    layout.popup(require('compos.help'))
+    layout.popup(require('compos.help').lines(s.config))
   end, 'help')
   if pane ~= 'composer' then
     -- Keep detail & board z mappings non-nowait so za/zM/zR still fire cleanly.
@@ -2520,7 +2526,7 @@ function M.maps(s, b, pane)
     compose(s, 'search')
   end, 'job search or review a profile source')
   map('f', function()
-    if s.group and s.group.name == 'Job Applications' then
+    if config.is_jobs_workspace(s) then
       if pane == 'board' then
         return M.apply(s)
       end
@@ -2619,10 +2625,8 @@ function M.view_maps(s, b, pane)
   for _, k in ipairs(vim.b[b].compos_context_keys or {}) do
     pcall(vim.keymap.del, 'n', k, { buffer = b })
   end
-  for _, k in ipairs(vim.b[b].compos_visual_keys or {}) do
-    pcall(vim.keymap.del, 'x', k, { buffer = b })
-  end
-  vim.b[b].compos_visual_keys = nil
+  local md_keys = require('compos.md_keys')
+  md_keys.clear(s, b)
   local keys = {}
   local function bind(k, f, desc)
     vim.keymap.set('n', k, f, { buffer = b, silent = true, nowait = true, desc = 'Compos ' .. desc })
@@ -2634,16 +2638,11 @@ function M.view_maps(s, b, pane)
     end, 'open source')
   end
   if has_dash and pane == 'board' then
-    bind('gx', function()
-      local doc = md.active(s, pane)
-      if doc then
-        local item, col = md.at(doc)
-        if item and md_actions.link(s, doc, item, col) then
-          return
-        end
-      end
-      dashboard_links(s)
-    end, 'open dashboard link')
+    if not markdown then
+      bind('gx', function()
+        dashboard_links(s)
+      end, 'open dashboard link')
+    end
     bind('[[', function()
       if on_md_dashboard(s, 'board') then
         jump_md_section(s, -1)
@@ -2736,65 +2735,7 @@ function M.view_maps(s, b, pane)
     end, 'attach an exact public link')
   end
   if markdown then
-    local shortcuts = {
-      ['g.'] = 'menu',
-      K = 'peek',
-      ['g='] = 'edit',
-      ga = 'apply',
-      gX = 'discard',
-      gy = 'copy',
-      gf = 'file',
-      go = 'outline',
-      ['g+'] = 'task',
-      gm = 'agent',
-      [']x'] = 'next',
-      ['[x'] = 'previous',
-      ['<C-r>'] = 'redo',
-    }
-    if pane == 'board' then
-      shortcuts.gs, shortcuts.gS = 'sort', 'filter'
-    else
-      shortcuts.gx = 'link'
-      for key, step in pairs({ ['[['] = -1, [']]'] = 1 }) do
-        bind(key, function()
-          local doc = md.active(s, pane)
-          if doc then
-            md.jump(doc, doc.headings, step)
-          end
-        end, 'jump to Markdown heading')
-      end
-    end
-    for key, command in pairs(shortcuts) do
-      bind(key, function()
-        local doc = md.active(s, pane)
-        if doc then
-          md_actions.run(s, doc, command)
-        end
-      end, 'Markdown ' .. command)
-    end
-    for key, command in pairs({ ['g!'] = 'ask', ['g+'] = 'task' }) do
-      vim.keymap.set('x', key, function()
-        require('compos.md_operator').visual(s, pane, command)
-      end, { buffer = b, silent = true, desc = 'Compos Markdown ' .. command .. ' about selection' })
-    end
-    vim.b[b].compos_visual_keys = { 'g!', 'g+' }
-    vim.keymap.set('n', 'g!', function()
-      return require('compos.md_operator').begin(s, pane)
-    end, { buffer = b, expr = true, silent = true, desc = 'Compos ask about motion' })
-    keys[#keys + 1] = 'g!'
-    bind('<RightMouse>', function()
-      local mouse = vim.fn.getmousepos()
-      local doc = md.active(s, pane)
-      if doc and mouse.winid == doc.win and doc.rows[mouse.line] then
-        api.nvim_win_set_cursor(doc.win, { mouse.line, math.max(0, mouse.column - 1) })
-        md_actions.run(s, doc, 'menu')
-      end
-    end, 'Markdown actions at pointer')
-    for _, k in ipairs({ 'zz', 'zt', 'zb' }) do
-      bind(k, function()
-        vim.cmd.normal({ args = { k }, bang = true })
-      end, 'position viewport')
-    end
+    md_keys.bind(s, b, pane, bind, dashboard_links)
   end
   vim.b[b].compos_context = context
   vim.b[b].compos_context_keys = keys

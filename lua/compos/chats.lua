@@ -350,8 +350,9 @@ local function send_body(direct, explicit_model)
   if direct then
     submit = '(bf-apply-start! t b request-key (lambda () ' .. submit .. '))'
   end
+  -- Optional policy belongs to the local daemon. Respect a selected model.
   local route = explicit_model and ''
-    or "(when (and (not task-reply) (boundp 'syk-route-draft!)) (syk-route-draft! b text))"
+    or "(when (and (not task-reply) (boundp 'compos-nvim-route-draft!)) (compos-nvim-route-draft! b text))"
   return [[
   (when (or (not (equal? "" (chat-input-text b))) (pair? (buffer-local-value 'chat-pending-images b)))
     (error "This chat has an unsent Compos draft. Finish it there first."))
@@ -743,7 +744,7 @@ function M.assign(gid, task_id, expected_state, cb)
             (unless (equal? cid (plist-get (get id) 'assignee))
               (error "Assignment changed before delivery"))
             (let ((brief (todo--brief (get id) cid)))
-              (when (boundp 'syk-route-draft!) (syk-route-draft! b brief))
+              (when (boundp 'compos-nvim-route-draft!) (compos-nvim-route-draft! b brief))
               (with-current-buffer b (lambda ()
                 (deliver b (chat-ensure-runtime! b) (string-append "[agent] " brief) #t))))
             (append (ack b "assigned") (list 'task_id id)))))))]]

@@ -41,3 +41,9 @@ Both images are terminal captures of a synthetic workspace with a scripted assis
 - Linked records are ordinary Compos tasks. Their notes contain a reference and a quote, so a uniquely matching row can move without losing the link. Ambiguous matches require manual review. Checking a document box never dispatches an agent, completes an application or grants a permission.
 
 The interaction model follows the [Compos workflow demo](https://compos.svs.io/#how) and its [workspace and agent features](https://compos.svs.io/#features). The terminal client uses the existing local Compos RPC and Neovim APIs. The document itself stays plain Markdown.
+
+## Customize shortcuts
+
+Put `markdown = { keys = { ask = 'gQ', peek = false } }` in your plugin options to use **gQ** for motions and selections and release **K**. Use `markdown = { keys = false }` to turn off all extra document shortcuts. Core controls such as **i**, **e**, **u** and **Enter** remain available. On a pending change **Enter** opens the review menu, even on a checkbox or link.
+
+See [all key names and defaults](../doc/compos.nvim.txt) or `:help compos-markdown`. Use distinct mappings. Setup rejects conflicts with other configured actions and reserved dashboard keys.

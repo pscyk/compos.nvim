@@ -6,9 +6,52 @@ A native Neovim workspace for the [Compos daemon](https://github.com/svs/compos)
 
 *Terminal capture from an isolated Compos session with example jobs and scripted agents.*
 
+## Install with lazy.nvim
+
+Start the [Compos daemon](https://github.com/svs/compos) on the same machine. The client needs Neovim and access to its local socket. Tested on macOS with Neovim 0.12.2 and Compos 0.9.47.
+
+Add this file to your lazy.nvim plugin specs, for example as `lua/plugins/compos.lua`.
+
+```lua
+return {
+  'pscyk/compos.nvim',
+  version = '^0.1.0',
+  opts = {},
+}
+```
+
+Run `:Lazy sync`, then `:ComposFolder` in an existing directory. Press **?** for your current keys, or read `:help compos.nvim`. Use **gO** for Overview. If the project has no dashboard, **gD** opens a draft you can edit before sending.
+
+With [package discovery](https://lazy.folke.io/packages) enabled, the bundled [lazy.lua](lazy.lua) registers all 17 commands. The first Compos command loads the client. A bare `'pscyk/compos.nvim'` spec follows the repository branch. If package discovery is disabled, set `lazy = false` alongside `opts = {}`. Choose one installation method. The [local installer](#local-installation) already makes Compos available to Neovim.
+
+### Configuration
+
+Use only the options you need in `opts`. The following example opens a particular workspace on first use, waits five seconds between board refreshes and changes two Markdown shortcuts.
+
+```lua
+opts = {
+  default_workspace = 'Lab',
+  refresh_ms = 5000,
+  calendar = { days = 14 },
+  markdown = {
+    keys = { ask = '<leader>aq', peek = false },
+  },
+},
+```
+
+Set your leader before lazy.nvim starts. In this example, `<leader>aq` followed by **ip** quotes a paragraph, and the Markdown preview leaves **K** free. The footer, action menu and **?** use your settings. Set `markdown.keys = false` to disable all extra Markdown mappings. **Enter** still opens review actions on a pending edit.
+
+See [the full option and key list](doc/compos.nvim.txt) or `:help compos-options` for the socket path, workspaces, question alerts, timing, calendar, inline images and individual bindings. Partial calendar settings retain the other defaults. An invalid option reports its name during setup. To configure without a plugin manager, pass the same table to `require('compos').setup()` before opening a dashboard.
+
+### Optional integrations
+
+- [Snacks](https://github.com/folke/snacks.nvim) adds file management and an explorer. [render-markdown.nvim](https://github.com/MeanderingProgrammer/render-markdown.nvim) decorates file previews. Both use your existing configuration.
+- On macOS, add `build = 'sh scripts/build-html.sh'` to the plugin spec to compile the WebKit preview. It uses local Swift developer tools and skips the build when unavailable.
+- Run `:checkhealth compos` after opening the plugin to inspect the daemon and optional tools. Model providers, credentials, routing and agents belong to Compos.
+
 ## Start here
 
-Run `:ComposJobs` to open **Job Applications**, or `:ComposFolder` to connect the current directory to a workspace. `:Compos` returns to your last workspace. The dashboard gets its own tab. All shortcuts are local to the dashboard.
+Use `:ComposFolder` to connect the current directory or `:Compos` to resume your last workspace. `:ComposJobs` opens the configured jobs board. The dashboard gets its own tab. All shortcuts are local to the dashboard.
 
 1. Choose a row with **j/k**. Use **[t** and **]t** for views and **Tab** to change panes. Press **?** at any time for the full key list.
 2. **c** creates a task. **N** appends a note. **m** offers to start its agent or open an existing assignment. This can run tools and use your configured model.
@@ -134,7 +177,7 @@ Without the Mac indicator, the dashboard uses [nvim-notify](https://github.com/r
 
 - **F** prepares an editable draft-only request. **a** saves a public HTTPS link and **s** drafts a job search. Research, ordinary assignments, questions and refreshes never start an application.
 - If an answer or access is missing, open `:ComposInbox`. An already attempted application needs receipt verification. Never retry it based only on a timeout or an unchanged form.
-- Direct submission needs the signed-in Firefox bridge, the private background-forms controls with one-use submission support and the matching [Compos dispatcher](lua/compos/support/direct-apply.scm) loaded after those controls. Without these, keep using **F**. Outside the Job Applications workspace **f** remains a draft action.
+- Direct submission needs the signed-in Firefox bridge, the private background-forms controls with one-use submission support and the matching [Compos dispatcher](lua/compos/support/direct-apply.scm) loaded after those controls. Without these, keep using **F**. Outside the configured jobs workspace **f** remains a draft action. The bundled dispatcher checks **Job Applications** independently. Renaming the board in Neovim cannot authorize a new submission target.
 
 The driver supports recognized Greenhouse, Lever and Ashby job forms. It verifies the source, original worker, inactive tab, document, selected values and files before clicking. A changed field or challenge blocks the action. A lost response or redirect without a verified receipt stays under **Verify receipt**.
 
@@ -142,24 +185,9 @@ The driver supports recognized Greenhouse, Lever and Ashby job forms. It verifie
 
 **m** opens an existing agent. **i** prepares a reply to the original owner. Opening a stopped chat leaves it stopped until you send. A reassignment invalidates the old route and preserves its draft. A job with an uncertain submission cannot start another form from **f**. Check the original receipt before taking any further action.
 
-## Installation
+## Local installation
 
-Tested with Neovim 0.12.2 and Compos 0.9.46 on macOS. The plugin uses built-in Neovim Lua APIs and a local Unix socket. Start Compos as usual. Use one installation method.
-
-**Lazy.nvim** can load the plugin directly from this repository. The optional build step enables rendered HTML on macOS with the Xcode command line tools.
-
-```lua
-return {
-  'pscyk/compos.nvim',
-  build = vim.fn.has('mac') == 1
-    and 'xcrun swiftc -O lua/compos/support/html-preview.swift -o lua/compos/support/html-preview'
-    or nil,
-  cmd = { 'Compos', 'ComposOverview', 'ComposDesign', 'ComposFocus', 'ComposJobs', 'ComposFolder', 'ComposView', 'ComposRefresh', 'ComposClose' },
-  opts = {},
-}
-```
-
-**Local install** from a clean checkout with Python 3 and Git available:
+For the standalone `compos-nvim` launcher, use this method instead of installing the plugin with lazy.nvim. Run these commands from a clean checkout with Python 3, Neovim and Git installed.
 
 ```sh
 ./scripts/install-local.sh
@@ -168,7 +196,7 @@ compos-nvim .
 compos-nvim 'Reading list'
 ```
 
-On macOS the installer builds the WebKit helper when the developer tools are available. The script puts a copy under `~/.local/share/compos.nvim/releases`, updates the `current` symlink and links the plugin into Neovim's site directory. It installs the launcher in `~/.local/bin`. Existing unmanaged entries are left alone. Start a new Neovim process after upgrading. The script respects `XDG_DATA_HOME`, `NVIM_APPNAME` and `COMPOS_NVIM_BIN`.
+On macOS the installer builds the WebKit helper when the developer tools are available. The script puts a copy under `~/.local/share/compos.nvim/releases`, updates the `current` symlink and links the plugin and help into Neovim's site directory. It installs the launcher in `~/.local/bin`. Existing unmanaged entries are left alone. Start a new Neovim process after upgrading. The script respects `XDG_DATA_HOME`, `NVIM_APPNAME` and `COMPOS_NVIM_BIN`.
 
 ### Lualine
 
@@ -188,7 +216,12 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | `:ComposOverview [all\|workspace]` | Open the Overview dashboard or **ALL OPS** global command view |
 | `:ComposDesign [workspace]` | Open or incrementally update the AI Dashboard Designer brief |
 | `:ComposFocus [rail\|inbox\|board\|detail\|pair\|off]` | Toggle pane maximization or split-focus zoom |
+| `:ComposInbox` | Inspect requests across workspaces |
 | `:ComposJobs` | Open the applications queue |
+| `:ComposApply` | Request one verified application for the selected job |
+| `:ComposResearch [workspace]` | Open research reports |
+| `:ComposMeetings` and `:ComposPeople` | Open the agenda or profile research |
+| `:ComposCalendarConnect` and `:ComposGoogleConnect` | Choose and authorize an available calendar connection |
 | `:ComposFolder [directory]` | Reuse the group for a folder or prompt for a name |
 | `:ComposView summary\|info\|log` | Set the active transcript view |
 | `:ComposModel [model\|preset]` | Switch model, reasoning effort, backend or saved preset for the active chat (`M`) |
@@ -196,18 +229,11 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | `:ComposClose` | Close just this dashboard |
 | `:checkhealth compos` | Verify daemon capabilities and optional skill discovery |
 
-The default socket follows the Compos state directory. Set `COMPOS_NVIM_SOCKET` for a different local instance. In a plugin manager, or before opening a dashboard, customize only the options you need.
-
-```lua
-require('compos').setup({
-  default_workspace = 'Job Applications',
-  refresh_ms = 4500,
-  chat_ms = 1000,
-  timeout_ms = 15000,
-})
-```
+The default socket follows the Compos state directory. Set `COMPOS_NVIM_SOCKET` or `opts.socket` for another local instance. The option takes precedence.
 
 ## What stays in Compos
+
+The plugin uses your daemon's existing connectors. If you have a custom routing policy, you can expose a Scheme function named `compos-nvim-route-draft!` with arguments `(buffer text)` in your private Compos configuration. It runs before ordinary sends and new assignments. New chats with an explicit model selection and task replies to an existing owner skip this hook. A router should leave active chats alone.
 
 - The daemon owns connectors, presets and permissions; use **`M`** / `:ComposModel` to switch an idle live chat's model, effort, backend or saved preset, and **`x`** to interrupt a running turn. Use desktop Compos for live runtime prompts and permission options beyond a single request.
 - Archived chats can be read here. Restore them in Compos to continue. The active transcript shows up to 400 recent blocks and 48,000 characters of messages and tool titles. It updates by polling.

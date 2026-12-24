@@ -4,6 +4,7 @@ local api = vim.api
 local context = require('compos.md_context')
 local writer = require('compos.checklist')
 local text = require('compos.view_text')
+local keys = require('compos.md_keys')
 local M = {}
 
 local function live(s, doc)
@@ -26,21 +27,21 @@ function M.write(s, doc, change)
   local patch = doc.patch
   local item = context.at(doc)
   if change == 'replace' and not patch then
-    return s:message('No edit to apply. Use g= to edit this line.')
+    return s:message('No edit to apply.' .. keys.hint(s.config, 'edit', 'edit this line'))
   elseif change == 'toggle' and (not item or item.checked == nil) then
     return
   end
   if patch and patch.conflict then
-    return s:message('The source changed. Copy the proposal with gy or discard with gX.', true)
+    return s:message('The source changed.' .. keys.review(s.config, true), true)
   end
   if patch and change == 'replace' and (not item or item.source ~= patch.source) then
     if not context.goto_row(doc, doc.first[patch.source]) then
       return s:message('The proposed change is hidden. Reveal the row before applying.', true)
     end
-    return s:message('Review the highlighted edit. Press ga again to apply.')
+    return s:message('Review the highlighted edit.' .. keys.review(s.config))
   end
   if patch and change ~= 'replace' then
-    return s:message('Press ga to apply the pending edit or gX to discard it.')
+    return s:message('Review the pending edit.' .. keys.review(s.config, doc.patch.conflict))
   end
   local function valid()
     return live(s, doc) and doc.patch == patch
@@ -121,7 +122,7 @@ function M.edit(s, doc, item, col)
     return
   end
   if doc.patch then
-    return s:message('Press ga to apply the pending edit or gX to discard it.')
+    return s:message('Review the pending edit.' .. keys.review(s.config, doc.patch.conflict))
   end
   local before = doc.lines[item.source]
   if not before or #before > 4096 then
