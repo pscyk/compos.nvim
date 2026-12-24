@@ -101,7 +101,7 @@ function M.edit(group, file, cb, destination)
 end
 
 -- Keep atypical filenames literal and leave all dashboard panes attached.
-function M.tabedit(path)
+function M.tabedit(path, session)
   local cmd = { cmd = 'tabedit', args = { path }, magic = { bar = false, file = false } }
   -- By default :q selects the tab to the right, or the previous one at
   -- the end. Insert before a non-final board so it wins over a sibling.
@@ -111,6 +111,16 @@ function M.tabedit(path)
     cmd.range = { board - 1 }
   end
   vim.api.nvim_cmd(cmd, {})
+  if
+    session
+    and session.config
+    and session.config.inline
+    and session.config.inline.enabled
+    and session.group
+    and vim.api.nvim_buf_get_name(0) == path
+  then
+    require('compos.inline').attach(vim.api.nvim_get_current_buf(), session.config, session.group.id)
+  end
 end
 
 return M

@@ -175,6 +175,12 @@ The reference checkout is [svs/compos](https://github.com/svs/compos). The shipp
 
 Neovim owns its own windows, keyboard, scrolling and unsent drafts. It uses the [local JSON-RPC server](https://github.com/svs/compos/blob/v0.9.46/apps/compos_rpc/lib/compos/rpc/server.ex) to operate on explicit task and chat identities. Simulating the GUI's keystrokes on the RPC-selected desktop frame would move the user's cursor. Subscribing to that frame's HTML patches would couple the client's layout to the browser. Neither is appropriate for independent workspaces. The Neovim client polls native records and renders them with extmarks. It does not implement the browser's rich app panels or the terminal protocol.
 
+### Editable-buffer replies
+
+An inline request belongs to a live Neovim selection and an explicit Compos group. Neovim tracks byte positions using extmarks and renders a provisional answer with virtual lines. Only a deliberate insertion or replacement changes the source. A changed quote requires visible review of a selection-only diff before sending a follow-up.
+
+The daemon adapter registers a real group chat through `chat-for!` and reads its streamed assistant text. The desktop inline event path assumes a desktop document and [can answer a question automatically](https://github.com/svs/compos/blob/v0.9.47/scheme/stdlib/chat-mode/chat-mode.scm#L507-L535). This client keeps normal native chat permissions and questions. It checks the workspace root, companion key, chat and turn identity before polling, following up or interrupting. An explicitly dismissed preview detaches locally. A dropped read can be checked again without replaying the send.
+
 ### Chat display and result expansion
 
 The chat winbar exposes Summary, Info and Log. Switch locally with the mouse, `[v`, `]v` or `:ComposView`. Store the choice by workspace and chat ID in memory. The default Info view folds consecutive successful tools under the last title. Log exposes all compact call rows. Neither view requests a result until explicit expansion. Summary shows prompts, decisions and stored status blocks. If none exist, use the native saved summary or a labeled latest reply excerpt. Never request a summary model turn or change desktop verbosity.

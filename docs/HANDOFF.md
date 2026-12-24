@@ -9,6 +9,10 @@
 
 Read the [product and protocol spec](SPEC.md) for acceptance criteria. Use the [GitHub issue tracker](https://github.com/pscyk/compos.nvim/issues) for active work.
 
+## Inline replies
+
+Read [the interaction guide](INLINE.md) and the [protocol notes](SPEC.md#editable-buffer-replies). The shared Vim operator is in `operator.lua`. Source tracking, display and daemon ownership are separate modules under `lua/compos/inline*`. Keep the two daemon tests on the temporary home created by `scripts/test-daemon.sh`. The workspace test starts in Files and returns through Agents. An explicit named destination must finish loading its chat list before the navigation callback runs.
+
 ## Optional dashboards
 
 [Research and meeting workspaces](WORKSPACES.md) share the normal board and detail lifecycle. Review [Calendar sources](CALENDAR.md), [Exa lookup](PEOPLE.md), [terminal media](MEDIA.md) and [Recall](RECALL.md) before changing the integrations. The test suite uses temporary files, synthetic calendar responses and mocked Exa transport. A local profile lookup or research draft must never send data merely because a dashboard was opened.

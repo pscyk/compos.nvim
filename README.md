@@ -22,7 +22,7 @@ return {
 
 Run `:Lazy sync`, then `:ComposFolder` in an existing directory. Press **?** for your current keys, or read `:help compos.nvim`. Use **gO** for Overview. If the project has no dashboard, **gD** opens a draft you can edit before sending.
 
-With [package discovery](https://lazy.folke.io/packages) enabled, the bundled [lazy.lua](lazy.lua) registers all 17 commands. The first Compos command loads the client. A bare `'pscyk/compos.nvim'` spec follows the repository branch. If package discovery is disabled, set `lazy = false` alongside `opts = {}`. Choose one installation method. The [local installer](#local-installation) already makes Compos available to Neovim.
+With [package discovery](https://lazy.folke.io/packages) enabled, the bundled [lazy.lua](lazy.lua) registers the Compos commands. The first Compos command loads the client. A bare `'pscyk/compos.nvim'` spec follows the repository branch. If package discovery is disabled, set `lazy = false` alongside `opts = {}`. Choose one installation method. The [local installer](#local-installation) already makes Compos available to Neovim.
 
 ### Configuration
 
@@ -60,6 +60,14 @@ Use `:ComposFolder` to connect the current directory or `:Compos` to resume your
 5. Press **q** from the board to close it. Compos owns running tasks, chats and agents. Unsent drafts live only in this Neovim process.
 
 The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.
+
+## Ask from an editable file
+
+Try **g!ip** on a paragraph in a workspace file opened from Files. Type a question and press **Ctrl-S**. A reply streams beneath the paragraph while you keep editing. From a regular Neovim buffer you can also run `:ComposInline`.
+
+Press **g.** for actions. Use `:ComposReply follow` to continue in the same chat or `:ComposReply chat` to open it in Agents. A change to the quoted text brings up a diff before a follow-up. **Insert** and **Replace** make one undoable edit. The file stays unsaved until you write it.
+
+See [inline replies](docs/INLINE.md) or `:help compos-inline` for Visual selections, custom shortcuts, copying code blocks and cancellation.
 
 ## The global inbox
 

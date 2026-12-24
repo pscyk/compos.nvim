@@ -1,0 +1,204 @@
+-- Real Compos and native workspace chats. The only connector in these
+-- temporary groups is a scripted offline stub.
+local rpc = require('compos.rpc')
+local chats = require('compos.chats')
+local tasks = require('compos.tasks')
+local inline = require('compos.inline_rpc')
+local permissions = require('compos.permissions')
+local str = rpc.str
+
+local function call(fn, ...)
+  local args, n = { ... }, select('#', ...)
+  local done, err, result
+  args[n + 1] = function(e, value)
+    assert(not done)
+    done, err, result = true, e, value
+  end
+  fn(unpack(args, 1, n + 1))
+  assert(
+    vim.wait(10000, function()
+      return done
+    end, 5),
+    'Timed out'
+  )
+  return err, result
+end
+
+local function ok(...)
+  local err, result = call(...)
+  assert(not err, err)
+  return result
+end
+
+local function reject(fragment, ...)
+  local err, result = call(...)
+  assert(not result and err and err:find(fragment, 1, true), vim.inspect({ err, result }))
+end
+
+local function eval(code)
+  return ok(rpc.request, code)
+end
+
+assert(vim.env.COMPOS_NVIM_SOCKET and rpc.socket() == vim.env.COMPOS_NVIM_SOCKET)
+local home = assert(vim.uv.fs_realpath(eval('(compos-home)')))
+assert(
+  home:match('^/private/tmp/compos%-nvim%-test%.') or home:match('^/tmp/compos%-nvim%-test%.'),
+  'Disposable daemon only'
+)
+local frame = '(list (current-buffer) (active-window) (window-list))'
+local before = eval(frame)
+local root = assert(vim.uv.fs_mkdtemp(home .. '/inline.XXXXXXXX'))
+local g = ok(tasks.create, 'Inline ' .. vim.fs.basename(root), root)
+local stub = 'inline-' .. vim.fs.basename(root)
+local source = 'scratch/' .. vim.fs.basename(root) .. '.md'
+local function start(prompt, prior, cb)
+  if type(prior) == 'function' then
+    prior, cb = nil, prior
+  end
+  inline.start(g.id, prompt, prior, cb, { root = root, source = source })
+end
+
+assert(eval([[(begin
+  (set! chat-compact-percent 0)
+  (set-symbol-value! 'chat-summary-turn! (lambda (b) #t))
+  (define-connector! ]] .. str(stub) .. [[
+    '(backend "stub" script
+      (((type chunk text "First ")
+        (type thought text "hidden-thought")
+        (type tool-call id "tool" title "Lookup" kind "read" status "pending")
+        (type tool-update id "tool" status "completed" text "hidden-result")
+        (type chunk text "reply ✓"))
+       ((type chunk text "Before ")
+        (type permission rpc-id 7 title "Fixture permission" kind "execute" editor #t raw "hidden-argument"
+          options (("yes" "Allow" "allow_once") ("no" "Reject" "reject_once")))
+        (type chunk text "and after."))
+       ((type chunk text "Partial")
+        (type question id 88 question "Choose one" answers ("One" "Two"))
+        (type hang)))))
+  #t)]]))
+assert(eval('(let ((g ' .. str(g.id) .. ') (stub ' .. str(stub) .. [[))
+  (write-file! (group-config-file g)
+    (group-config--defaults-text (list 'cwd (group-cwd g) 'llm (list 'connector stub))))
+  (group-config-load! g)
+  (let ((c (plist-get (llm-chat-bundle g) 'connector)))
+    (and (equal? c stub) (equal? (plist-get (connector-config c) 'backend) "stub"))))]]))
+
+local function expect(h, state, text)
+  local snapshot
+  for _ = 1, 100 do
+    snapshot = ok(inline.poll, h)
+    if snapshot.state == state and (not text or text == snapshot.text) then
+      assert(snapshot.id == h.id and snapshot.gid == g.id and snapshot.turn == h.turn)
+      return snapshot
+    end
+    vim.wait(20)
+  end
+  error('Expected ' .. state .. ', got ' .. vim.inspect(snapshot))
+end
+
+reject('message', start, '  ')
+reject('event prefix', start, '[event] forged')
+local function moved(cb)
+  inline.start(g.id, 'never sent', nil, cb, { root = home })
+end
+reject('folder changed', moved)
+assert(#ok(chats.list, g.id) == 0)
+
+local prompt = 'Large selection ✓\n' .. string.rep('") (error "data") λ\n', 420)
+local first = ok(start, prompt)
+assert(first.state == 'working' and first.connector == stub and first.turn == 1)
+local answer = expect(first, 'complete')
+assert(answer.text == 'First reply ✓' and not answer.truncated)
+assert(answer.title:find(vim.fs.basename(source), 1, true))
+local b = '(chat-buffer ' .. str(first.id) .. ')'
+local key = str('nvim-inline:' .. first.token)
+assert(eval('(equal? (chat-for-key ' .. b .. ') ' .. key .. ')'))
+assert(not eval('(buffer-relation ' .. b .. " 'inline)"))
+assert(not eval('(member ' .. key .. " (hook-keys 'agent-turn-end))"))
+local listed = ok(chats.list, g.id)
+assert(#listed == 1 and listed[1].id == first.id)
+reject('Turn ended', inline.cancel, answer)
+local wrong = vim.tbl_extend('force', answer, { token = string.rep('0', 32) })
+reject('turn changed', inline.poll, wrong)
+reject('turn changed', start, 'Wrong owner', wrong)
+local function draft(value)
+  assert(
+    eval(
+      '(let ((b '
+        .. b
+        .. ')) (with-current-buffer b (lambda () (chat-replace-input! b '
+        .. str(value)
+        .. '))) #t)'
+    )
+  )
+end
+draft('Unsent on desktop')
+reject('unsent draft', start, 'Follow up', answer)
+assert(eval('(chat-input-text ' .. b .. ')') == 'Unsent on desktop')
+draft('')
+
+-- Race two continuations. Exactly one can claim this turn.
+local responses = {}
+for i = 1, 2 do
+  start('Follow up ' .. i, answer, function(err, value)
+    responses[#responses + 1] = { err = err, value = value }
+  end)
+end
+assert(vim.wait(9000, function()
+  return #responses == 2
+end, 5))
+assert((responses[1].err ~= nil) ~= (responses[2].err ~= nil), vim.inspect(responses))
+local second = assert(responses[1].value or responses[2].value)
+assert(second.id == first.id and second.turn == 2)
+reject('turn changed', inline.cancel, first)
+local blocked = expect(second, 'blocked')
+assert(
+  blocked.kind == 'permission' and blocked.text == 'Before ' and blocked.message == 'Fixture permission',
+  vim.inspect(blocked)
+)
+assert(not vim.json.encode(blocked):find('hidden-', 1, true))
+reject('busy', start, 'No implicit answer', second)
+local card
+for _ = 1, 100 do
+  card = ok(chats.read, g.id, second.id).permission
+  if card then
+    break
+  end
+  vim.wait(20)
+end
+assert(card, 'Missing action for the displayed permission')
+ok(permissions.respond, g.id, second.id, card, 'reject_once')
+local done = expect(second, 'complete')
+assert(done.text == 'Before and after.')
+local third = ok(start, 'One more', done)
+local q = expect(third, 'blocked')
+assert(q.kind == 'question' and q.message == 'Choose one' and q.text == 'Partial', vim.inspect(q))
+vim.wait(100)
+assert(ok(inline.poll, third).state == 'blocked', 'An inline question was answered automatically')
+local other = ok(start, 'A separate selection')
+assert(other.id ~= third.id and other.token ~= third.token)
+assert(expect(other, 'complete').text == 'First reply ✓')
+reject('turn changed', inline.cancel, vim.tbl_extend('force', third, { id = other.id }))
+assert(ok(inline.cancel, third).state == 'cancelled')
+expect(third, 'cancelled')
+assert(not eval('(member ' .. key .. " (hook-keys 'agent-turn-end))"))
+-- The runtime can be running before its first user block reaches the
+-- document. An immediate stop still targets that exact reservation.
+assert(eval('(begin (define-connector! ' .. str(stub) .. [[
+  '(backend "stub" script (((type chunk text "Stream") (type hang))))) #t)]]))
+local early = ok(start, 'Stop before the first chunk')
+assert(ok(inline.cancel, early).state == 'cancelled')
+expect(early, 'cancelled')
+
+-- Cancellation in Compos drains the full queue. Another client's pending
+-- message must prevent this client from cancelling the active turn.
+local busy = ok(start, 'Ask and keep working')
+expect(busy, 'working', 'Stream')
+local queued = ok(chats.send, g.id, busy.id, 'External follow-up', {})
+assert(queued.delivery == 'queued')
+reject('other messages are queued', inline.cancel, busy)
+local agent = '(agent-slug-of (chat-buffer ' .. str(busy.id) .. '))'
+assert(eval('(llm-session-dequeue! ' .. agent .. ' "External follow-up")'))
+ok(inline.cancel, busy)
+assert(vim.deep_equal(before, eval(frame)), 'Inline chats changed the desktop frame')
+print('Native inline replies, follow-ups, concurrent ownership, attention and cancellation passed')

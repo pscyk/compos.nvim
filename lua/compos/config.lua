@@ -13,6 +13,12 @@ local M = {}
 ---@field inline_images? boolean Show dashboard figures initially.
 ---@field keys? table<string, string|false>|false Override individual actions, or turn off the extra mappings.
 
+---@class ComposInlineOptions
+---@field enabled? boolean Allow explicit inline requests in editable file buffers.
+---@field keys? table<string, string|false>|false Buffer-local ask, line and menu shortcuts.
+---@field max_lines? integer Maximum virtual preview height including controls.
+---@field poll_ms? integer Interval for reading a running turn.
+
 ---@class ComposOptions
 ---@field socket? string Local Compos socket path.
 ---@field default_workspace? string Initial workspace before navigation has been saved.
@@ -27,6 +33,7 @@ local M = {}
 ---@field timeout_ms? integer Socket request timeout.
 ---@field calendar? ComposCalendarOptions
 ---@field markdown? ComposMarkdownOptions
+---@field inline? ComposInlineOptions
 
 local defaults = {
   refresh_ms = 4500,
@@ -40,6 +47,7 @@ local defaults = {
   question_notifications = true,
   calendar = { provider = 'auto', days = 30, all_google = true },
   markdown = { inline_images = true },
+  inline = { enabled = true, max_lines = 10, poll_ms = 350 },
 }
 
 local function nonempty(path, value)
@@ -84,6 +92,7 @@ function M.resolve(opts)
   local calendar, markdown = opts.calendar or {}, opts.markdown or {}
   options('calendar', calendar, defaults.calendar, { account = true, self_emails = true })
   options('markdown', markdown, defaults.markdown, { keys = true })
+  options('inline', opts.inline or {}, defaults.inline, { keys = true })
   if calendar.account ~= nil then
     nonempty('calendar.account', calendar.account)
   end
@@ -103,6 +112,12 @@ function M.resolve(opts)
     vim.tbl_contains({ 'auto', 'compos', 'google', 'eventkit' }, cfg.calendar.provider),
     'calendar.provider must be auto, compos, google or eventkit'
   )
+  assert(
+    cfg.inline.max_lines >= 3 and cfg.inline.max_lines <= 40,
+    'inline.max_lines must be between 3 and 40'
+  )
+  assert(cfg.inline.poll_ms >= 100, 'inline.poll_ms must be at least 100')
+  cfg.inline.keys = require('compos.inline_keys').resolve(cfg.inline.keys)
   assert(cfg.calendar.days <= 90, 'calendar.days must be between 1 and 90')
   cfg.refresh_ms = math.max(1000, cfg.refresh_ms)
   cfg.chat_ms = math.max(300, cfg.chat_ms)

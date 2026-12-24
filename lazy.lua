@@ -3,7 +3,14 @@ return {
   'pscyk/compos.nvim',
   main = 'compos',
   opts = {},
+  keys = {
+    { '<Plug>(ComposInlineAsk)', mode = { 'n', 'x' } },
+    '<Plug>(ComposInlineLine)',
+    '<Plug>(ComposInlineReply)',
+  },
   cmd = {
+    'ComposInline',
+    'ComposReply',
     'Compos',
     'ComposOverview',
     'ComposDesign',

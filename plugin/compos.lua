@@ -85,3 +85,49 @@ end, { desc = 'Connect Apple Calendar with confirmation' })
 cmd('ComposGoogleConnect', function()
   require('compos').google_connect()
 end, { desc = 'Choose access and connect Google Calendar through Compos' })
+
+-- Ordinary buffers keep all their native keys. The plug targets are also
+-- available for users who prefer to opt in with their own global mappings.
+cmd('ComposInline', function(c)
+  local spec = { line1 = c.line1, line2 = c.line2 }
+  if
+    c.range == 2
+    and vim.fn.line("'<") == c.line1
+    and vim.fn.line("'>") == c.line2
+    and vim.fn.visualmode() ~= ''
+  then
+    spec = { visual = vim.fn.visualmode() }
+  end
+  require('compos').inline(c.args, spec)
+end, { range = true, nargs = '*', desc = 'Ask a Compos agent about this line or selection' })
+cmd('ComposReply', function(c)
+  local action, question = c.args:match('^%s*(%S*)%s*(.*)$')
+  if question ~= '' and action ~= 'follow' then
+    return vim.notify('Only :ComposReply follow takes a question.', vim.log.levels.WARN)
+  end
+  require('compos').reply(action, question)
+end, {
+  nargs = '*',
+  desc = 'Act on the inline reply in this buffer',
+  complete = function(prefix)
+    return require('compos.inline').complete(prefix)
+  end,
+})
+vim.keymap.set('n', '<Plug>(ComposInlineAsk)', function()
+  return require('compos.operator').begin(function(kind)
+    require('compos').inline(nil, { motion = kind })
+  end)
+end, { expr = true, silent = true, desc = 'Compos ask about a motion' })
+vim.keymap.set('x', '<Plug>(ComposInlineAsk)', function()
+  require('compos').inline(nil, { visual = vim.fn.mode() })
+end, { silent = true, desc = 'Compos ask about a selection' })
+vim.keymap.set('n', '<Plug>(ComposInlineLine)', function()
+  local first = vim.api.nvim_win_get_cursor(0)[1]
+  require('compos').inline(
+    nil,
+    { line1 = first, line2 = math.min(vim.api.nvim_buf_line_count(0), first + vim.v.count1 - 1) }
+  )
+end, { silent = true, desc = 'Compos ask about these lines' })
+vim.keymap.set('n', '<Plug>(ComposInlineReply)', function()
+  require('compos').reply()
+end, { silent = true, desc = 'Compos inline reply actions' })

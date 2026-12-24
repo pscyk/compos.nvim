@@ -3,21 +3,6 @@
 local api = vim.api
 local context = require('compos.md_context')
 local M = {}
-local pending
-local operator = "v:lua.require'compos.md_operator'.finish"
-
-local function reset(request)
-  if request and request == pending then
-    pending = nil
-    if vim.go.operatorfunc == operator then
-      vim.go.operatorfunc = request.old
-    end
-    if request.autocmd then
-      pcall(api.nvim_del_autocmd, request.autocmd)
-    end
-  end
-end
-
 local function selection(doc, start, finish, kind)
   local first, last = math.min(start[2], finish[2]), math.max(start[2], finish[2])
   local excerpt = context.capture(doc, first, last, true)
@@ -64,44 +49,16 @@ function M.visual(s, pane, command)
   submit(s, doc, command, quote)
 end
 
-function M.finish(kind)
-  local request = pending
-  reset(request)
-  if not request then
-    return
-  end
-  local s, doc = request.s, request.doc
-  if
-    context.active(s, doc.pane) ~= doc
-    or api.nvim_get_current_win() ~= doc.win
-    or api.nvim_buf_get_changedtick(doc.buf) ~= request.tick
-  then
-    return
-  end
-  submit(s, doc, 'ask', selection(doc, vim.fn.getpos("'["), vim.fn.getpos("']"), kind))
-end
-
 function M.begin(s, pane)
   local doc = context.active(s, pane)
   if not doc then
     return ''
   end
-  reset(pending)
-  local request =
-    { s = s, doc = doc, tick = api.nvim_buf_get_changedtick(doc.buf), old = vim.go.operatorfunc }
-  pending = request
-  vim.go.operatorfunc = operator
-  request.autocmd = api.nvim_create_autocmd('ModeChanged', {
-    pattern = 'no*:*',
-    callback = function()
-      if not vim.startswith(vim.v.event.new_mode or '', 'no') then
-        vim.schedule(function()
-          reset(request)
-        end)
-      end
-    end,
-  })
-  return 'g@'
+  return require('compos.operator').begin(function(kind)
+    if context.active(s, pane) == doc then
+      submit(s, doc, 'ask', selection(doc, vim.fn.getpos("'["), vim.fn.getpos("']"), kind))
+    end
+  end)
 end
 
 return M

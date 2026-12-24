@@ -1,7 +1,7 @@
 *compos.nvim.txt*              Compos workspaces in Neovim        *compos.nvim*
 
 Start with |compos-start|. For settings see |compos-options|. For key names
-and defaults see |compos-markdown|. Command reference: |compos-commands|.
+and defaults see |compos-markdown| and |compos-inline|. See |compos-commands|.
 
 ==============================================================================
 Getting started                                                  *compos-start*
@@ -117,8 +117,52 @@ menu even when the extra mappings are disabled. Press u to undo a local
 edit. This leaves tasks, chat messages and agent activity unchanged.
 
 ==============================================================================
+Inline replies in editable files                                *compos-inline*
+
+Open a workspace file through Compos or use :ComposInline in an ordinary
+buffer. The selected text comes from the live buffer, including unsaved edits.
+The question prompt names the workspace. Press CTRL-S to send or Esc then q
+to cancel. Providing a question to the command sends it directly. An unnamed
+draft requires an explicit workspace choice. The selection limit is 16 KiB.
+
+    g!ip / g!iw     Ask about a paragraph or word
+    3g!!            Ask about three lines, including the current line
+    Visual g!       Ask about selected characters or lines
+    g.              Actions for the reply, or ask about the current line
+
+The reply streams below the selection. Use :ComposReply follow to continue
+in the same chat. If the quoted text changed, review the diff first. Enter
+includes the changes and q cancels. Use :ComposReply chat to open Agents.
+
+Use :ComposReply with one of these actions ~
+
+    view / edit       Read the full reply or edit a local suggestion
+    insert / replace  Insert below or replace unchanged source, undo with u
+    copy / code       Yank reply or a complete fenced code block
+    toggle / dismiss  Fold, expand or remove the local preview
+    stop / refresh    Stop this turn or recheck it after a failed read
+    follow / chat     Continue inline or open its exact workspace chat
+
+Only explicit insertion or replacement edits the buffer. Save with :w.
+A partial or stale answer stays readable. One preview is available per
+buffer. Closing a buffer or dismissing the preview leaves the agent running.
+After uncertain delivery, check Agents before sending another question.
+
+    inline.enabled     true. Set false to disable inline requests.
+    inline.keys        { ask = 'g!', line = 'g!!', menu = 'g.' }. Set an
+                       action or the entire keys field to false to opt out.
+    inline.max_lines   10. Total preview height between 3 and 40 lines.
+    inline.poll_ms     350. Running turn interval, at least 100 ms.
+
+Mappings are local to participating buffers. The optional targets
+<Plug>(ComposInlineAsk), <Plug>(ComposInlineLine), <Plug>(ComposInlineReply)
+can be mapped globally in your configuration. Existing user mappings win.
+
+==============================================================================
 Commands                                                      *compos-commands*
 
+:[range]ComposInline [ask]  Ask about live text.              *:ComposInline*
+:ComposReply [action]      Act on the inline answer.            *:ComposReply*
 :Compos [name]             Resume or choose a workspace.              *:Compos*
 :ComposFolder [path]       Open a project directory.           *:ComposFolder*
 :ComposOverview [name]     Show Overview. Use all for a       *:ComposOverview*
