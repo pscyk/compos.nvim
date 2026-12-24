@@ -125,6 +125,9 @@ The question prompt names the workspace. Press CTRL-S to send or Esc then q
 to cancel. Providing a question to the command sends it directly. An unnamed
 draft requires an explicit workspace choice. The selection limit is 16 KiB.
 
+All :ComposInline ranges use whole lines, including the '<,'> Visual range.
+Press g! in Visual mode to quote only the selected characters.
+
     g!ip / g!iw     Ask about a paragraph or word
     3g!!            Ask about three lines, including the current line
     Visual g!       Ask about selected characters or lines
@@ -146,7 +149,9 @@ Use :ComposReply with one of these actions ~
 Only explicit insertion or replacement edits the buffer. Save with :w.
 A partial or stale answer stays readable. One preview is available per
 buffer. Closing a buffer or dismissing the preview leaves the agent running.
-After uncertain delivery, check Agents before sending another question.
+If a follow-up fails, use :ComposReply chat to inspect the original chat.
+If the first send is uncertain, check Agents before trying again.
+Refresh only checks a known turn after a read failure. It never resends.
 
     inline.enabled     true. Set false to disable inline requests.
     inline.keys        { ask = 'g!', line = 'g!!', menu = 'g.' }. Set an

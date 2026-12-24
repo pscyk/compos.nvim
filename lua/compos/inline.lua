@@ -143,6 +143,9 @@ local function submit(s, region, dest, question, prior)
   end
   local prompt = context.prompt(dest, region, prior and prior.region, question)
   local job = {
+    -- A failed follow-up can still open its chat. Never reuse the old
+    -- turn handle for polling, stopping, or resending this request.
+    prior_chat = prior and { id = prior.handle.id, gid = prior.handle.gid },
     dest = dest,
     region = region,
     title = vim.trim(question:match('[^\n]+') or ''),
@@ -286,7 +289,7 @@ function M.status(buf)
     return
   end
   local job = s.job
-  local h = job.handle or {}
+  local h = job.handle or job.prior_chat or {}
   return {
     id = h.id,
     gid = job.dest.gid,
@@ -306,7 +309,8 @@ local function open_chat(client, job)
   if client.writing or client.resolving then
     return warn('Finish the current Compos action first.')
   end
-  local id, gid = job.handle.id, job.handle.gid
+  local chat = job.handle or job.prior_chat
+  local id, gid = chat.id, chat.gid
   client:open(gid, 'Agents', function()
     if not client:active() or not client.group or client.group.id ~= gid then
       return
@@ -359,7 +363,7 @@ local function choices(job)
       add('code', 'Copy a code block')
     end
   end
-  if job.handle then
+  if job.handle or job.prior_chat then
     add('chat', 'Open this chat in Agents')
   end
   add('toggle', job.collapsed and 'Expand the reply' or 'Collapse the reply')

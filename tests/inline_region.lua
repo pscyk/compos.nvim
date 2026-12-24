@@ -76,6 +76,21 @@ eq(lines(b), { 'new Heading', 'first', 'quote', 'shorter' })
 eq(marks(b), 0)
 assert(vim.bo[b].modified and fn.filereadable(path) == 0)
 
+-- Characterwise EOL resolves to the final byte, even if the Visual
+-- cursor itself sits one cell beyond the last character.
+vim.o.selection = 'inclusive'
+b = file({ 'abc', '', 'x猫é' })
+r = assert(visual(1, 0, 'v$'))
+eq({ r.text, r.end_col, r.linewise }, { 'abc', 3, false })
+region.clear(r)
+r = assert(visual(2, 0, 'v'))
+eq({ r.text, r.end_col, r.linewise }, { '', 0, true })
+region.clear(r)
+r = assert(visual(3, 1, 'v$'))
+eq({ r.text, r.end_col, r.linewise }, { '猫é', #'x猫é', false })
+assert(region.apply(r, 'end', 'replace'))
+eq(lines(b), { 'abc', '', 'xend' })
+
 -- Vim resolves multi-byte, reversed and exclusive selections. The original
 -- bytes outside the selected span must survive a multiline replacement.
 b = file({ 'x猫é abc', 'other', 'áfter' })

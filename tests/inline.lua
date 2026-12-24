@@ -241,6 +241,72 @@ vim.cmd.ComposReply('insert')
 assert(text(blank) == 'result')
 vim.ui.select = pick
 
+-- Previous Visual marks can coincide with an unrelated Ex range. The
+-- command always sends whole lines, even after a blockwise selection.
+local ranged = source(inner .. '/ranges.md', { 'outside', 'second', 'third', 'fourth', 'outside' })
+for _, mode in ipairs({ 'v', '<C-v>' }) do
+  api.nvim_win_set_cursor(0, { 2, 1 })
+  press(mode .. 'jjl<Esc>')
+  assert(vim.fn.visualmode() == vim.keycode(mode) and vim.fn.line("'<") == 2 and vim.fn.line("'>") == 4)
+  for _, range in ipairs({ '2,4', "'<,'>" }) do
+    local count = #sent
+    vim.cmd(range .. 'ComposInline Explain')
+    assert(#sent == count + 1)
+    local request = sent[#sent]
+    assert(request.prompt:find('second\nthird\nfourth', 1, true) and not request.prompt:find('outside'))
+    request.cb(nil, data('range', 'complete', 'done'))
+    vim.cmd.ComposReply('dismiss')
+  end
+end
+
+-- A failed follow-up keeps only the conversation identity. Neither a
+-- previous turn nor a new send may be used as a recovery mechanism.
+api.nvim_win_set_cursor(0, { 2, 1 })
+press('v$g!')
+input('Explain')
+local request = sent[#sent]
+assert(request.prompt:find('econd', 1, true) and not request.prompt:find('second', 1, true))
+request.cb(nil, data('original', 'complete', 'done'))
+vim.cmd('ComposReply follow More detail')
+local follow = sent[#sent]
+assert(follow.prior.id == 'chat:original')
+follow.cb('Inline delivery uncertain. Check the chat before retrying.')
+local pending_count = #sent
+local actions = inline.complete('')
+assert(status().state == 'failed' and status().id == 'chat:original' and not status().turn)
+assert(vim.tbl_contains(actions, 'chat'))
+for _, action in ipairs({ 'refresh', 'stop', 'follow', 'insert', 'replace' }) do
+  assert(not vim.tbl_contains(actions, action))
+  vim.cmd.ComposReply(action)
+  notified('unavailable')
+end
+local selected
+local controller = require('compos.controller')
+local original_open = controller.open
+controller.open = function(self, gid, tab, ready)
+  assert(gid == 'grp:2' and tab == 'Agents')
+  self.group, self.chats = groups[2], { { id = 'chat:other' }, { id = 'chat:original' } }
+  self.page = api.nvim_get_current_tabpage()
+  self.wins.detail, self.buffers.detail = api.nvim_get_current_win(), ranged
+  self.active = function()
+    return true
+  end
+  self.change_tab = function(_, name, row)
+    assert(name == 'Agents' and row.kind == 'chat')
+    selected = row.id
+  end
+  ready()
+  self.page, self.active, self.change_tab = nil, nil, nil
+end
+vim.cmd.ComposReply('chat')
+controller.open = original_open
+assert(selected == 'chat:original' and #polls == 0 and #sent == pending_count and #stops == 2)
+vim.cmd.ComposReply('dismiss')
+vim.cmd('ComposInline Unknown initial result')
+sent[#sent].cb('Initial delivery uncertain')
+assert(not vim.tbl_contains(inline.complete(''), 'chat'))
+vim.cmd.ComposReply('dismiss')
+
 -- The plugin must not take over existing user keys, even prefix mappings.
 local other = source(base .. '/a.txt', { 'data' })
 local fn = function() end
