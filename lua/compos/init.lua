@@ -88,6 +88,9 @@ function M.setup(opts)
     error('Close the Compos tab before reconfiguring')
   end
   local cfg = config.resolve(opts)
+  if package.loaded['compos.inline'] then
+    require('compos.inline').reset()
+  end
   rpc.setup(cfg)
   session = require('compos.controller').new(cfg)
   attach(session)
@@ -113,6 +116,21 @@ local function client()
     M.setup()
   end
   return session
+end
+
+function M.inline(question, spec)
+  return require('compos.inline').ask(client().config, spec, question)
+end
+
+function M.reply(action, question)
+  return require('compos.inline').reply(client(), action, question)
+end
+
+function M.inline_status(buf)
+  if not package.loaded['compos.inline'] then
+    return
+  end
+  return require('compos.inline').status(buf)
 end
 
 function M.open(target, tab)

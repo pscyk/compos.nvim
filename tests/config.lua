@@ -5,6 +5,10 @@ assert(defaults.default_workspace == nil)
 assert(defaults.jobs_workspace == 'Job Applications' and defaults.refresh_ms == 4500)
 assert(defaults.inbox and defaults.question_notifications and defaults.markdown.inline_images)
 
+assert(defaults.inline.keys.line == 'g!!' and defaults.inline.max_lines == 10)
+assert(config.resolve({ inline = { keys = false } }).inline.keys == false)
+assert(config.resolve({ inline = { keys = { ask = false } } }).inline.keys.line == false)
+assert(config.resolve({ inline = { keys = { ask = 'gQ', line = 'gQQ' } } }).inline.keys.line == 'gQQ')
 local opts = {
   socket = '/tmp/compos-config-smoke/absent.sock',
   jobs_workspace = 'Hiring',
@@ -36,6 +40,13 @@ assert(config.resolve({ calendar = {}, markdown = {} }).markdown.inline_images)
 
 for _, bad in ipairs({
   { false, 'compos' },
+  { { inline = false }, 'inline' },
+  { { inline = { keys = 1 } }, 'inline.keys' },
+  { { inline = { keys = { extra = 'xx' } } }, 'inline.keys.extra' },
+  { { inline = { keys = { menu = 'g!' } } }, 'inline.keys' },
+  { { inline = { keys = { ask = 'g' } } }, 'overlaps' },
+  { { inline = { poll_ms = 1 } }, 'inline.poll_ms' },
+  { { inline = { max_lines = 45 } }, 'inline.max_lines' },
   { { timer = 1 }, 'timer' },
   { { socket = '' }, 'socket' },
   { { default_workspace = '  ' }, 'default_workspace' },

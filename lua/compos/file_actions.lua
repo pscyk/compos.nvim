@@ -188,7 +188,7 @@ function M.explore(s)
             if problem then
               return s:message(problem, true)
             end
-            files.tabedit(target)
+            files.tabedit(target, s)
           end
         end)
       end

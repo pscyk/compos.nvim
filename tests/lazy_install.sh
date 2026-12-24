@@ -16,6 +16,6 @@ export XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="
 dest="$XDG_DATA_HOME/nvim/lazy/compos.nvim"
 mkdir -p "$dest"
 cp -R lua plugin doc lazy.lua "$dest/"
-for mode in minimal opts; do
+for mode in minimal opts keys; do
   nvim --headless -u NONE -i NONE -n -l tests/lazy_install.lua "$mode"
 done

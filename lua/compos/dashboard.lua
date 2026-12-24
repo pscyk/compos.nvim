@@ -104,7 +104,7 @@ function M.edit(s)
       if err then
         return s:message(err, true)
       end
-      files.tabedit(actual)
+      files.tabedit(actual, s)
     end
   end)
 end
@@ -126,7 +126,7 @@ local function open(s, link, valid)
         if err then
           return s:message(err, true)
         end
-        files.tabedit(target)
+        files.tabedit(target, s)
       end)
     end
   elseif not require('compos.tasks').public_link(link.url) then

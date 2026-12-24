@@ -1073,6 +1073,21 @@ function C:connect(target, tab, after)
       return self:message('Workspace not found. Select one or press o for a folder.', true)
     end
     match = match or all[1]
+    local function ready()
+      if after then
+        if self:active() then
+          after()
+        else
+          self.next_action = after
+        end
+      end
+    end
+    -- Named destinations can depend on the target group's actual chat
+    -- list. An unscoped request such as registering the first folder must
+    -- still be usable without a task list or even an existing group.
+    if target and match and after then
+      return self:switch(match, tab, ready)
+    end
     if self.group and match and self.group.id == match.id and not target then
       self.error = nil
       self.group = match
@@ -1080,13 +1095,7 @@ function C:connect(target, tab, after)
     else
       self:switch(match, tab)
     end
-    if after then
-      if self:active() then
-        after()
-      else
-        self.next_action = after
-      end
-    end
+    ready()
   end)
 end
 

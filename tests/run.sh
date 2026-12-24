@@ -7,6 +7,9 @@ run() {
 }
 run tests/config.lua
 run tests/md_keys.lua
+run tests/inline_region.lua
+run tests/inline_view.lua
+run tests/inline.lua
 run tests/rpc.lua
 run tests/view.lua
 run tests/chat_views.lua
@@ -54,6 +57,8 @@ if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/md_workspace.lua
   run tests/research_flow.lua
   run tests/apply.lua
+  run tests/inline_daemon.lua
+  run tests/inline_workspace.lua
 else
   echo 'Integration tests skipped. Set COMPOS_NVIM_SOCKET to a disposable daemon in a temporary directory.'
 fi

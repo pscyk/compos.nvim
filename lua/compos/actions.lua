@@ -171,7 +171,7 @@ local function edit(s)
       if err then
         return s:message(err, true)
       end
-      files.tabedit(path)
+      files.tabedit(path, s)
     end)
   )
 end
@@ -265,7 +265,7 @@ function M.open_md_link(s, link)
           if err then
             return s:message(err, true)
           end
-          files.tabedit(actual)
+          files.tabedit(actual, s)
           if link.line and api.nvim_buf_get_name(0) == actual then
             api.nvim_win_set_cursor(0, { math.min(link.line, api.nvim_buf_line_count(0)), 0 })
             vim.cmd('normal! zvzz')
@@ -2042,7 +2042,7 @@ local function edit_dashboard(s)
       if err then
         return s:message(err, true)
       end
-      files.tabedit(actual)
+      files.tabedit(actual, s)
     end)
   )
 end

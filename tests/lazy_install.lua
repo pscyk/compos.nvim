@@ -25,14 +25,25 @@ assert(not package.loaded.compos and not vim.g.loaded_compos_nvim, 'Compos loade
 local proxies = commands()
 assert(vim.tbl_contains(proxies, 'Compos'), 'Missing lazy.nvim command handlers')
 -- Exercises a real command without starting a workspace or reaching a daemon.
-vim.cmd.ComposClose()
+if arg[1] == 'keys' then
+  vim.keymap.set('n', '<F7>', '<Plug>(ComposInlineLine)')
+  vim.api.nvim_feedkeys(vim.keycode('<F7>'), 'mx', false)
+else
+  vim.cmd.ComposClose()
+end
 assert(vim.g.loaded_compos_nvim and package.loaded.compos, 'Command did not load Compos')
 assert(#api.nvim_get_autocmds({ group = 'ComposNvim' }) > 0, 'Compos setup did not run')
 assert(require('compos.rpc').socket() == (arg[1] == 'opts' and custom or vim.env.COMPOS_NVIM_SOCKET))
 assert(vim.deep_equal(vim.fn.sort(proxies), vim.fn.sort(commands())), 'lazy.lua and plugin commands differ')
 local doc = vim.fn.stdpath('data') .. '/lazy/compos.nvim/doc'
 vim.cmd.helptags(vim.fn.fnameescape(doc))
-for _, tag in ipairs({ 'compos.nvim', 'compos-options', 'compos-markdown', 'compos-commands' }) do
+for _, tag in ipairs({
+  'compos.nvim',
+  'compos-options',
+  'compos-markdown',
+  'compos-inline',
+  'compos-commands',
+}) do
   vim.cmd.help(tag)
   assert(vim.bo.filetype == 'help' and vim.fn.expand('%:t') == 'compos.nvim.txt')
   vim.cmd.helpclose()

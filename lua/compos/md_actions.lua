@@ -129,7 +129,7 @@ local function source_edit(s, doc, item)
     if err then
       return s:message(err, true)
     end
-    files.tabedit(path)
+    files.tabedit(path, s)
     if api.nvim_buf_get_name(0) == path then
       api.nvim_win_set_cursor(0, { math.min(line, api.nvim_buf_line_count(0)), 0 })
       vim.cmd('normal! zvzz')
