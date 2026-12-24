@@ -88,18 +88,11 @@ end, { desc = 'Choose access and connect Google Calendar through Compos' })
 
 -- Ordinary buffers keep all their native keys. The plug targets are also
 -- available for users who prefer to opt in with their own global mappings.
+-- Ex ranges identify whole lines. Old Visual marks can have the same
+-- line numbers, so only the Visual mapping requests exact characters.
 cmd('ComposInline', function(c)
-  local spec = { line1 = c.line1, line2 = c.line2 }
-  if
-    c.range == 2
-    and vim.fn.line("'<") == c.line1
-    and vim.fn.line("'>") == c.line2
-    and vim.fn.visualmode() ~= ''
-  then
-    spec = { visual = vim.fn.visualmode() }
-  end
-  require('compos').inline(c.args, spec)
-end, { range = true, nargs = '*', desc = 'Ask a Compos agent about this line or selection' })
+  require('compos').inline(c.args, { line1 = c.line1, line2 = c.line2 })
+end, { range = true, nargs = '*', desc = 'Ask a Compos agent about the current line or a line range' })
 cmd('ComposReply', function(c)
   local action, question = c.args:match('^%s*(%S*)%s*(.*)$')
   if question ~= '' and action ~= 'follow' then

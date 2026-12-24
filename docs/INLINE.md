@@ -14,6 +14,8 @@ A real Compos agent answers below the selection. Keep typing elsewhere. The repl
 | `:ComposInline` | Current line, with a question prompt |
 | `:12,18ComposInline What is the assumption here?` | Send a question directly about lines 12 through 18 |
 
+Every `:ComposInline` range sends whole lines, including `:'<,'>ComposInline` from Visual mode. To ask about only the selected characters, press **g!** while the selection is active.
+
 The source is the current buffer, including unsaved edits. A blank line is an insertion point. Use a character or line selection of at most 16 KiB. Blockwise selections are unsupported. No text goes to an agent until you submit a prompt or explicitly provide a question to the command.
 
 Files opened outside the dashboard can use the command directly. The client resolves the most specific registered workspace containing the file. Use `:ComposFolder` to register a missing directory. An unnamed draft or a tie asks you to choose a workspace. Compos routes the model, keeps the transcript, and can provide its own context and tools. An inline prompt requests a text answer. Your daemon's existing tool permissions still apply.
@@ -38,7 +40,7 @@ Press **g.** or run `:ComposReply` to see available actions. The same actions wo
 
 Insertion and replacement are single undoable edits. **u** reverses an edit and **:w** saves it. Only a complete answer against unchanged text can be inserted or substituted. Check the result before saving.
 
-When you edit the quoted lines you will see **Source changed**. Choose **follow** to inspect the exact difference. **Enter** includes it in your follow-up, **q** cancels. If Neovim has lost the range, make a new selection. A timeout after sending can leave delivery uncertain. Look for the chat in Agents before sending another request.
+When you edit the quoted lines you will see **Source changed**. Choose **follow** to inspect the exact difference. **Enter** includes it in your follow-up, **q** cancels. If Neovim has lost the range, make a new selection. If a follow-up fails, use `:ComposReply chat` to inspect the original conversation. If delivery of the first message is uncertain, check the workspace’s Agents list before sending again. **Refresh** checks an acknowledged turn after a read failure. It never retries a send.
 
 One inline conversation can be visible in each buffer. Starting another question after completion replaces that preview. Dismissing a turn, unloading a file or quitting Neovim leaves daemon work running. Choose **stop** first to cancel. Reopening a file does not recreate its previous virtual lines.
 
