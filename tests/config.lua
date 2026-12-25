@@ -3,7 +3,8 @@ local api = vim.api
 local defaults = config.resolve()
 assert(defaults.default_workspace == nil and defaults.workspace_tabs)
 assert(defaults.live.graphics and defaults.live.layout == 'halves')
-local live = config.resolve({ live = { graphics = false, executable = '/usr/bin/chromium', layout = 'keep' } })
+local live =
+  config.resolve({ live = { graphics = false, executable = '/usr/bin/chromium', layout = 'keep' } })
 assert(not live.live.graphics and live.live.layout == 'keep')
 assert(defaults.jobs_workspace == 'Job Applications' and defaults.refresh_ms == 4500)
 assert(defaults.inbox and defaults.question_notifications and defaults.markdown.inline_images)
