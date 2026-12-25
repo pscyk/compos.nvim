@@ -218,4 +218,107 @@ end)
 require('compos.actions').on_scroll(s, { [tostring(win)] = { topline = 50 } })
 assert(s.follow, 'unfocused scroll back to bottom should resume follow')
 c.close()
+
+-- Context usage, cost, agent mode, queued indicator, collapsible thought blocks,
+-- and attached-chat filtering.
+local meta_chat = {
+  id = 'chat:telemetry',
+  title = 'Telemetry chat',
+  state = 'working',
+  model = 'gpt-6.2-sol',
+  effort = 'medium',
+  connector = 'jobs-codex',
+  agent_mode = 'plan',
+  queued = 2,
+  context_used = 150000,
+  context_size = 200000,
+  cost = 0.042,
+  turns = 3,
+}
+local attached_chat = {
+  id = 'chat:attached',
+  title = 'Companion chat',
+  state = 'idle',
+  attached = true,
+}
+local bar_win = api.nvim_get_current_win()
+local bar_h = api.nvim_eval_statusline(
+  bar.header({ group = group, chat = meta_chat, chats = { meta_chat } }, 120),
+  { winid = bar_win, maxwidth = 120, use_winbar = true }
+).str
+assert(bar_h:find('2 queued', 1, true), bar_h)
+local bar_f = api.nvim_eval_statusline(
+  bar.footer({ group = group, chat = meta_chat }, 150),
+  { winid = bar_win, maxwidth = 150, use_winbar = false }
+).str
+for _, token in ipairs({ 'CTX 150k/200k', '$0.04', 'plan' }) do
+  assert(bar_f:find(token, 1, true), bar_f)
+end
+
+-- Thought blocks fold in Info and expand by default in Log.
+local thought_parts = {
+  { 'user', 'Explain', false, 0 },
+  { 'thought', 'First reasoning step\nSecond reasoning step', 10 },
+  { 'prose', 'Final answer.', 80 },
+}
+local tf_info = require('compos.view_text').frame(72, 20)
+require('compos.transcript').render(tf_info, { parts = thought_parts }, nil, 'info')
+local info_str = table.concat(tf_info.lines, '\n')
+assert(info_str:find('▸ THOUGHT', 1, true) and not info_str:find('Second reasoning step', 1, true), info_str)
+
+local tf_log = require('compos.view_text').frame(72, 20)
+require('compos.transcript').render(tf_log, { parts = thought_parts }, nil, 'log')
+local log_str = table.concat(tf_log.lines, '\n')
+assert(log_str:find('▾ THOUGHT', 1, true) and log_str:find('Second reasoning step', 1, true), log_str)
+
+-- Attached-chat filter toggle hides attached chats in Agents view.
+local st_state = {
+  tab = 'Agents',
+  filter = '',
+  group = group,
+  tasks = {},
+  files = {},
+  groups = { group },
+  chats = { meta_chat, attached_chat },
+  hide_attached = false,
+}
+state.compute(st_state)
+assert(#st_state.rows == 2 and st_state.attached_hidden == 0)
+st_state.hide_attached = true
+state.compute(st_state)
+assert(#st_state.rows == 1 and st_state.rows[1].id == meta_chat.id and st_state.attached_hidden == 1)
+
+-- Verify new chat RPC helpers build valid Scheme requests and handle attachments.
+local captured = {}
+require('compos.rpc').request = function(expr, cb)
+  captured[#captured + 1] = expr
+  if expr:find('agent-mode-options', 1, true) then
+    cb(nil, { current = 'plan', modes = { { id = 'plan', desc = 'Plan' } } })
+  elseif expr:find('llm-session-dequeue!', 1, true) then
+    cb(nil, { id = meta_chat.id, title = meta_chat.title, text = 'queued prompt', remaining = 0 })
+  else
+    cb(nil, { id = meta_chat.id, title = meta_chat.title, delivery = 'ok', mode = 'plan' })
+  end
+end
+local ok_calls = 0
+local function count_ok(err, data)
+  assert(not err and type(data) == 'table', tostring(err))
+  ok_calls = ok_calls + 1
+end
+chats.send(group.id, meta_chat.id, 'change course', {
+  steer = true,
+  images = { { mime = 'image/png', path = '/tmp/shot.png' } },
+}, count_ok)
+chats.steer_queued(group.id, meta_chat.id, count_ok)
+chats.unqueue(group.id, meta_chat.id, count_ok)
+chats.archive(group.id, meta_chat.id, count_ok)
+chats.compact(group.id, meta_chat.id, count_ok)
+chats.unstick(group.id, meta_chat.id, count_ok)
+chats.reset(group.id, meta_chat.id, count_ok)
+chats.mode_options(group.id, meta_chat.id, count_ok)
+chats.set_mode(group.id, meta_chat.id, 'plan', count_ok)
+assert(ok_calls == 9, 'expected 9 RPC helpers to succeed, got ' .. ok_calls)
+assert(captured[1]:find('chat-send-queued-now!', 1, true) and captured[1]:find('chat-image-show!', 1, true))
+assert(captured[4]:find('buffer-kill!', 1, true) and captured[5]:find('chat-compact!', 1, true))
+assert(captured[6]:find('chat-drop-stale-turn!', 1, true) and captured[7]:find('chat-reset', 1, true))
 print('Chat view tests passed')

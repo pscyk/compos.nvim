@@ -191,7 +191,7 @@ function M.render(f, chat, opened, level)
     -- Archived .chat files end in an empty prompt.
     return prose(f, (chat.text:gsub('\n### You%s*$', '')), true)
   end
-  opened = opened or { results = {}, calls = {}, notice = {} }
+  opened = opened or { results = {}, calls = {}, notice = {}, thought = {} }
   local parts, i, previous = chat.parts, 1
   while i <= #parts do
     local p = parts[i]
@@ -205,6 +205,33 @@ function M.render(f, chat, opened, level)
         i = calls(f, parts, i, opened)
       else
         tool(f, p, opened.results)
+      end
+    elseif kind == 'thought' then
+      local chunks = { body }
+      while parts[i + 1] and parts[i + 1][1] == 'thought' do
+        i = i + 1
+        chunks[#chunks + 1] = parts[i][2]
+      end
+      local full = vim.trim(table.concat(chunks))
+      if full ~= '' then
+        gap(f)
+        local key = tostring(p[3] or first)
+        local toggled = opened.thought and opened.thought[key]
+        local expanded = level == 'log' and toggled ~= false or level ~= 'log' and toggled == true
+        local preview = require('compos.view_text').fit(
+          (full:match('^([^\n]*)') or full):gsub('%s+', ' '),
+          math.max(20, f.width - 14)
+        )
+        local entry = { kind = 'thought', id = key }
+        f:line({
+          { expanded and '▾ ' or '▸ ', 'Muted' },
+          { 'THOUGHT', 'Muted' },
+          not expanded and { '  ' .. preview, 'Dim' } or nil,
+        }, entry)
+        if expanded then
+          f:wrap(full, 'Dim', '  │ ')
+          entry.last = #f.lines
+        end
       end
     elseif kind == 'user' and p[3] then
       gap(f)
@@ -241,7 +268,7 @@ function M.render(f, chat, opened, level)
     end
     -- The original byte offset anchors the same message when a resize
     -- changes the number of rendered rows above it.
-    if kind ~= 'tool' and not (kind == 'user' and p[3]) then
+    if kind ~= 'tool' and kind ~= 'thought' and not (kind == 'user' and p[3]) then
       local offset = (kind == 'user' or kind == 'queued') and p[4] or p[3]
       if type(offset) == 'number' then
         table.insert(f.entries, { kind = 'message', id = offset, line = first, last = #f.lines })

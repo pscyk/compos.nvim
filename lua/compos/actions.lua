@@ -228,9 +228,15 @@ local function toggle_tool(s)
     return false
   end
   s.follow = false
-  s.opened_tools = s.opened_tools or { results = {}, calls = {}, notice = {} }
+  s.opened_tools = s.opened_tools or { results = {}, calls = {}, notice = {}, thought = {} }
   local opened = s.opened_tools
-  if e.kind == 'calls' or e.kind == 'notice' then
+  opened.thought = opened.thought or {}
+  if e.kind == 'thought' then
+    local level = require('compos.chatbar').level(s)
+    local cur = level == 'log' and opened.thought[e.id] ~= false or level ~= 'log' and opened.thought[e.id] == true
+    opened.thought[e.id] = not cur
+    api.nvim_win_set_cursor(s.wins.detail, { e.line, 0 })
+  elseif e.kind == 'calls' or e.kind == 'notice' then
     opened[e.kind][e.id] = not opened[e.kind][e.id]
     api.nvim_win_set_cursor(s.wins.detail, { e.line, 0 })
   elseif opened.results[e.id] then
@@ -1016,7 +1022,8 @@ function M.ask_markdown(s, selection)
   return compose(s, 'markdown', selection)
 end
 
-local function send(s)
+local function send(s, send_opts)
+  send_opts = send_opts or {}
   local d = s.compose
   if not d or not s.group or s.group.id ~= d.gid or s.writing then
     return
@@ -1125,6 +1132,8 @@ local function send(s)
         application = application,
         draft_only = d.kind == 'fill',
         model_choice = not d.id and d.model_choice or nil,
+        steer = send_opts.steer == true,
+        images = d.images,
       }, ack)
     end, function(result)
       -- A draft may have been hidden and reopened while Compos was replying.
@@ -2352,6 +2361,9 @@ function M.maps(s, b, pane)
     map('<C-s>', function()
       send(s)
     end, 'send', { 'n', 'i' })
+    map('<M-s>', function()
+      send(s, { steer = true })
+    end, 'steer running turn', { 'n', 'i' })
     map('<CR>', function()
       send(s)
     end, 'send')
@@ -2557,6 +2569,22 @@ function M.maps(s, b, pane)
       end
       vim.cmd.normal({ args = { vim.v.count1 .. 'E' }, bang = true })
     end, 'open Snacks Explorer from Files')
+    map('.', function()
+      if s.tab ~= 'Agents' then
+        return
+      end
+      s.hide_attached = not s.hide_attached
+      s:render()
+      if s.hide_attached then
+        local n = s.attached_hidden or 0
+        s:message(
+          n > 0 and ('Hiding ' .. n .. ' attached ' .. (n == 1 and 'chat' or 'chats') .. ' (. to show)')
+            or 'No attached chats to hide'
+        )
+      else
+        s:message('Showing all workspace chats')
+      end
+    end, 'toggle attached chats in Agents')
   end
   map('/', function()
     ask(s, 'Filter:', function(v)
@@ -2929,4 +2957,247 @@ function M.view_maps(s, b, pane)
   vim.b[b].compos_context = context
   vim.b[b].compos_context_keys = keys
 end
+
+local function live_chat(s)
+  if not need_group(s) then
+    return
+  end
+  if not s.online then
+    s:message('Reconnect to Compos first.', true)
+    return
+  end
+  if s.writing then
+    s:message('Another action is pending. Wait for its reply.', true)
+    return
+  end
+  local c = s.chat
+  if not c or c.state == 'archived' or vim.startswith(c.id or '', 'archive:') then
+    s:message('Select a live chat first.', true)
+    return
+  end
+  return c
+end
+
+function M.steer(s, text)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local msg = vim.trim(text or '')
+  local gid, cid = s.group.id, c.id
+  if msg ~= '' then
+    return s:write(function(cb)
+      chats.send(gid, cid, msg, { steer = true }, cb)
+    end, function(res)
+      s.follow = true
+      s.notice = (res.delivery == 'steered' and 'Steered running turn' or ('Message ' .. (res.delivery or 'queued-next')))
+        .. ' · '
+        .. (res.title or cid)
+      s:refresh(true)
+    end)
+  end
+  if type(c.queued) == 'number' and c.queued > 0 then
+    return s:write(function(cb)
+      chats.steer_queued(gid, cid, cb)
+    end, function(res)
+      s.notice = (res.delivery == 'steered' and 'Steered oldest queued message' or 'Queued next')
+        .. ' · '
+        .. (res.title or cid)
+      s:refresh(true)
+    end)
+  end
+  if not s.composing then
+    compose(s, 'ask')
+  end
+  s:message('Write a steer message and press Alt+s (or run :ComposSteer <msg>).')
+end
+
+function M.unqueue(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  s:write(function(cb)
+    chats.unqueue(gid, cid, cb)
+  end, function(res)
+    local text = type(res.text) == 'string' and res.text or ''
+    if not s.composing then
+      compose(s, 'ask')
+    end
+    if s.composing and s.buffers.composer and api.nvim_buf_is_valid(s.buffers.composer) and text ~= '' then
+      local lines = vim.split(text, '\n', { plain = true })
+      api.nvim_buf_set_lines(s.buffers.composer, 0, -1, false, lines)
+      if layout.valid(s, 'composer') then
+        api.nvim_win_set_cursor(s.wins.composer, { #lines, #lines[#lines] })
+      end
+    end
+    s.notice = 'Unqueued message back into composer'
+    s:refresh(true)
+  end)
+end
+
+function M.archive(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid, title = s.group.id, c.id, c.title or c.id
+  confirm(s, 'Archive chat "' .. title .. '"? (stops runtime and keeps archive)', function()
+    if s.composing and s.compose and s.compose.id == cid then
+      s:hide_compose()
+    end
+    s:write(function(cb)
+      chats.archive(gid, cid, cb)
+    end, function()
+      if s.active_chat_id == cid then
+        s.active_chat_id = nil
+      end
+      s.notice = 'Archived · ' .. title
+      s:refresh(true)
+    end)
+  end)
+end
+
+function M.compact(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid, title = s.group.id, c.id, c.title or c.id
+  s:write(function(cb)
+    chats.compact(gid, cid, cb)
+  end, function(res)
+    s.notice = (res.delivery == 'done' and 'Compacted · ' or 'Compacting in background · ') .. title
+    s:refresh(true)
+  end)
+end
+
+function M.unstick(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid, title = s.group.id, c.id, c.title or c.id
+  s:write(function(cb)
+    chats.unstick(gid, cid, cb)
+  end, function()
+    s.notice = 'Cleared stuck turn · ' .. title
+    s:refresh(true)
+  end)
+end
+
+function M.reset(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid, title = s.group.id, c.id, c.title or c.id
+  confirm(s, 'Reset chat "' .. title .. '"? (saves archive before clearing)', function()
+    s:write(function(cb)
+      chats.reset(gid, cid, cb)
+    end, function()
+      s.opened_tools = nil
+      s.follow = true
+      s.notice = 'Chat reset (archive saved) · ' .. title
+      s:refresh(true)
+    end)
+  end)
+end
+
+function M.pick_mode(s, mode)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  local function apply(choice)
+    s:write(function(cb)
+      chats.set_mode(gid, cid, choice, cb)
+    end, function(res)
+      s.notice = 'Session mode: ' .. (res.mode or choice)
+      s:refresh(true)
+    end)
+  end
+  local want = vim.trim(mode or '')
+  if want ~= '' then
+    return apply(want)
+  end
+  chats.mode_options(
+    gid,
+    cid,
+    scoped(s, function(err, data)
+      if err then
+        return s:message(err, true)
+      end
+      local modes = type(data.modes) == 'table' and data.modes or {}
+      if #modes == 0 then
+        return s:message('This backend has no selectable session modes.')
+      end
+      local cur = data.current or ''
+      vim.ui.select(
+        modes,
+        {
+          prompt = 'Session mode' .. (cur ~= '' and (' (now ' .. cur .. ')') or ''),
+          format_item = function(item)
+            local mark = item.id == cur and '● ' or '  '
+            local desc = type(item.desc) == 'string' and item.desc ~= '' and ('  — ' .. item.desc) or ''
+            return mark .. item.id .. desc
+          end,
+        },
+        scoped(s, function(pick)
+          if pick and pick.id then
+            apply(pick.id)
+          end
+        end)
+      )
+    end)
+  )
+end
+
+local image_mimes = {
+  png = 'image/png',
+  jpg = 'image/jpeg',
+  jpeg = 'image/jpeg',
+  gif = 'image/gif',
+  webp = 'image/webp',
+}
+
+function M.attach_image(s, path)
+  if not need_group(s) then
+    return
+  end
+  local raw = vim.trim(path or '')
+  if raw == '' then
+    return ask(s, 'Image path', function(p)
+      M.attach_image(s, p)
+    end)
+  end
+  local expanded = vim.fn.expand(raw)
+  local abs = vim.uv.fs_realpath(expanded)
+  local st = abs and vim.uv.fs_stat(abs)
+  if not abs or not st or st.type ~= 'file' then
+    return s:message('Image file not found: ' .. raw, true)
+  end
+  local ext = (abs:match('%.([^./\\]+)$') or ''):lower()
+  local mime = image_mimes[ext]
+  if not mime then
+    return s:message('Supported image formats: png, jpg, jpeg, gif, webp.', true)
+  end
+  if not s.composing then
+    if s.chat and s.chat.state ~= 'archived' and not vim.startswith(s.chat.id or '', 'archive:') then
+      compose(s, 'ask')
+    else
+      compose(s, 'new')
+    end
+  end
+  if not s.compose then
+    return
+  end
+  s.compose.images = s.compose.images or {}
+  s.compose.images[#s.compose.images + 1] = { mime = mime, path = abs }
+  layout.status(s, 'composer')
+  s:message('Attached image (' .. #s.compose.images .. ') · ' .. vim.fn.fnamemodify(abs, ':t'))
+end
+
 return M

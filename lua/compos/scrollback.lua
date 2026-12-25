@@ -64,7 +64,7 @@ function M.live(cursor)
             (finish out bs edge #f)
             (let* ((x (car bs)) (a (car x)) (z (cadr x)) (k (nth 2 x))
                    (tool (equal? k "tool"))
-                   (say (member k '("user" "queued" "prose" "meta" "plan" "question"
+                   (say (member k '("user" "queued" "prose" "thought" "meta" "plan" "question"
                                     "filed-question" "status" "eval")))
                    (user (member k '("user" "queued")))
                    (saved (and user (> (length x) 3) (string? (nth 3 x)) (nth 3 x)))

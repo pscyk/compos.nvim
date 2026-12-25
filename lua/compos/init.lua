@@ -304,6 +304,62 @@ function M.model(query)
   require('compos.actions').pick_model(session, query)
 end
 
+function M.steer(text)
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').steer(session, text)
+end
+
+function M.unqueue()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').unqueue(session)
+end
+
+function M.archive()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').archive(session)
+end
+
+function M.compact()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').compact(session)
+end
+
+function M.unstick()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').unstick(session)
+end
+
+function M.reset()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').reset(session)
+end
+
+function M.mode(mode)
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').pick_mode(session, mode)
+end
+
+function M.attach(path)
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').attach_image(session, path)
+end
+
 function M.jobs()
   M.open(client().config.jobs_workspace, 'Pending')
 end
