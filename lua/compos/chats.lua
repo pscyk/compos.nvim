@@ -25,11 +25,11 @@ local identity = [[
         (string-append "draft:" (or (cadr (car (buffer-read-many (list b) '(id) '()))) b)))))
   (members (chat-list (list 'groups (list g))))
   (lookup (lambda (id)
-    (let ((matches (if (string-prefix? "chat:" id)
-                       (chat-list (list 'chat-ids (list id)))
-                       (filter (lambda (b) (equal? id (id-of b))) members))))
-      (when (> (length matches) 1) (error "Duplicate chat ID. Check Compos first."))
-      (and (pair? matches) (equal? id (id-of (car matches))) (car matches)))))
+    (let ((ms (if (string-prefix? "chat:" id)
+                  (chat-list (list 'chat-ids (list id)))
+                  (filter (lambda (b) (equal? id (id-of b))) members))))
+      (when (> (length ms) 1) (error "Duplicate chat ID. Check Compos first."))
+      (and (pair? ms) (equal? id (id-of (car ms))) (car ms)))))
 ]]
 
 local links = [[
@@ -43,36 +43,49 @@ local links = [[
 local rows = links
   .. [[
   (describe (lambda (b)
-    (let* ((id (id-of b)) (s (agent-slug-of b))
-           (runtime (and s (agent-status s))) (info (chat-state b))
-           (state (cond ((eq? runtime 'dead) 'stopped)
-                        ((eq? runtime 'needs_attention) 'blocked)
-                        ((member runtime '(starting running)) 'working)
-                        ((and (eq? runtime 'idle) (eq? (plist-get info 'state) 'working)) 'idle)
-                        (else (plist-get info 'state)))))
+    (let* ((id (id-of b)) (s (agent-slug-of b)) (pg plist-get) (bp boundp)
+           (lv (lambda (k) (buffer-local-value k b)))
+           (rt (and s (agent-status s))) (info (chat-state b))
+           (u (lv 'chat-usage)) (ctx (and u (pg u 'context)))
+           (sp (and (bp 'chat-spend) (chat-spend b)))
+           (rel (and (bp 'buffer-relation) buffer-relation))
+           (st (cond ((eq? rt 'dead) 'stopped)
+                     ((eq? rt 'needs_attention) 'blocked)
+                     ((member rt '(starting running)) 'working)
+                     ((and (eq? rt 'idle) (eq? (pg info 'state) 'working)) 'idle)
+                     (else (pg info 'state)))))
       (list 'id id 'group g 'title (or (chat-title-of b) b)
-            'state (symbol->string state) 'kind (plist-get info 'kind) 'message (plist-get info 'msg)
+            'state (symbol->string st) 'kind (pg info 'kind) 'message (pg info 'msg)
             'needs_start (not s)
-            'attention (eq? runtime 'needs_attention)
-            'permission (and (eq? runtime 'needs_attention) (]]
+            'attention (eq? rt 'needs_attention)
+            'permission (and (eq? rt 'needs_attention) (]]
   .. require('compos.permissions').snapshot
   .. [[ b))
-            'live_question (and (eq? runtime 'needs_attention) (]]
+            'live_question (and (eq? rt 'needs_attention) (]]
   .. require('compos.live_questions').snapshot
   .. [[ b))
-            'can_resume (and (memq runtime '(idle api))
-                             (not (buffer-local-value 'chat-turn-active b))
+            'can_resume (and (memq rt '(idle api))
+                             (not (lv 'chat-turn-active))
                              (equal? s (chat-runtime-slug b)))
             'parent (and s (stable (subagent-parent s)))
             'children (if s (map stable (subagent-children s)) '())
-            'connector (buffer-local-value 'agent-connector b)
-            'model (buffer-local-value 'agent-model b)
-            'effort (buffer-local-value 'agent-effort b)
-            'companion (and (boundp 'buffer-relation) (buffer-relation b 'companion))
-            'linked (and (boundp 'buffer-relation) (buffer-relation b 'linked))
+            'connector (lv 'agent-connector)
+            'model (lv 'agent-model)
+            'effort (lv 'agent-effort)
+            'agent_mode (lv 'agent-mode)
+            'queued (length (or (lv 'chat-queued) '()))
+            'attached (and (bp 'chat-attached?) (chat-attached? b) #t)
+            'starred (and (bp 'chat-starred?) (chat-starred? b) #t)
+            'tools_stale (and (bp 'chat-tools-stale?) (chat-tools-stale? b) #t)
+            'cost (if (pair? sp) (car sp) (lv 'chat-cost))
+            'cost_est (and (pair? sp) (cadr sp) #t)
+            'context_used (and ctx (pg ctx 'used))
+            'context_size (and ctx (pg ctx 'size))
+            'companion (and rel (rel b 'companion))
+            'linked (and rel (rel b 'linked))
             'task_id (or (task-id id)
-                         (let ((key (buffer-local-value 'nvim-task-id b)))
-                           (and key (find (lambda (t) (equal? key (plist-get t 'id))) tasks) key)))))))
+                         (let ((key (lv 'nvim-task-id)))
+                           (and key (find (lambda (t) (equal? key (pg t 'id))) tasks) key)))))))
 ]]
 
 local function normalize(row)
@@ -242,7 +255,7 @@ local ack = [[
 -- Keep the group's normal context, routing, attribution and delivery queue.
 -- Only prompts and assignments opt into Recall. Never look up a task answer.
 local scoped_send = [[
-  (deliver (lambda (b slug raw &optional recall?)
+  (deliver (lambda (b slug raw &optional recall? imgs)
     (unless (and (equal? g (buffer-group b)) (equal? b (agent-buf slug)))
       (error "Chat owner changed before delivery"))
     (agent-note-turn-source! b slug raw)
@@ -252,11 +265,19 @@ local scoped_send = [[
                             (agent-seed-transcript b) "\n\nNew message:\n") ""))
            (context (agent-chat-context-once b seed))
            (recipe (and recall? (boundp 'recall-note)
-                        (ignore-errors (lambda () (recall-note b raw))))))
+                        (ignore-errors (lambda () (recall-note b raw)))))
+           (attachments (or imgs '())))
       (when seed (buffer-set-local! b 'agent-seed-context #f))
       (unless (agent-wake-source raw) (buffer-set-local! b 'chat-auto-continue-count 0))
-      (llm-session-send! slug
-        (string-append prefix context (if (string? recipe) recipe "") raw) raw '()))))
+      (for-each (lambda (im)
+                  (when (boundp 'chat-image-show!) (chat-image-show! b (cadr im) (car im))))
+                attachments)
+      (let ((img-note (apply string-append
+                        (map (lambda (im) (string-append "\n[attached image " (cadr im) "]"))
+                             attachments))))
+        (llm-session-send! slug
+          (string-append prefix context (if (string? recipe) recipe "") raw img-note)
+          raw attachments)))))
 ]]
 
 -- Question replies use the same scoped delivery path after explicit consent.
@@ -302,14 +323,35 @@ local function task_send(id, opts, body)
       ]] .. body .. ')'
 end
 
-local function send_body(direct, explicit_model)
-  local submit = '(deliver b active (or (skill-expand-input text) text) #t)'
+local function images_expr(images)
+  if type(images) ~= 'table' or #images == 0 then
+    return "'()"
+  end
+  local items = {}
+  for _, img in ipairs(images) do
+    if type(img) ~= 'table' or type(img.mime) ~= 'string' or type(img.path) ~= 'string' then
+      return nil, 'Invalid image attachment'
+    end
+    items[#items + 1] = '(list ' .. str(img.mime) .. ' ' .. str(img.path) .. ')'
+  end
+  return '(list ' .. table.concat(items, ' ') .. ')'
+end
+
+local function send_body(direct, explicit_model, steer, imgs)
+  local submit = '(deliver b active expanded #t ' .. (imgs or "'()") .. ')'
   if direct then
     submit = '(bf-apply-start! t b request-key (lambda () ' .. submit .. '))'
   end
   -- Optional policy belongs to the local daemon. Respect a selected model.
   local route = explicit_model and ''
     or "(when (and (not task-reply) (boundp 'compos-nvim-route-draft!)) (compos-nvim-route-draft! b text))"
+  local after_queue = steer
+      and [[(when (eq? result 'queued)
+               (when (boundp 'agent-echo-queued!) (agent-echo-queued! active expanded))
+               (set! result (if (and (boundp 'chat-send-queued-now!) (chat-send-queued-now! b expanded))
+                                'steered 'queued-next)))]]
+    or [[(when (and (eq? result 'queued) (boundp 'agent-echo-queued!))
+           (agent-echo-queued! active expanded))]]
   return [[
   (when (or (not (equal? "" (chat-input-text b))) (pair? (buffer-local-value 'chat-pending-images b)))
     (error "This chat has an unsent Compos draft. Finish it there first."))
@@ -328,9 +370,11 @@ local function send_body(direct, explicit_model)
            (active (if (and (not task-reply) (eq? (agent-status s) 'dead)) (agent-revive! s) s)))
       (check-owner b active)
       (unless (equal? g (buffer-group b)) (error "Chat moved to another workspace"))
-      (let* ((result (with-current-buffer b
-                      (lambda () ]] .. submit .. [[)))
+      (let* ((expanded (or (skill-expand-input text) text))
+             (result (with-current-buffer b
+                       (lambda () ]] .. submit .. [[)))
              (now (or (chat-buffer id) b)))
+        ]] .. after_queue .. [[
         (ack now (symbol->string result)))))
 ]]
 end
@@ -392,11 +436,15 @@ function M.send(gid, id, text, opts, cb)
   then
     return cb('Invalid application identity.')
   end
+  local imgs, img_err = images_expr(opts.images)
+  if img_err then
+    return cb(img_err)
+  end
   local model_setup, explicit_model = '', false
   if not id then
     model_setup, explicit_model = new_chat_model_expr(opts.model_choice)
   end
-  local send = send_body(opts.application, explicit_model)
+  local send = send_body(opts.application, explicit_model, opts.steer == true, imgs)
   local expr = '(let* ('
     .. ack
     .. owner_check
@@ -706,6 +754,314 @@ function M.assign(gid, task_id, expected_state, cb)
                 (deliver b (chat-ensure-runtime! b) (string-append "[agent] " brief) #t))))
             (append (ack b "assigned") (list 'task_id id)))))))]]
   return rpc.request(compact(group(gid, tasks.task_expr(task_id, expected_state, expr))), response(cb))
+end
+
+-- Steer the oldest queued message into a running turn when no new text is provided.
+function M.steer_queued(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select an active chat first.')
+  end
+  local expr = lookup(id, [[
+    (let* (]] .. owner_check .. [[ (s (agent-slug-of b)) (q (or (buffer-local-value 'chat-queued b) '())))
+      (check-owner b s)
+      (unless (and s (pair? q)) (error "No queued messages to steer."))
+      (unless (boundp 'chat-send-queued-now!) (error "Steering is unavailable in this Compos version."))
+      (let ((ok (chat-send-queued-now! b (car q))))
+        (list 'id (id-of b) 'title (or (chat-title-of b) b)
+              'delivery (if ok "steered" "queued-next")))) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Pop the newest queued prompt from the daemon queue so Neovim can edit it.
+function M.unqueue(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat first.')
+  end
+  local expr = lookup(id, [[
+    (let* (]] .. owner_check .. [[ (s (agent-slug-of b))
+           (q (or (buffer-local-value 'chat-queued b) '())))
+      (check-owner b s)
+      (when (null? q) (error "No queued messages in this chat."))
+      (let* ((rev (reverse q)) (text (car rev)) (rest (reverse (cdr rev)))
+             (removed (if (and s (not (eq? (agent-status s) 'dead)))
+                          (llm-session-dequeue! s text)
+                          #t)))
+        (unless removed (error "That message was already committed as steering."))
+        (when (boundp 'chat-queued-set!) (chat-queued-set! b rest))
+        (list 'id (id-of b) 'title (or (chat-title-of b) b) 'text text 'remaining (length rest)))) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Archive a live chat: stop its runtime, save its .chat file, and close the buffer.
+function M.archive(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('This chat is already archived.')
+  end
+  local expr = lookup(id, [[
+    (let* (]] .. owner_check .. [[ (s (agent-slug-of b)) (title (or (chat-title-of b) b))
+           (here (and (boundp 'active-window) (active-window))))
+      (check-owner b s)
+      (when (and s (not (eq? (agent-status s) 'dead)))
+        (llm-session-close! s))
+      (when (boundp 'chat-log-save!) (ignore-errors (lambda () (chat-log-save! b))))
+      (buffer-kill! b)
+      (when (and here (boundp 'window-exists?) (window-exists? here)) (select-window! here))
+      (list 'id ]] .. str(id) .. [[ 'title title 'delivery "archived")) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Compact an idle live chat's earlier turns into a summary.
+function M.compact(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat to compact.')
+  end
+  local expr = lookup(id, [[
+    (let* (]] .. owner_check .. [[ (s (agent-slug-of b)))
+      (check-owner b s)
+      (unless (boundp 'chat-compact!) (error "Compaction is unavailable in this Compos version."))
+      (when (and s (member (agent-status s) '(running starting)))
+        (error "Stop or wait for the current turn before compacting."))
+      (let* ((all (chat-model-record b))
+             (keep (if (boundp 'chat-compact-keep-count) (chat-compact-keep-count all) 8)))
+        (when (<= (length all) keep)
+          (error "Chat is too short to compact yet."))
+        (let ((res (chat-compact! b s)))
+          (list 'id (id-of b) 'title (or (chat-title-of b) b)
+                'delivery (if (symbol? res) (symbol->string res) "pending"))))) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Clear a stale chat-turn-active flag when no live turn is running.
+function M.unstick(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat first.')
+  end
+  local expr = lookup(id, [[
+    (let* (]] .. owner_check .. [[ (s (agent-slug-of b)))
+      (check-owner b s)
+      (unless (buffer-local-value 'chat-turn-active b)
+        (error "No turn is stuck in this chat."))
+      (when (and (boundp 'chat-live-runtime?) (chat-live-runtime? b)
+                 (boundp 'chat-turn-stale?) (not (chat-turn-stale? b)))
+        (error "This turn is live; stop it with x instead."))
+      (unless (boundp 'chat-drop-stale-turn!)
+        (error "Unstick is unavailable in this Compos version."))
+      (chat-drop-stale-turn! b)
+      (list 'id (id-of b) 'title (or (chat-title-of b) b) 'delivery "unstuck")) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Save the current chat archive and clear its transcript to start fresh.
+function M.reset(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat to reset.')
+  end
+  local expr = lookup(id, [[
+    (let* (]] .. owner_check .. [[ (s (agent-slug-of b)) (title (or (chat-title-of b) b))
+           (here (and (boundp 'active-window) (active-window))))
+      (check-owner b s)
+      (unless (boundp 'chat-reset) (error "Chat reset is unavailable in this Compos version."))
+      (with-current-buffer b (lambda () (chat-reset)))
+      (when (and here (boundp 'window-exists?) (window-exists? here)) (select-window! here))
+      (list 'id (id-of b) 'title title 'delivery "reset")) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Read available backend session modes (e.g. plan, acceptEdits) for a live chat.
+function M.mode_options(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat first.')
+  end
+  local expr = lookup(id, [[
+    (let* ((opts (if (boundp 'agent-mode-options)
+                     (or (ignore-errors (lambda () (agent-mode-options b))) '()) '()))
+           (cur (or (buffer-local-value 'agent-mode b) "")))
+      (list 'current cur
+            'modes (map (lambda (m) (list 'id (car m) 'desc (or (cadr m) ""))) opts))) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Switch the backend session mode for a live chat.
+function M.set_mode(gid, id, mode, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat first.')
+  end
+  if type(mode) ~= 'string' or vim.trim(mode) == '' then
+    return cb('Choose a mode first.')
+  end
+  local expr = lookup(id, [[
+    (begin
+      (unless (boundp 'agent-mode-set!) (error "Session modes are unavailable in this Compos version."))
+      (unless (agent-mode-set! b ]] .. str(mode) .. [[)
+        (error "The backend refused that mode."))
+      (list 'id (id-of b) 'title (or (chat-title-of b) b) 'mode ]] .. str(mode) .. [[)) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Rename a live chat, or ask the model to title it when title is blank.
+function M.retitle(gid, id, title, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat to retitle.')
+  end
+  local clean = vim.trim((title or ''):gsub('[%c]', ' '))
+  if vim.startswith(clean, 'chat:') then
+    return cb('Chat titles cannot start with chat:')
+  end
+  local body = clean == ''
+      and [[
+        (unless (boundp 'chat-summary-refresh!) (error "Auto-retitling is unavailable in this Compos version."))
+        (chat-summary-refresh! b #t)
+        (list 'id (id-of b) 'title (or (chat-title-of b) b) 'delivery "asking-model")]]
+    or [[
+        (let ((next (or (chat-title b ]] .. str(clean) .. [[) b)))
+          (list 'id (id-of next) 'title (or (chat-title-of next) next) 'delivery "renamed"))]]
+  return rpc.request(compact(group(gid, lookup(id, '(begin ' .. body .. ')'))), response(cb))
+end
+
+-- Move a live chat's working directory and reconnect its runtime there.
+function M.set_cwd(gid, id, dir, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat first.')
+  end
+  if type(dir) ~= 'string' or vim.trim(dir) == '' then
+    return cb('Choose a directory first.')
+  end
+  local expr = lookup(id, [[
+    (begin
+      (unless (boundp 'chat-cwd-move!) (error "Chat cwd switching is unavailable in this Compos version."))
+      (let* ((r (chat-cwd-move! b ]] .. str(dir) .. [[))
+             (st (car r)) (dest (cadr r))
+             (note (if (boundp 'chat-cwd-note) (chat-cwd-note st dest) dest)))
+        (when (memq st '(not-a-chat no-such-directory)) (error note))
+        (list 'id (id-of b) 'status (symbol->string st) 'dir dest 'note note))) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Repair orphaned tool calls/results in a live chat's wire record.
+function M.heal(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat to heal.')
+  end
+  local expr = lookup(id, [[
+    (begin
+      (unless (boundp 'chat-heal!) (error "Chat healing is unavailable in this Compos version."))
+      (let ((n (chat-heal! b)))
+        (list 'id (id-of b) 'title (or (chat-title-of b) b) 'dropped n))) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Adopt the editor's live MCP/tool surface in this chat (replaces frozen list).
+function M.refresh_tools(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat first.')
+  end
+  local expr = lookup(id, [[
+    (begin
+      (unless (boundp 'chat-adopt-live-tools!) (error "Tool refresh is unavailable in this Compos version."))
+      (let ((n (chat-adopt-live-tools! b)))
+        (list 'id (id-of b) 'title (or (chat-title-of b) b) 'count n))) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Stop a chat's live runtime while keeping its buffer and transcript intact.
+function M.kill_runtime(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat first.')
+  end
+  local expr = lookup(id, [[
+    (let* (]] .. owner_check .. [[ (s (agent-slug-of b)))
+      (check-owner b s)
+      (unless (and s (not (eq? (agent-status s) 'dead)))
+        (error "This chat runtime is already stopped."))
+      (llm-session-close! s)
+      (list 'id (id-of b) 'title (or (chat-title-of b) b) 'delivery "stopped")) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Toggle star on a live chat (starred chats sort first in Agents).
+function M.toggle_star(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat to star or unstar.')
+  end
+  local expr = lookup(id, [[
+    (begin
+      (unless (and (boundp 'chat-starred?) (boundp 'chat-star-set!))
+        (error "Chat starring is unavailable in this Compos version."))
+      (let ((next (not (chat-starred? b))))
+        (chat-star-set! b next)
+        (list 'id (id-of b) 'title (or (chat-title-of b) b) 'starred next))) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Full token, cache hit-rate, context window, and cost breakdown (Compos C-c $).
+function M.usage(gid, id, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat to inspect usage.')
+  end
+  local expr = lookup(id, [[
+    (let* ((tot (if (boundp 'chat-usage-total) (chat-usage-total b) '()))
+           (last (if (boundp 'chat-last-usage) (chat-last-usage b) #f))
+           (ctx (if (boundp 'chat-context-tokens) (chat-context-tokens b) #f))
+           (sp (if (boundp 'chat-spend) (chat-spend b) #f))
+           (hit (and (boundp 'chat-hit-rate) (chat-hit-rate tot)))
+           (pm (and (boundp 'chat-permission-mode) (chat-permission-mode b))))
+      (list 'id (id-of b) 'title (or (chat-title-of b) b)
+            'connector (or (buffer-local-value 'agent-connector b) "")
+            'model (or (buffer-local-value 'agent-model b) "")
+            'effort (or (buffer-local-value 'agent-effort b) "")
+            'agent_mode (or (buffer-local-value 'agent-mode b) "")
+            'perm_mode (if (symbol? pm) (symbol->string pm) "")
+            'turns (chat-turn-count b)
+            'tools_stale (and (boundp 'chat-tools-stale?) (chat-tools-stale? b) #t)
+            'input (or (plist-get tot 'input) 0)
+            'output (or (plist-get tot 'output) 0)
+            'cache_read (or (plist-get tot 'cache-read) 0)
+            'cache_write (or (plist-get tot 'cache-write) 0)
+            'hit_rate (or hit "")
+            'last_input (or (and last (plist-get last 'input)) 0)
+            'last_output (or (and last (plist-get last 'output)) 0)
+            'context_used (and ctx (plist-get ctx 'used))
+            'context_size (and ctx (plist-get ctx 'size))
+            'cost (if (pair? sp) (car sp) (buffer-local-value 'chat-cost b))
+            'cost_est (and (pair? sp) (cadr sp) #t))) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- Cycle or set the per-chat permission stance (approve / auto / ask).
+function M.set_perm_mode(gid, id, mode, cb)
+  if type(id) ~= 'string' or vim.startswith(id, 'archive:') then
+    return cb('Select a live chat first.')
+  end
+  local want = type(mode) == 'string' and vim.trim(mode):lower() or ''
+  if want ~= '' and not vim.tbl_contains({ 'approve', 'auto', 'ask' }, want) then
+    return cb('Use approve, auto, or ask.')
+  end
+  local next_expr = want ~= '' and ("'" .. want)
+    or [[(let ((m (chat-permission-mode b)))
+           (cond ((equal? m 'approve) 'auto)
+                 ((equal? m 'auto) 'ask)
+                 (else 'approve)))]]
+  local expr = lookup(id, [[
+    (begin
+      (unless (and (boundp 'chat-permission-mode) (boundp 'chat-permission-mode-set!))
+        (error "Permission mode switching is unavailable in this Compos version."))
+      (let* ((next ]] .. next_expr .. [[)
+             (note (if (boundp 'chat-permission-mode-note) (chat-permission-mode-note next) "")))
+        (chat-permission-mode-set! b next)
+        (list 'id (id-of b) 'mode (symbol->string next) 'note note))) ]])
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+-- List discoverable Compos skills for /skill insertion in the composer.
+function M.skills(gid, cb)
+  local expr = [[
+    (let ((xs (if (boundp 'skills) (or (ignore-errors (lambda () (skills))) '()) '())))
+      (list 'skills
+            (map (lambda (s)
+                   (list 'name (if (pair? s) (car s) s)
+                         'desc (if (and (pair? s) (pair? (cdr s)) (string? (cadr s))) (cadr s) "")))
+                 xs))) ]]
+  return rpc.request(compact(group(gid, expr)), response(cb))
 end
 
 return M

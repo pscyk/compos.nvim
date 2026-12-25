@@ -69,8 +69,12 @@ function M.header(s, width)
   local switcher = width >= 52 and chat_index(s) or ''
   local switcher_w = text.width(switcher)
   local status = text.clean(c.state)
+  local queued = type(c.queued) == 'number' and c.queued > 0 and (' · ' .. c.queued .. ' queued') or ''
   local turns = c.turns and (' · ' .. c.turns .. (c.turns == 1 and ' turn' or ' turns')) or ''
   local budget = room - pin_w - zoom_w - switcher_w
+  if budget < #status + text.width(turns) + text.width(queued) + 16 then
+    queued = ''
+  end
   if budget < #status + text.width(turns) + 16 then
     turns = ''
   end
@@ -78,7 +82,7 @@ function M.header(s, width)
     status = ''
   end
   local ink = (status == 'blocked' or status == 'failed') and '%#ComposBarAlert#' or key
-  local name = text.fit(title(c), math.max(0, budget - text.width(turns) - #status - 5))
+  local name = text.fit(title(c), math.max(0, budget - text.width(turns) - text.width(queued) - #status - 5))
   local line = {
     value,
     ' ',
@@ -87,6 +91,7 @@ function M.header(s, width)
     dim,
     literal(switcher),
     turns,
+    queued ~= '' and (key .. queued .. dim) or '',
     '%=',
     ink,
     literal(status),
@@ -115,6 +120,38 @@ local function size(bytes)
   return ('%.1f MB'):format(bytes / 1048576)
 end
 
+local function short_tokens(n)
+  if n >= 1000000 then
+    local whole = math.floor(n / 1000000)
+    local frac = math.floor((n % 1000000) / 100000)
+    return frac == 0 and (whole .. 'M') or (whole .. '.' .. frac .. 'M')
+  end
+  if n >= 1000 then
+    return math.floor((n + 500) / 1000) .. 'k'
+  end
+  return tostring(math.floor(n))
+end
+
+local function context_field(c)
+  local used = type(c.context_used) == 'number' and c.context_used > 0 and c.context_used or nil
+  if not used then
+    return nil, nil
+  end
+  local cap = type(c.context_size) == 'number' and c.context_size > 0 and c.context_size or nil
+  local warn = cap and (used / cap) >= 0.7
+  local label = cap and (short_tokens(used) .. '/' .. short_tokens(cap)) or short_tokens(used)
+  return label, warn and '%#ComposBarAlert#' or value
+end
+
+local function cost_field(c)
+  local v = type(c.cost) == 'number' and c.cost > 0 and c.cost or nil
+  if not v then
+    return nil
+  end
+  local prefix = c.cost_est and '~$' or '$'
+  return v < 0.01 and (prefix .. ('%.4f'):format(v)) or (prefix .. ('%.2f'):format(v))
+end
+
 function M.footer(s, width)
   local c = s.chat
   local model = text.clean(c.model or (c.default_model and c.default_model .. ' (default)') or 'unreported')
@@ -135,6 +172,11 @@ function M.footer(s, width)
   local llm = field('LLM ', model) or field('', text.fit(model, math.max(0, remaining - 1)))
   local connector = field('LANE ', lane, key) or field('', lane, key)
   local effort = field('', c.effort)
+  local agent_mode = field('', c.agent_mode, key)
+  local ctx_text, ctx_color = context_field(c)
+  local ctx = ctx_text and field('CTX ', ctx_text, ctx_color) or nil
+  local cost = field('', cost_field(c), dim)
+  local stale = c.tools_stale and field('', 'tools!', '%#ComposBarAlert#') or nil
   local position
   if remaining >= 12 then
     position = dim .. 'L%l:C%v %P '
@@ -154,7 +196,11 @@ function M.footer(s, width)
     cwd or '',
     llm or '',
     effort or '',
+    agent_mode or '',
     connector or '',
+    ctx or '',
+    cost or '',
+    stale or '',
     value,
     '%=',
     bytes or '',

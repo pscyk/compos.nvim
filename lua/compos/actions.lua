@@ -97,7 +97,7 @@ local function move(s, pane, delta, edge)
 end
 
 function M.on_cursor(s, pane)
-  if s.rendering or s.sizing or not s:active() or s.wins[pane] ~= api.nvim_get_current_win() then
+  if s.rendering or s.drawing or s.sizing or not s:active() or s.wins[pane] ~= api.nvim_get_current_win() then
     return
   end
   if explore.surface(s, pane) then
@@ -108,9 +108,13 @@ function M.on_cursor(s, pane)
     return require('compos.md_display').update(s, doc)
   end
   if pane == 'detail' then
-    local last = api.nvim_buf_line_count(s.buffers.detail)
+    s.detail_scroll_mark = nil
     if s.chat then
-      s.follow = api.nvim_win_get_cursor(s.wins.detail)[1] >= last - 1
+      local win, buf = s.wins.detail, s.buffers.detail
+      local last = api.nvim_buf_line_count(buf)
+      local cur = api.nvim_win_get_cursor(win)[1]
+      local bot = vim.fn.line('w$', win)
+      s.follow = cur >= last and (bot == 0 or bot >= last)
     end
     return
   end
@@ -138,6 +142,40 @@ function M.on_cursor(s, pane)
     end
     s:select(e)
     s:render()
+  end
+end
+
+function M.on_scroll(s, event)
+  if
+    s.rendering
+    or s.drawing
+    or s.sizing
+    or not s:active()
+    or not s.chat
+    or not layout.valid(s, 'detail')
+  then
+    return
+  end
+  local win, buf = s.wins.detail, s.buffers.detail
+  local delta = type(event) == 'table' and event[tostring(win)]
+  if type(delta) ~= 'table' or (delta.topline or 0) == 0 then
+    return
+  end
+  local view = api.nvim_win_call(win, vim.fn.winsaveview)
+  local mark = s.detail_scroll_mark
+  if mark and mark.topline == view.topline and mark.lnum == view.lnum then
+    s.detail_scroll_mark = nil
+    return
+  end
+  s.detail_scroll_mark = nil
+  local last = api.nvim_buf_line_count(buf)
+  local bot = vim.fn.line('w$', win)
+  if delta.topline < 0 or (bot > 0 and bot < last) then
+    s.follow = false
+  elseif delta.topline > 0 and (bot == 0 or bot >= last) then
+    -- Unfocused mouse-wheel scroll back to the very end resumes tailing;
+    -- focused scroll only resumes once the cursor is also at the end.
+    s.follow = win ~= api.nvim_get_current_win() or view.lnum >= last
   end
 end
 
@@ -190,9 +228,15 @@ local function toggle_tool(s)
     return false
   end
   s.follow = false
-  s.opened_tools = s.opened_tools or { results = {}, calls = {}, notice = {} }
+  s.opened_tools = s.opened_tools or { results = {}, calls = {}, notice = {}, thought = {} }
   local opened = s.opened_tools
-  if e.kind == 'calls' or e.kind == 'notice' then
+  opened.thought = opened.thought or {}
+  if e.kind == 'thought' then
+    local level = require('compos.chatbar').level(s)
+    local cur = level == 'log' and opened.thought[e.id] ~= false or level ~= 'log' and opened.thought[e.id] == true
+    opened.thought[e.id] = not cur
+    api.nvim_win_set_cursor(s.wins.detail, { e.line, 0 })
+  elseif e.kind == 'calls' or e.kind == 'notice' then
     opened[e.kind][e.id] = not opened[e.kind][e.id]
     api.nvim_win_set_cursor(s.wins.detail, { e.line, 0 })
   elseif opened.results[e.id] then
@@ -411,7 +455,15 @@ local function enter(s, pane)
     if toggle_tool(s) then
       return
     end
-    if e and e.line == api.nvim_win_get_cursor(s.wins[pane])[1] and e.kind == 'chat' then
+    local cur_row = api.nvim_win_get_cursor(s.wins[pane])[1]
+    if e and e.kind == 'chat_image' and e.path and cur_row >= e.line and cur_row <= (e.last or e.line) then
+      local ok, err = vim.ui.open(e.path)
+      if not ok and err then
+        s:message('Could not open image: ' .. tostring(err), true)
+      end
+      return
+    end
+    if e and e.line == cur_row and e.kind == 'chat' then
       return open_chat(s, e.id)
     end
     return layout.focus(s, 'board')
@@ -978,7 +1030,87 @@ function M.ask_markdown(s, selection)
   return compose(s, 'markdown', selection)
 end
 
-local function send(s)
+local function record_prompt_history(s, text)
+  local clean = vim.trim(text or '')
+  if clean == '' then
+    return
+  end
+  s.prompt_history = s.prompt_history or {}
+  if s.prompt_history[#s.prompt_history] ~= clean then
+    s.prompt_history[#s.prompt_history + 1] = clean
+    if #s.prompt_history > 80 then
+      table.remove(s.prompt_history, 1)
+    end
+  end
+end
+
+local function prompt_history_list(s)
+  local list, seen = {}, {}
+  local function push(entry)
+    local clean = vim.trim(entry or '')
+    if clean ~= '' and list[#list] ~= clean then
+      list[#list + 1] = clean
+      seen[clean] = true
+    end
+  end
+  if s.chat and type(s.chat.parts) == 'table' then
+    for _, p in ipairs(s.chat.parts) do
+      if (p[1] == 'user' and not p[3]) or p[1] == 'queued' then
+        push((p[2] or ''):gsub('^\n>>> you: ', ''))
+      end
+    end
+  end
+  for _, h in ipairs(s.prompt_history or {}) do
+    if not seen[h] or list[#list] ~= h then
+      push(h)
+    end
+  end
+  return list
+end
+
+local function cycle_prompt_history(s, delta)
+  local d = s.compose
+  local buf = s.buffers.composer
+  if not d or not buf or not api.nvim_buf_is_valid(buf) then
+    return
+  end
+  local hist = prompt_history_list(s)
+  if #hist == 0 then
+    return s:message('No prompt history yet.')
+  end
+  local cur_text = table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
+  if d.history_idx == nil then
+    if delta > 0 then
+      return
+    end
+    d.history_draft = cur_text
+    d.history_idx = #hist
+  else
+    local next_idx = d.history_idx + delta
+    if next_idx < 1 then
+      d.history_idx = 1
+    elseif next_idx > #hist then
+      d.history_idx = nil
+      local lines = vim.split(d.history_draft or '', '\n', { plain = true })
+      api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+      if layout.valid(s, 'composer') then
+        api.nvim_win_set_cursor(s.wins.composer, { #lines, #lines[#lines] })
+      end
+      return
+    else
+      d.history_idx = next_idx
+    end
+  end
+  local chosen = hist[d.history_idx] or ''
+  local lines = vim.split(chosen, '\n', { plain = true })
+  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  if layout.valid(s, 'composer') then
+    api.nvim_win_set_cursor(s.wins.composer, { #lines, #lines[#lines] })
+  end
+end
+
+local function send(s, send_opts)
+  send_opts = send_opts or {}
   local d = s.compose
   if not d or not s.group or s.group.id ~= d.gid or s.writing then
     return
@@ -1087,6 +1219,8 @@ local function send(s)
         application = application,
         draft_only = d.kind == 'fill',
         model_choice = not d.id and d.model_choice or nil,
+        steer = send_opts.steer == true,
+        images = d.images,
       }, ack)
     end, function(result)
       -- A draft may have been hidden and reopened while Compos was replying.
@@ -1119,6 +1253,7 @@ local function send(s)
         s:refresh(true)
         return
       end
+      record_prompt_history(s, text)
       s:refresh(true, function()
         if not s.composing then
           if d.explore and s.tab == 'Explore' and s.explore then
@@ -2314,6 +2449,21 @@ function M.maps(s, b, pane)
     map('<C-s>', function()
       send(s)
     end, 'send', { 'n', 'i' })
+    map('<M-s>', function()
+      send(s, { steer = true })
+    end, 'steer running turn', { 'n', 'i' })
+    map('<M-p>', function()
+      cycle_prompt_history(s, -1)
+    end, 'previous prompt in history', { 'n', 'i' })
+    map('<M-n>', function()
+      cycle_prompt_history(s, 1)
+    end, 'next prompt in history', { 'n', 'i' })
+    map('<M-v>', function()
+      M.paste_image(s)
+    end, 'paste clipboard image', { 'n', 'i' })
+    map('<M-/>', function()
+      M.pick_skill(s)
+    end, 'insert Compos skill', { 'n', 'i' })
     map('<CR>', function()
       send(s)
     end, 'send')
@@ -2519,6 +2669,28 @@ function M.maps(s, b, pane)
       end
       vim.cmd.normal({ args = { vim.v.count1 .. 'E' }, bang = true })
     end, 'open Snacks Explorer from Files')
+    map('.', function()
+      if s.tab ~= 'Agents' then
+        return
+      end
+      s.hide_attached = not s.hide_attached
+      s:render()
+      if s.hide_attached then
+        local n = s.attached_hidden or 0
+        s:message(
+          n > 0 and ('Hiding ' .. n .. ' attached ' .. (n == 1 and 'chat' or 'chats') .. ' (. to show)')
+            or 'No attached chats to hide'
+        )
+      else
+        s:message('Showing all workspace chats')
+      end
+    end, 'toggle attached chats in Agents')
+    map('*', function()
+      if s.tab == 'Agents' then
+        return M.toggle_star(s)
+      end
+      vim.cmd.normal({ args = { '*' }, bang = true })
+    end, 'star or unstar chat in Agents')
   end
   map('/', function()
     ask(s, 'Filter:', function(v)
@@ -2891,4 +3063,604 @@ function M.view_maps(s, b, pane)
   vim.b[b].compos_context = context
   vim.b[b].compos_context_keys = keys
 end
+
+local function live_chat(s)
+  if not need_group(s) then
+    return
+  end
+  if not s.online then
+    s:message('Reconnect to Compos first.', true)
+    return
+  end
+  if s.writing then
+    s:message('Another action is pending. Wait for its reply.', true)
+    return
+  end
+  local c = s.chat
+  if not c or c.state == 'archived' or vim.startswith(c.id or '', 'archive:') then
+    s:message('Select a live chat first.', true)
+    return
+  end
+  return c
+end
+
+function M.steer(s, text)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local msg = vim.trim(text or '')
+  local gid, cid = s.group.id, c.id
+  if msg ~= '' then
+    return s:write(function(cb)
+      chats.send(gid, cid, msg, { steer = true }, cb)
+    end, function(res)
+      s.follow = true
+      s.notice = (res.delivery == 'steered' and 'Steered running turn' or ('Message ' .. (res.delivery or 'queued-next')))
+        .. ' · '
+        .. (res.title or cid)
+      s:refresh(true)
+    end)
+  end
+  if type(c.queued) == 'number' and c.queued > 0 then
+    return s:write(function(cb)
+      chats.steer_queued(gid, cid, cb)
+    end, function(res)
+      s.notice = (res.delivery == 'steered' and 'Steered oldest queued message' or 'Queued next')
+        .. ' · '
+        .. (res.title or cid)
+      s:refresh(true)
+    end)
+  end
+  if not s.composing then
+    compose(s, 'ask')
+  end
+  s:message('Write a steer message and press Alt+s (or run :ComposSteer <msg>).')
+end
+
+function M.unqueue(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  s:write(function(cb)
+    chats.unqueue(gid, cid, cb)
+  end, function(res)
+    local text = type(res.text) == 'string' and res.text or ''
+    if not s.composing then
+      compose(s, 'ask')
+    end
+    if s.composing and s.buffers.composer and api.nvim_buf_is_valid(s.buffers.composer) and text ~= '' then
+      local lines = vim.split(text, '\n', { plain = true })
+      api.nvim_buf_set_lines(s.buffers.composer, 0, -1, false, lines)
+      if layout.valid(s, 'composer') then
+        api.nvim_win_set_cursor(s.wins.composer, { #lines, #lines[#lines] })
+      end
+    end
+    s.notice = 'Unqueued message back into composer'
+    s:refresh(true)
+  end)
+end
+
+function M.archive(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid, title = s.group.id, c.id, c.title or c.id
+  confirm(s, 'Archive chat "' .. title .. '"? (stops runtime and keeps archive)', function()
+    if s.composing and s.compose and s.compose.id == cid then
+      s:hide_compose()
+    end
+    s:write(function(cb)
+      chats.archive(gid, cid, cb)
+    end, function()
+      if s.active_chat_id == cid then
+        s.active_chat_id = nil
+      end
+      s.notice = 'Archived · ' .. title
+      s:refresh(true)
+    end)
+  end)
+end
+
+function M.compact(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid, title = s.group.id, c.id, c.title or c.id
+  s:write(function(cb)
+    chats.compact(gid, cid, cb)
+  end, function(res)
+    s.notice = (res.delivery == 'done' and 'Compacted · ' or 'Compacting in background · ') .. title
+    s:refresh(true)
+  end)
+end
+
+function M.unstick(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid, title = s.group.id, c.id, c.title or c.id
+  s:write(function(cb)
+    chats.unstick(gid, cid, cb)
+  end, function()
+    s.notice = 'Cleared stuck turn · ' .. title
+    s:refresh(true)
+  end)
+end
+
+function M.reset(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid, title = s.group.id, c.id, c.title or c.id
+  confirm(s, 'Reset chat "' .. title .. '"? (saves archive before clearing)', function()
+    s:write(function(cb)
+      chats.reset(gid, cid, cb)
+    end, function()
+      s.opened_tools = nil
+      s.follow = true
+      s.notice = 'Chat reset (archive saved) · ' .. title
+      s:refresh(true)
+    end)
+  end)
+end
+
+function M.pick_mode(s, mode)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  local function apply(choice)
+    s:write(function(cb)
+      chats.set_mode(gid, cid, choice, cb)
+    end, function(res)
+      s.notice = 'Session mode: ' .. (res.mode or choice)
+      s:refresh(true)
+    end)
+  end
+  local want = vim.trim(mode or '')
+  if want ~= '' then
+    return apply(want)
+  end
+  chats.mode_options(
+    gid,
+    cid,
+    scoped(s, function(err, data)
+      if err then
+        return s:message(err, true)
+      end
+      local modes = type(data.modes) == 'table' and data.modes or {}
+      if #modes == 0 then
+        return s:message('This backend has no selectable session modes.')
+      end
+      local cur = data.current or ''
+      vim.ui.select(
+        modes,
+        {
+          prompt = 'Session mode' .. (cur ~= '' and (' (now ' .. cur .. ')') or ''),
+          format_item = function(item)
+            local mark = item.id == cur and '● ' or '  '
+            local desc = type(item.desc) == 'string' and item.desc ~= '' and ('  — ' .. item.desc) or ''
+            return mark .. item.id .. desc
+          end,
+        },
+        scoped(s, function(pick)
+          if pick and pick.id then
+            apply(pick.id)
+          end
+        end)
+      )
+    end)
+  )
+end
+
+local image_mimes = {
+  png = 'image/png',
+  jpg = 'image/jpeg',
+  jpeg = 'image/jpeg',
+  gif = 'image/gif',
+  webp = 'image/webp',
+}
+
+local paste_seq = 0
+
+local function stage_image(s, abs, mime, is_temp)
+  if not s.composing then
+    if s.chat and s.chat.state ~= 'archived' and not vim.startswith(s.chat.id or '', 'archive:') then
+      compose(s, 'ask')
+    else
+      compose(s, 'new')
+    end
+  end
+  if not s.compose then
+    return false
+  end
+  s.compose.images = s.compose.images or {}
+  s.compose.images[#s.compose.images + 1] = { mime = mime, path = abs, temp = is_temp == true }
+  s.attached_images = s.attached_images or {}
+  s.attached_images[abs] = true
+  layout.status(s, 'composer')
+  s:message('Attached image (' .. #s.compose.images .. ') · ' .. vim.fn.fnamemodify(abs, ':t'))
+  return true
+end
+
+function M.attach_image(s, path, clear)
+  if not need_group(s) then
+    return
+  end
+  if clear then
+    local imgs = s.compose and s.compose.images
+    if type(imgs) ~= 'table' or #imgs == 0 then
+      return s:message('No staged images to clear.')
+    end
+    for _, im in ipairs(imgs) do
+      if im.temp and im.path then
+        pcall(vim.uv.fs_unlink, im.path)
+      end
+    end
+    s.compose.images = nil
+    layout.status(s, 'composer')
+    return s:message('Cleared staged images.')
+  end
+  local raw = vim.trim(path or '')
+  if raw == '' then
+    return ask(s, 'Image path', function(p)
+      M.attach_image(s, p)
+    end)
+  end
+  local expanded = vim.fn.expand(raw)
+  local abs = vim.uv.fs_realpath(expanded)
+  local st = abs and vim.uv.fs_stat(abs)
+  if not abs or not st or st.type ~= 'file' then
+    return s:message('Image file not found: ' .. raw, true)
+  end
+  local ext = (abs:match('%.([^./\\]+)$') or ''):lower()
+  local mime = image_mimes[ext]
+  if not mime then
+    return s:message('Supported image formats: png, jpg, jpeg, gif, webp.', true)
+  end
+  stage_image(s, abs, mime, false)
+end
+
+function M.paste_image(s)
+  if not need_group(s) then
+    return
+  end
+  local home = vim.env.COMPOS_HOME or vim.fs.joinpath(vim.uv.os_homedir() or '', '.compos')
+  local dir = vim.fs.joinpath(home, 'attachments')
+  if vim.fn.isdirectory(dir) == 0 then
+    vim.fn.mkdir(dir, 'p', 448)
+  end
+  paste_seq = paste_seq + 1
+  local dest = vim.fs.joinpath(dir, ('nvim-%s-%d.png'):format(os.date('%Y%m%d-%H%M%S'), paste_seq))
+  local ok_write = false
+  if vim.fn.executable('pngpaste') == 1 then
+    local res = vim.system({ 'pngpaste', dest }, { timeout = 5000 }):wait()
+    ok_write = res.code == 0
+  elseif vim.fn.has('mac') == 1 and vim.fn.executable('osascript') == 1 then
+    local script = string.format(
+      'try\nset d to the clipboard as «class PNGf»\nset f to open for access POSIX file %q with write permission\nset eof f to 0\nwrite d to f\nclose access f\non error\nreturn "ERR"\nend try',
+      dest
+    )
+    local res = vim.system({ 'osascript', '-e', script }, { timeout = 5000 }):wait()
+    ok_write = res.code == 0 and not (res.stdout or ''):find('ERR', 1, true)
+  elseif vim.fn.executable('wl-paste') == 1 then
+    local res = vim.system({ 'wl-paste', '--no-newline', '--type', 'image/png' }, { timeout = 5000 }):wait()
+    if res.code == 0 and type(res.stdout) == 'string' and vim.startswith(res.stdout, '\137PNG\r\n\26\n') then
+      local fd = vim.uv.fs_open(dest, 'w', 384)
+      if fd then
+        ok_write = vim.uv.fs_write(fd, res.stdout, 0) == #res.stdout
+        vim.uv.fs_close(fd)
+      end
+    end
+  elseif vim.fn.executable('xclip') == 1 then
+    local res = vim.system({ 'xclip', '-selection', 'clipboard', '-t', 'image/png', '-o' }, { timeout = 5000 }):wait()
+    if res.code == 0 and type(res.stdout) == 'string' and vim.startswith(res.stdout, '\137PNG\r\n\26\n') then
+      local fd = vim.uv.fs_open(dest, 'w', 384)
+      if fd then
+        ok_write = vim.uv.fs_write(fd, res.stdout, 0) == #res.stdout
+        vim.uv.fs_close(fd)
+      end
+    end
+  else
+    return s:message('Install pngpaste (macOS) or wl-paste/xclip (Linux) to paste clipboard images.', true)
+  end
+  local abs = ok_write and vim.uv.fs_realpath(dest) or nil
+  local valid = abs and require('compos.media').check(abs)
+  if not valid then
+    pcall(vim.uv.fs_unlink, dest)
+    return s:message('No PNG image in clipboard.', true)
+  end
+  stage_image(s, abs, 'image/png', true)
+end
+
+function M.retitle(s, title)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  local function apply(name)
+    s:write(function(cb)
+      chats.retitle(gid, cid, name, cb)
+    end, function(res)
+      s.notice = res.delivery == 'asking-model' and 'Asking model to retitle chat…'
+        or ('Renamed · ' .. (res.title or name))
+      s:refresh(true)
+    end)
+  end
+  if title ~= nil and title ~= '' then
+    return apply(title)
+  end
+  ask(s, 'New title (blank asks model):', function(v)
+    apply(v)
+  end, { default = c.title or '', allow_empty = true })
+end
+
+function M.set_cwd(s, dir)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  local function apply(path)
+    local expanded = vim.fn.expand(vim.trim(path or ''))
+    if expanded == '' then
+      return
+    end
+    s:write(function(cb)
+      chats.set_cwd(gid, cid, expanded, cb)
+    end, function(res)
+      s.notice = res.note or ('Chat cwd: ' .. (res.dir or expanded))
+      s:refresh(true)
+    end)
+  end
+  if type(dir) == 'string' and vim.trim(dir) ~= '' then
+    return apply(dir)
+  end
+  ask(s, 'Chat working directory:', apply, { default = c.cwd or (s.group and s.group.dir) or '' })
+end
+
+function M.heal(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  s:write(function(cb)
+    chats.heal(gid, cid, cb)
+  end, function(res)
+    local n = tonumber(res.dropped) or 0
+    s.notice = n == 0 and 'Chat record is healthy (0 orphaned tool blocks)'
+      or ('Healed chat: dropped ' .. n .. ' orphaned tool ' .. (n == 1 and 'block' or 'blocks'))
+    s:refresh(true)
+  end)
+end
+
+function M.refresh_tools(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  s:write(function(cb)
+    chats.refresh_tools(gid, cid, cb)
+  end, function(res)
+    local n = tonumber(res.count) or 0
+    s.notice = ('Adopted %d live tools (next turn rewrites prompt cache)'):format(n)
+    s:refresh(true)
+  end)
+end
+
+function M.kill_runtime(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid, title = s.group.id, c.id, c.title or c.id
+  confirm(s, 'Stop runtime for "' .. title .. '"? (transcript stays open)', function()
+    s:write(function(cb)
+      chats.kill_runtime(gid, cid, cb)
+    end, function()
+      s.notice = 'Stopped runtime · ' .. title
+      s:refresh(true)
+    end)
+  end)
+end
+
+function M.toggle_star(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  s:write(function(cb)
+    chats.toggle_star(gid, cid, cb)
+  end, function(res)
+    s.notice = (res.starred and 'Starred · ' or 'Unstarred · ') .. (res.title or cid)
+    s:refresh(true)
+  end)
+end
+
+function M.usage(s)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  chats.usage(
+    gid,
+    cid,
+    scoped(s, function(err, u)
+      if err then
+        return s:message(err, true)
+      end
+      local function comma(n)
+        local str = tostring(math.floor(tonumber(n) or 0))
+        return str:reverse():gsub('(%d%d%d)', '%1,'):reverse():gsub('^,', '')
+      end
+      local cost = 'unpriced'
+      if type(u.cost) == 'number' and u.cost > 0 then
+        local pre = u.cost_est and '~$' or '$'
+        cost = u.cost < 0.01 and (pre .. ('%.4f'):format(u.cost)) or (pre .. ('%.2f'):format(u.cost))
+        if u.cost_est then
+          cost = cost .. ' (catalog estimate)'
+        end
+      end
+      local ctx = 'not reported'
+      if type(u.context_used) == 'number' and u.context_used > 0 then
+        if type(u.context_size) == 'number' and u.context_size > 0 then
+          ctx = ('%s / %s (%.1f%%)'):format(
+            comma(u.context_used),
+            comma(u.context_size),
+            (u.context_used / u.context_size) * 100
+          )
+        else
+          ctx = comma(u.context_used) .. ' tokens'
+        end
+      end
+      local lines = {
+        '  ' .. view_text.clean(u.title or cid),
+        '',
+        '  Backend      ' .. (u.connector or 'default') .. (u.model and ('  ·  ' .. u.model) or ''),
+        '  Settings     effort='
+          .. (u.effort or 'default')
+          .. '  mode='
+          .. (u.agent_mode or 'default')
+          .. '  perms='
+          .. (u.perm_mode or 'default'),
+        '  Turns        ' .. tostring(u.turns or 0) .. (u.tools_stale and '  (tools stale — run :ComposRefreshTools)' or ''),
+        '',
+        '  Context      ' .. ctx,
+        '  Cost         ' .. cost,
+        '  Cache hit    ' .. (u.hit_rate or 'n/a'),
+        '',
+        '  Totals       input ' .. comma(u.input) .. '  ·  output ' .. comma(u.output),
+        '               cache read ' .. comma(u.cache_read) .. '  ·  cache write ' .. comma(u.cache_write),
+        '  Last turn    input ' .. comma(u.last_input) .. '  ·  output ' .. comma(u.last_output),
+      }
+      layout.popup(lines, ' Chat Usage ')
+    end)
+  )
+end
+
+function M.perm_mode(s, mode)
+  local c = live_chat(s)
+  if not c then
+    return
+  end
+  local gid, cid = s.group.id, c.id
+  s:write(function(cb)
+    chats.set_perm_mode(gid, cid, mode, cb)
+  end, function(res)
+    local note = type(res.note) == 'string' and res.note ~= '' and (' — ' .. res.note) or ''
+    s.notice = 'Permissions: ' .. (res.mode or '') .. note
+    s:refresh(true)
+  end)
+end
+
+function M.pick_skill(s, name)
+  if not need_group(s) then
+    return
+  end
+  local function insert(skill_name)
+    if not s.composing then
+      if s.chat and s.chat.state ~= 'archived' and not vim.startswith(s.chat.id or '', 'archive:') then
+        compose(s, 'ask')
+      else
+        compose(s, 'new')
+      end
+    end
+    local buf = s.buffers.composer
+    if not buf or not api.nvim_buf_is_valid(buf) then
+      return
+    end
+    local prefix = '/' .. skill_name .. ' '
+    local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+    if #lines == 0 or (#lines == 1 and vim.trim(lines[1]) == '') then
+      lines = { prefix }
+    else
+      lines[1] = prefix .. lines[1]
+    end
+    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    if layout.valid(s, 'composer') then
+      api.nvim_win_set_cursor(s.wins.composer, { 1, #prefix })
+    end
+    s:message('Inserted ' .. prefix)
+  end
+  local want = vim.trim(name or ''):gsub('^/', '')
+  if want ~= '' then
+    return insert(want)
+  end
+  chats.skills(
+    s.group.id,
+    scoped(s, function(err, data)
+      if err then
+        return s:message(err, true)
+      end
+      local skills = type(data.skills) == 'table' and data.skills or {}
+      if #skills == 0 then
+        return s:message('No Compos skills discovered.')
+      end
+      table.sort(skills, function(a, b)
+        return tostring(a.name or '') < tostring(b.name or '')
+      end)
+      vim.ui.select(
+        skills,
+        {
+          prompt = 'Compos skill (/name)',
+          format_item = function(item)
+            local desc = type(item.desc) == 'string' and item.desc ~= ''
+                and ('  — ' .. view_text.fit(view_text.clean(item.desc), 72))
+              or ''
+            return '/' .. tostring(item.name or '') .. desc
+          end,
+        },
+        scoped(s, function(pick)
+          if pick and pick.name then
+            insert(tostring(pick.name))
+          end
+        end)
+      )
+    end)
+  )
+end
+
+function M.send_region(s, opts)
+  if not need_group(s) or type(opts) ~= 'table' or type(opts.text) ~= 'string' then
+    return
+  end
+  if not s.composing then
+    if s.chat and s.chat.state ~= 'archived' and not vim.startswith(s.chat.id or '', 'archive:') then
+      compose(s, 'ask')
+    else
+      compose(s, 'new')
+    end
+  end
+  local buf = s.buffers.composer
+  if not buf or not api.nvim_buf_is_valid(buf) then
+    return
+  end
+  local loc = opts.path and opts.path ~= '' and vim.fn.fnamemodify(opts.path, ':~:.') or '[No Name]'
+  if opts.line1 and opts.line2 then
+    loc = loc .. ':' .. opts.line1 .. (opts.line2 ~= opts.line1 and ('-' .. opts.line2) or '')
+  end
+  local lang = type(opts.ft) == 'string' and opts.ft:gsub('[^%w_%-]', '') or ''
+  local block = ('From %s\n```%s\n%s\n```\n\n%s'):format(loc, lang, opts.text, vim.trim(opts.prompt or ''))
+  local lines = vim.split(block, '\n', { plain = true })
+  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  if layout.valid(s, 'composer') then
+    layout.focus(s, 'composer')
+    api.nvim_win_set_cursor(s.wins.composer, { #lines, #lines[#lines] })
+  end
+  s:message('Loaded region from ' .. loc .. ' — press Ctrl+s to send')
+end
+
 return M

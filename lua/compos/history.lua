@@ -102,6 +102,8 @@ local function older(s)
           vim.fn.winrestview(view)
         end)
       end
+      local after = api.nvim_win_call(win, vim.fn.winsaveview)
+      s.detail_scroll_mark = { topline = after.topline, lnum = after.lnum }
     end
   end)
 end

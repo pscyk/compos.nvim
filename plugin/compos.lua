@@ -146,6 +146,78 @@ end, {
 cmd('ComposModel', function(c)
   require('compos').model(c.args)
 end, { nargs = '?', desc = 'Switch model, effort, backend or saved preset for the active Compos chat' })
+cmd('ComposSteer', function(c)
+  require('compos').steer(c.args)
+end, { nargs = '*', desc = 'Steer the running Compos chat turn with a message or oldest queued prompt' })
+cmd('ComposUnqueue', function()
+  require('compos').unqueue()
+end, { desc = 'Pop the newest queued prompt back into the Neovim composer' })
+cmd('ComposArchive', function()
+  require('compos').archive()
+end, { desc = 'Stop and archive the selected live Compos chat' })
+cmd('ComposCompact', function()
+  require('compos').compact()
+end, { desc = 'Compact earlier turns in the selected live Compos chat' })
+cmd('ComposUnstick', function()
+  require('compos').unstick()
+end, { desc = 'Clear a stuck working flag on the selected Compos chat' })
+cmd('ComposReset', function()
+  require('compos').reset()
+end, { desc = 'Save archive and reset the selected live Compos chat' })
+cmd('ComposMode', function(c)
+  require('compos').mode(c.args)
+end, { nargs = '?', desc = 'Switch backend session mode (e.g. plan, acceptEdits) on the selected chat' })
+cmd('ComposAttach', function(c)
+  require('compos').attach(c.args, c.bang)
+end, {
+  bang = true,
+  nargs = '?',
+  complete = 'file',
+  desc = 'Attach a local image file to the current Compos chat draft (! clears staged)',
+})
+cmd('ComposPasteImage', function()
+  require('compos').paste_image()
+end, { desc = 'Paste a clipboard PNG image and attach it to the current Compos chat draft' })
+cmd('ComposRetitle', function(c)
+  require('compos').retitle(c.args)
+end, { nargs = '*', desc = 'Rename the selected live Compos chat (blank asks the model)' })
+cmd('ComposCwd', function(c)
+  require('compos').cwd(c.args)
+end, { nargs = '?', complete = 'dir', desc = 'Move the selected live Compos chat to a new working directory' })
+cmd('ComposHeal', function()
+  require('compos').heal()
+end, { desc = 'Repair orphaned tool calls/results in the selected live Compos chat' })
+cmd('ComposRefreshTools', function()
+  require('compos').refresh_tools()
+end, { desc = 'Adopt the editor live MCP/tool surface in the selected Compos chat' })
+cmd('ComposKillRuntime', function()
+  require('compos').kill_runtime()
+end, { desc = 'Stop the agent runtime of the selected chat while keeping its transcript' })
+cmd('ComposStar', function()
+  require('compos').star()
+end, { desc = 'Star or unstar the selected live Compos chat' })
+cmd('ComposUsage', function()
+  require('compos').usage()
+end, { desc = 'Show token, cache hit-rate, context window, and cost breakdown for the chat' })
+cmd('ComposPermMode', function(c)
+  require('compos').perm_mode(c.args)
+end, {
+  nargs = '?',
+  complete = function()
+    return { 'approve', 'auto', 'ask' }
+  end,
+  desc = 'Cycle or set the per-chat permission mode (approve, auto, ask)',
+})
+cmd('ComposSkill', function(c)
+  require('compos').skill(c.args)
+end, { nargs = '?', desc = 'Browse Compos skills and insert /skill into the chat composer' })
+cmd('ComposSend', function(c)
+  require('compos').send_region(c.args, { line1 = c.line1, line2 = c.line2 })
+end, {
+  range = true,
+  nargs = '*',
+  desc = 'Send the selected lines from any buffer to the active Compos chat composer',
+})
 
 cmd('ComposResearch', function(c)
   require('compos').research(c.args)

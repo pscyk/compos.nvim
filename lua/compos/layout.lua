@@ -174,9 +174,30 @@ local function status(s, pane)
       end
     end
   end
-  local composer_hint = ' Ctrl+s ' .. text .. (answering and 'review  ' or 'send  ')
+  local imgs = s.compose and type(s.compose.images) == 'table' and #s.compose.images or 0
+  local img_badge = imgs > 0 and (' (' .. imgs .. (imgs == 1 and ' image' or ' images') .. ')') or ''
+  local steer_hint = s.compose
+    and not answering
+    and s.compose.id
+    and s.chat
+    and s.chat.id == s.compose.id
+    and (s.chat.state == 'working' or s.chat.state == 'running')
+    and (keys .. 'Alt+s ' .. text .. 'steer  ')
+    or ''
+  local composer_hint = ' Ctrl+s ' .. text .. (answering and 'review  ' or ('send' .. img_badge .. '  '))
+  composer_hint = composer_hint .. steer_hint
   if not answering then
-    composer_hint = composer_hint .. keys .. 'M ' .. text .. 'model' .. draft_model .. '  '
+    composer_hint = composer_hint
+      .. keys
+      .. 'M '
+      .. text
+      .. 'model'
+      .. draft_model
+      .. '  '
+      .. keys
+      .. 'Alt+v '
+      .. text
+      .. 'img  '
   end
   composer_hint = composer_hint .. keys .. 'Esc ' .. text .. 'normal  ' .. keys .. 'q ' .. text .. 'hide'
   local hint = ({
