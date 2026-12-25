@@ -96,6 +96,10 @@ function M.setup(opts)
   attach(session)
 end
 
+function M.history(action, argument)
+  return require('compos.history').run(session, action, argument)
+end
+
 function M.chat_view(level)
   if session and session:active() and session.chat then
     require('compos.chatbar').choose(session, level)

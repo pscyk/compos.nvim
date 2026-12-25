@@ -752,7 +752,7 @@ local function compose(s, kind, topic)
         return s:message('Open the exact question in Tasks, or check M-x questions in Compos.', true)
       end
       if chat.state == 'archived' then
-        return s:message('Archive is read-only. C creates a new chat.', true)
+        return s:message('Archive is read-only. Use :ComposResume to continue.', true)
       end
       id = chat.id
       title = chat.title
@@ -1078,6 +1078,9 @@ local function send(s)
         if s.drafts[d.key] == text then
           s.drafts[d.key] = nil
         end
+      end
+      if s.chat and s.chat.history and s.chat.id == result.id then
+        s.chat.history, s.follow = nil, true
       end
       if answer then
         s.notice = result.message
@@ -1512,7 +1515,7 @@ function M.pick_model(s, query)
     cid = s.compose.id
   elseif s.chat then
     if s.chat.state == 'archived' or vim.startswith(s.chat.id or '', 'archive:') then
-      return s:message('Restore archived chats in Compos before changing their model.', true)
+      return s:message('Use :ComposResume before changing an archived chat model.', true)
     end
     cid = s.chat.id
   end

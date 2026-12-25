@@ -175,6 +175,14 @@ Commands                                                      *compos-commands*
 :ComposDesign [name]       Draft a dashboard request.          *:ComposDesign*
 :ComposFocus [pane]        Maximize a pane, pair or off.        *:ComposFocus*
 :ComposInbox               Open requests across workspaces.     *:ComposInbox*
+:ComposArchives [page]     Page through archived chats in   *:ComposArchives*
+                           Agents. Use next, prev or first.
+:ComposOlder               Load older messages above the      *:ComposOlder*
+                           current view and pause following.
+:ComposLatest              Return to the latest messages.     *:ComposLatest*
+:ComposResume              Restore the selected archive       *:ComposResume*
+                           or open its existing chat. No
+                           message is sent. Press i to reply.
 :ComposView {level}        Show summary, info or log.            *:ComposView*
 :ComposModel [query]       Choose a model or preset.            *:ComposModel*
 :ComposRefresh             Fetch the latest state.            *:ComposRefresh*
