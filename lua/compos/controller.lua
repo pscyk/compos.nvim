@@ -269,6 +269,9 @@ function C:apply_chat(row, changed)
     'text',
     'parts',
     'truncated',
+    'cursor',
+    'history',
+    'original_id',
     'read_error',
     'bytes',
     'summary',
@@ -823,7 +826,7 @@ function C:message(msg, bad)
 end
 
 function C:read_chat()
-  if not self.group or not self.chat or self.reading then
+  if not self.group or not self.chat or self.reading or self.chat.history or self.chat.reopened then
     return
   end
   local id, gid = self.chat.id, self.group.id
@@ -839,6 +842,7 @@ function C:read_chat()
       return
     end
     if err then
+      self.chat.cursor, self.chat.truncated, self.chat.original_id = nil, nil, nil
       self.chat.parts = nil
       self.chat.permission = nil
       self.chat.text = nil
@@ -856,7 +860,7 @@ function C:read_chat()
   end)
 end
 
-function C:change_tab(tab, selection)
+function C:change_tab(tab, selection, keep_focus)
   self.md_return = nil
   self.restore_tab = nil
   self.restore = nil
@@ -902,6 +906,9 @@ function C:change_tab(tab, selection)
   end
   self:select(selection)
   self:render()
+  if keep_focus then
+    return
+  end
   if self.tab == 'Explore' and not self.zoom and layout.focus(self, 'rail') then
     return
   end
@@ -934,6 +941,7 @@ function C:switch(group, initial_tab, after)
   self.expanded, self.show_hidden, self.hidden_count = {}, false, 0
   self.questions = nil
   self.tasks, self.chats, self.files, self.filter = {}, {}, {}, ''
+  self.archive_page, self.archive_next = nil, nil
   self.error, self.notice = nil, nil
   self.opened_tools = nil
   self.chat, self.file, self.task, self.selected = nil, nil, nil, nil
@@ -1003,7 +1011,7 @@ local function refresh_local(s, force)
   return true
 end
 
-function C:refresh(force, after)
+function C:refresh(force, after, archive_page)
   if not self.group then
     return self:connect()
   end
@@ -1016,18 +1024,20 @@ function C:refresh(force, after)
   self.serial = (self.serial or 0) + 1
   local serial, gen, gid = self.serial, self.generation, self.group.id
   self.refreshing = true
-  local remaining, problem, questions, inbox, native = 2
+  local remaining, problem, questions, inbox, native, rows, cursor = 2
   local function receive(field)
-    return function(err, val, open_questions, all_requests, desktop)
+    return function(err, val, extra, all_requests, desktop)
       if gen ~= self.generation or serial ~= self.serial then
         return
       end
       if err then
         problem = problem or err
       else
-        self[field] = val
-        if field == 'tasks' then
-          questions, inbox, native = open_questions, all_requests, desktop
+        if field == 'chats' then
+          rows, cursor = val, extra
+        else
+          self.tasks = val
+          questions, inbox, native = extra, all_requests, desktop
         end
       end
       remaining = remaining - 1
@@ -1041,6 +1051,14 @@ function C:refresh(force, after)
         self.error = problem
       else
         self.online = true
+        -- Keep a selected preview while a desktop reopen removes it from
+        -- the closed logs. Following the live owner is an explicit action.
+        local c = self.chat
+        if not archive_page and c and c.original_id and get(rows, c.original_id) and not get(rows, c.id) then
+          rows[#rows + 1] = { id = c.id, group = gid, title = c.title, state = 'archived', reopened = true }
+        end
+        self.chats, self.archive_next = rows, cursor
+        self.archive_page = archive_page or self.archive_page
         if self.error == self.sync_error then
           self.error = nil
         end
@@ -1077,7 +1095,8 @@ function C:refresh(force, after)
     end
   end
   groups.list_tasks(gid, receive('tasks'))
-  chats.list(gid, receive('chats'))
+  local page = archive_page or self.archive_page
+  chats.list(gid, receive('chats'), page and page.after)
 end
 
 function C:connect(target, tab, after)
