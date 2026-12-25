@@ -80,10 +80,21 @@
       (lambda ()
         (with-selected-frame frame (lambda ()
           (set-frame-local! 'nvim-app-owner token)
-          ;; A new frame inherits the most recently visited buffer. Begin on
-          ;; Compos's empty pane even when the command only opens a prompt.
+          ;; Use a frame-local layout from the start. The setter draws the
+          ;; group's saved windows when this frame has no model yet, so
+          ;; adopt the empty pane first, before drawing the requested layout.
+          (set-frame-local! 'panes-frame-layout 'free)
+          (let ((g (group-here)))
+            (when g
+              ;; A list joins group-here. Pin it in this frame so an
+              ;; ungrouped preview cannot trigger group-frame-leave! and
+              ;; save our temporary layout over the desktop's.
+              (set-frame-local! 'current-group g)
+              (set-frame-local! 'pinned-group g)))
           (panes--empty-buffer!)
-          (window-set-buffer! (active-window) panes-empty-buffer)))
+          (window-set-buffer! (active-window) panes-empty-buffer)
+          (set-window-prev-buffers! (active-window) '())
+          (panes-adopt!)))
         (when (null? *nvim-app-clients-v1*)
           (advice-add! 'frame-client-lost! 'around 'compos-nvim-client-v1 'nvim-app-frame-lost))
         (set! *nvim-app-clients-v1* (alist-put *nvim-app-clients-v1* frame token))
@@ -194,7 +205,7 @@
   (let* ((frame (selected-frame)) (buf (nvim-app-exact! cmd)))
     (when (and (equal? frame (selected-frame)) (not (minibuffer-active?))
                (string? buf) (buffer-known? buf) (list-mode-of buf)
-               (not (window-showing buf))
+               (not (window-showing buf)) (= (length (window-list)) 1)
                (equal? (buffer-relation (current-buffer) 'detail) buf)
                (app-id buf) (equal? (app-id buf) (app-id (current-buffer))))
       (app-layout! (app-id buf) 0)
@@ -320,15 +331,9 @@
       ;; panes from the group's MRU and can expose unrelated buffers.
       (let ((layout (plist-get args 'layout)))
         (when (member layout '(halves columns)) (panes-frame-layout-set! layout)))
+      ;; Preserve those initial panes but release the capacity limit before
+      ;; launching. A fixed halves frame drops an app's third split.
       (panes-frame-layout-set! 'free)
-      ;; A list joins group-here on first display. Give that group this
-      ;; frame's blank layout before the detail opens, or Compos seeds it
-      ;; from the desktop's saved windows. The override keeps the group's
-      ;; own layout record unchanged.
-      (let ((g (group-here)))
-        (when g
-          (set-frame-local! 'current-group g)
-          (panes-adopt!)))
       (nvim-app-launch! (plist-get args 'command)))
     ;; A registry entry is an independent app launch. A fresh redraw of the
     ;; previous list must not prevent switching apps. Row actions still

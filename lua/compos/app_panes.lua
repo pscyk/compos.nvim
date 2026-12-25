@@ -8,6 +8,7 @@ local media = require('compos.app_media')
 local render = require('compos.app_render')
 local text = require('compos.view_text')
 local M = {}
+local default_status = api.nvim_get_option_info2('statusline', {}).default
 
 local function safe(v)
   return text.clean(v):gsub('%%', '%%%%')
@@ -35,25 +36,7 @@ function M.here(s)
   end
 end
 
-function M.header(s, p)
-  if not layout.valid(s, p.win) or api.nvim_win_get_buf(p.win) ~= p.buf then
-    return
-  end
-  local row, win = p.row, p.win
-  local width = api.nvim_win_get_width(win)
-  local label = type(row.list) == 'table' and 'LIST'
-    or type(row.blocks) == 'table' and 'PAGE'
-    or (type(row.render) == 'string' and row.render:upper())
-    or 'READ'
-  local alert = p.rec.conflict and 'REMOTE CHANGE' or (s.error and 'STALE') or nil
-  local tag = alert or (p.rec.readonly and label or 'EDIT')
-  local title = text.fit(row.name:gsub('^%*([^*]+)%*', '%1'), math.max(4, width - text.width(tag) - 8))
-  local header = ('%%#ComposStatus# %s %s%%=%%#Compos%s# %s '):format(
-    safe(title),
-    p.rec.readonly and '' or '%m',
-    alert and 'BarAlert' or win == api.nvim_get_current_win() and 'StatusActive' or 'StatusDim',
-    safe(tag)
-  )
+local function shortcuts(s, p, width)
   local hints = {}
   local help = p.rec.readonly and 'g.  actions' or ':w  save'
   if s.snapshot and s.snapshot.prompt then
@@ -86,13 +69,63 @@ function M.header(s, p)
       show(text.width(first) + 2 <= remaining and first or ':ComposKey {key}')
     end
   end
-  local footer = ' %#ComposStatusKey#' .. help .. '%#ComposStatusDim#  ' .. safe(table.concat(hints, '  '))
+  if #help + 2 > width then
+    return ''
+  end
+  return ' %#ComposStatusKey#' .. help .. '%#ComposStatusDim#  ' .. safe(table.concat(hints, '  '))
+end
+
+local function ours(value)
+  return vim.startswith(value, ' %#ComposStatusKey#')
+end
+
+function M.clear_bars(win)
   local wo = vim.wo[win]
+  if vim.startswith(wo.winbar, '%#ComposStatus#') then
+    wo.winbar = ''
+  end
+  if ours(wo.statusline) then
+    wo.statusline = ''
+  end
+end
+
+function M.header(s, p)
+  if not layout.valid(s, p.win) or api.nvim_win_get_buf(p.win) ~= p.buf then
+    return
+  end
+  local row, win = p.row, p.win
+  local width = api.nvim_win_get_width(win)
+  local label = type(row.list) == 'table' and 'LIST'
+    or type(row.blocks) == 'table' and 'PAGE'
+    or (type(row.render) == 'string' and row.render:upper())
+    or 'READ'
+  local alert = p.rec.conflict and 'REMOTE CHANGE' or (s.error and 'STALE') or nil
+  local tag = alert or (p.rec.readonly and label or 'EDIT')
+  -- A shared or plugin-managed status line can replace local shortcuts
+  -- on its own timer. Leave it alone and use the pane's winbar instead.
+  local wo = vim.wo[win]
+  local custom = vim.o.laststatus ~= 2
+    or package.loaded.lualine
+    or vim.go.statusline ~= default_status
+    or (wo[0].statusline ~= '' and not ours(wo.statusline))
+  local space = width - text.width(tag) - 8
+  local title =
+    text.fit(row.name:gsub('^%*([^*]+)%*', '%1'), math.max(4, custom and math.floor(space / 2) or space))
+  local keys = shortcuts(s, p, custom and space - text.width(title) or width)
+  local header = ('%%#ComposStatus# %s %s%%=%s%%#Compos%s# %s '):format(
+    safe(title),
+    p.rec.readonly and '' or '%m',
+    custom and keys or '',
+    alert and 'BarAlert' or win == api.nvim_get_current_win() and 'StatusActive' or 'StatusDim',
+    safe(tag)
+  )
   if wo.winbar ~= header then
     wo.winbar = header
   end
-  if wo.statusline ~= footer then
-    wo.statusline = footer
+  if not custom and wo.statusline ~= keys then
+    wo.statusline = keys
+  elseif custom and ours(wo.statusline) then
+    wo.statusline = ''
   end
 end
 

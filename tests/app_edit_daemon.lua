@@ -231,23 +231,34 @@ local old_open = vim.ui.open
 vim.ui.open = function(url)
   opened[#opened + 1] = url
 end
-local photo_buf = api.nvim_get_current_buf()
-local function focused()
-  local ns = api.nvim_get_namespaces()['compos-app-focus']
-  local marks = api.nvim_buf_get_extmarks(photo_buf, ns, 0, -1, { details = true })
+local photo_win = api.nvim_get_current_win()
+local function focused(win)
+  local marks = vim.tbl_filter(function(m)
+    return m.group == 'ComposAppFocus'
+  end, vim.fn.getmatches(win or photo_win))
   if #marks == 0 then
     return ''
   end
   assert(#marks == 1 and not vim.wo.cursorline)
-  local mark = marks[1]
-  assert(mark[4].hl_group == 'ComposAppFocus')
-  return api.nvim_get_current_line():sub(mark[3] + 1, mark[4].end_col)
+  local pos = marks[1].pos1
+  return api.nvim_get_current_line():sub(pos[2], pos[2] + pos[3] - 1)
 end
 keys('gg]a')
 assert(focused():find('Wikipedia', 1, true) and not focused():find('Maps', 1, true))
 keys('<CR>]a')
 assert(focused():find('Google Maps', 1, true) and not focused():find('Wikipedia', 1, true))
-keys('<CR><C-w>l')
+keys('<CR>')
+vim.cmd('split')
+assert(focused(0) == '' and focused() == '', 'A duplicate window inherited app focus')
+vim.cmd('quit')
+assert(focused():find('Google Maps', 1, true))
+local photo = api.nvim_get_current_buf()
+vim.cmd('enew')
+assert(focused() == '' and not vim.wo.winbar:find('Compos', 1, true))
+api.nvim_win_set_buf(photo_win, photo)
+keys('gg]a')
+assert(focused():find('Wikipedia', 1, true))
+keys('<C-w>l')
 assert(focused() == '', 'Link highlight survived leaving its split')
 vim.ui.open = old_open
 assert(

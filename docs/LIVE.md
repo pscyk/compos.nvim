@@ -46,7 +46,7 @@ The following shortcuts apply to generated, read-only panes. Use `g.` or `:Compo
 | `[t` / `]t` | Send left or right to step through tabs in lists that support them |
 | `F5` | Refresh from the daemon |
 
-The status line shows Vim shortcuts first. App bindings start with `:ComposKey`. A gold highlight marks the control under the cursor. Green marks the active tab. Use `:ComposKey /` to run a list's own filter. Use `:ComposKey k` only if you intend the app's `k` action, which can unload a package in Packages. Local `k` moves the Vim cursor. A supported Compos prompt uses Neovim's input or selection UI. Use `:ComposPrompt` to return to a pending prompt.
+Vim shortcuts appear in each split's status line. With Lualine, a custom status line or one shared status line, the shortcuts move to the pane header. App bindings start with `:ComposKey`. A gold highlight marks the control under the cursor. Green marks the active tab. Use `:ComposKey /` to run a list's own filter. Use `:ComposKey k` only if you intend the app's `k` action, which can unload a package in Packages. Local `k` moves the Vim cursor. A supported Compos prompt uses Neovim's input or selection UI. Use `:ComposPrompt` to return to a pending prompt.
 
 Writable daemon buffers use Neovim's `acwrite` mode. Edit normally and use `:w` to send your changes to Compos. For a file-backed buffer this also requests a save to disk. If the daemon copy changes while you edit, use `:ComposAppDiff` to compare the two versions. `:ComposAppReload` reloads a clean buffer. **`:ComposAppReload!` discards local edits** in the current app buffer.
 

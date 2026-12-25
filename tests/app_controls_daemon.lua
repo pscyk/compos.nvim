@@ -136,7 +136,10 @@ local function exercise()
     return pane('*packages*') and pane('*packages:' .. (prior or 'agent') .. '*')
   end)
   local frame, packages = live.status().frame, pane('*packages*')
-  assert(#api.nvim_tabpage_list_wins(0) == 2, 'A saved workspace pane leaked into Packages')
+  local names = vim.tbl_map(function(w)
+    return (vim.b[api.nvim_win_get_buf(w)].compos_app or {}).name or 'unmanaged'
+  end, api.nvim_tabpage_list_wins(0))
+  assert(#names == 2, 'A saved workspace pane leaked into Packages ' .. vim.inspect(names))
   assert(packages == api.nvim_get_current_win() and has(packages, 'agent-connectors'))
   if prior and prior ~= 'agent' then
     locate(packages, '^%s*agent%s')
@@ -161,10 +164,12 @@ local function exercise()
 
   -- Select the core tab, which shares a line with three other controls.
   locate(packages, 'core %d+')
-  local marks =
-    api.nvim_buf_get_extmarks(0, api.nvim_get_namespaces()['compos-app-focus'], 0, -1, { details = true })
-  assert(#marks == 1 and marks[1][4].hl_group == 'ComposAppFocus')
-  local span = api.nvim_get_current_line():sub(marks[1][3] + 1, marks[1][4].end_col)
+  local marks = vim.tbl_filter(function(m)
+    return m.group == 'ComposAppFocus'
+  end, vim.fn.getmatches(packages))
+  assert(#marks == 1)
+  local pos = marks[1].pos1
+  local span = api.nvim_get_current_line():sub(pos[2], pos[2] + pos[3] - 1)
   assert(span:match('core %d+') and not span:find('stdlib', 1, true), span)
   keys('<CR>')
   expect('core packages', function()
@@ -211,8 +216,9 @@ local function exercise()
   assert(read([[(begin
     (define-command "test-native-plain-start" "Open a list once"
       (lambda ()
-        (unless (equal? (map cadr (window-list)) (list panes-empty-buffer))
-          (error "A new frame inherited unrelated work"))
+        (unless (and (equal? (map cadr (window-list)) (list panes-empty-buffer))
+                     (null? (window-prev-buffers (active-window))))
+          (error "A new frame inherited unrelated work" (map cadr (window-list))))
         (run-command "packages")))
     #t)]]))
   local single = read([[(let* ((token "test-native-single") (f (nvim-app-new! token)))

@@ -124,8 +124,7 @@ function M.close(recover)
         for _, win in ipairs(vim.fn.win_findbuf(rec.buf)) do
           if s.owned[win] then
             s.owned[win] = nil
-            vim.wo[win].winbar = ''
-            vim.wo[win].statusline = ''
+            panes.clear_bars(win)
           end
         end
       end
@@ -144,8 +143,7 @@ function M.close(recover)
     if api.nvim_win_is_valid(win) then
       if #api.nvim_list_tabpages() == 1 and #api.nvim_tabpage_list_wins(s.page) == 1 then
         api.nvim_win_set_buf(win, api.nvim_create_buf(true, false))
-        vim.wo[win].winbar = ''
-        vim.wo[win].statusline = ''
+        panes.clear_bars(win)
       else
         pcall(api.nvim_win_close, win, false)
       end
@@ -409,11 +407,15 @@ local function hook(s)
   on('CursorMoved', function()
     s:motion()
   end)
-  on('WinLeave', function()
+  on({ 'WinLeave', 'BufLeave' }, function()
     actions.highlight(panes.here(s), false)
   end)
-  on('WinEnter', function()
+  on({ 'WinEnter', 'BufEnter' }, function()
     if s:visible() and not s.applying then
+      local win = api.nvim_get_current_win()
+      if s.panes[win] and s.panes[win].buf ~= api.nvim_get_current_buf() then
+        panes.clear_bars(win)
+      end
       actions.highlight(panes.here(s), true)
       for _, p in pairs(s.panes) do
         panes.header(s, p)

@@ -45,7 +45,7 @@ function M.has_controls(view)
 end
 
 local function under(p)
-  if not p or not p.view then
+  if not p or not p.view or not api.nvim_win_is_valid(p.win) or api.nvim_win_get_buf(p.win) ~= p.buf then
     return
   end
   local cursor = api.nvim_win_get_cursor(p.win)
@@ -54,9 +54,8 @@ end
 
 -- The same row can host several independent links or filter tabs. Highlight
 -- exactly the byte span Enter would activate, leaving the app selection intact.
-local focus_ns = api.nvim_create_namespace('compos-app-focus')
 function M.highlight(p, active)
-  if not p or not p.view then
+  if not p or not p.view or not api.nvim_win_is_valid(p.win) then
     return
   end
   local action = active and under(p) or nil
@@ -66,18 +65,16 @@ function M.highlight(p, active)
   if p.highlight == action then
     return
   end
-  p.highlight = action
-  if api.nvim_buf_is_loaded(p.buf) then
-    api.nvim_buf_clear_namespace(p.buf, focus_ns, 0, -1)
-    if action then
-      api.nvim_buf_set_extmark(p.buf, focus_ns, action.line - 1, action.col, {
-        end_col = action.finish,
-        hl_group = 'ComposAppFocus',
-        priority = 200,
-      })
-    end
+  if p.match then
+    pcall(vim.fn.matchdelete, p.match, p.win)
+    p.match = nil
   end
-  if api.nvim_win_is_valid(p.win) and api.nvim_win_get_buf(p.win) == p.buf then
+  p.highlight = action
+  if action then
+    local span = { action.line, action.col + 1, action.finish - action.col }
+    p.match = vim.fn.matchaddpos('ComposAppFocus', { span }, 200, -1, { window = p.win })
+  end
+  if api.nvim_win_get_buf(p.win) == p.buf then
     vim.wo[p.win].cursorline = not action
   end
 end

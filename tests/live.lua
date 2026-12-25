@@ -170,6 +170,11 @@ open()
 local left = api.nvim_get_current_win()
 assert(#api.nvim_tabpage_list_wins(0) == 2 and vim.o.tabline == '%#Title#custom')
 assert(vim.wo.winbar:find('%%{fail()}', 1, true))
+-- A status line installed by another plugin keeps ownership after a poll.
+vim.wo.statusline = '%#Title#external'
+api.nvim_exec_autocmds('WinEnter', {})
+assert(vim.wo.statusline == '%#Title#external' and vim.wo.winbar:find('g.  actions', 1, true))
+
 keys('j')
 api.nvim_exec_autocmds('CursorMoved', { buffer = api.nvim_get_current_buf() })
 keys('j')
