@@ -105,7 +105,7 @@ Reinstall a previous clean commit to roll back. For removal, inspect each link w
 
 - [Live questions](LIVE_QUESTIONS.md) bind an answer to the exact requesting agent and the displayed payload. Keep the shared daemon lock with one-time permission decisions and inline cancellation. Test duplicate callbacks and competing clients on a private stub.
 - [Chat history](ARCHIVES.md) covers paging, live scrollback and explicit restore. Test against a workspace whose original chat was reopened by the desktop between listing and resume.
-- [#8](https://github.com/pscyk/compos.nvim/issues/8) covers conflict handling once a native file has been opened.
+- [File conflicts](CONFLICTS.md) documents disk and daemon checks, first saves, and buffered recovery. Verify both programmatic and real interactive writes, including `:silent! write!`, after changes to the write guard.
 - [Workspace events](WORKSPACE_EVENTS.md) documents the optional Scheme bridge and its benchmark. Keep the no-package path functional and avoid replaying any mutation on reconnect.
 
 ### Paste-ready continuation

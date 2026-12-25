@@ -289,53 +289,20 @@ function M.activate(s, pane, mouse)
   return true
 end
 
--- BufWritePre errors can be suppressed by an interactive :silent! write.
--- Intercept only the first write to a new plan. After validating, delegate
--- the actual save to Neovim so file format, undo and user hooks still work.
-local function on_first_write(buf, path, group)
-  local id = api.nvim_create_augroup('ComposExploreSource' .. buf, { clear = true })
-  local function close()
-    pcall(api.nvim_del_augroup_by_id, id)
+-- The shared file guard calls this only after checking the original
+-- path and Compos buffer. Opening or abandoning a draft creates nothing.
+local function prepare_source(path, group)
+  if path ~= source.path(group) or uv.fs_lstat(path) then
+    return nil, 'Explore source changed. Reopen it before saving'
   end
-  local function write(ev)
-    local target = vim.fn.fnamemodify(ev.file, ':p')
-    local original = target == path and api.nvim_buf_get_name(buf) == path
-    if original then
-      if path ~= source.path(group) or uv.fs_lstat(path) then
-        error('Explore source changed. Reopen it before saving.')
-      end
-      local dir = vim.fs.dirname(path)
-      if not uv.fs_stat(dir) and not uv.fs_mkdir(dir, 448) then
-        error('Could not create Dashboard in this workspace.')
-      end
-      if path ~= source.path(group) or uv.fs_lstat(path) then
-        error('Dashboard moved. Check the workspace.')
-      end
-    end
-    local cmd = { cmd = 'write' }
-    if not original then
-      cmd.args = { target }
-      cmd.bang = vim.v.cmdbang == 1
-      cmd.magic = { bar = false, file = false }
-    end
-    close()
-    local ok, err = pcall(api.nvim_cmd, cmd, {})
-    if
-      api.nvim_buf_is_loaded(buf)
-      and api.nvim_buf_get_name(buf) == path
-      and (not original or not ok or not uv.fs_lstat(path))
-    then
-      on_first_write(buf, path, group)
-    end
-    if not ok then
-      error(err)
-    end
+  local dir = vim.fs.dirname(path)
+  if not uv.fs_lstat(dir) and not uv.fs_mkdir(dir, 448) then
+    return nil, 'Could not create Dashboard in this workspace'
   end
-  api.nvim_create_autocmd('BufWriteCmd', { group = id, buffer = buf, nested = true, callback = write })
-  api.nvim_create_autocmd(
-    { 'BufUnload', 'BufWipeout' },
-    { group = id, buffer = buf, once = true, callback = close }
-  )
+  if path ~= source.path(group) or uv.fs_lstat(path) then
+    return nil, 'Dashboard moved. Check the workspace'
+  end
+  return true
 end
 
 function M.edit(s)
@@ -347,12 +314,19 @@ function M.edit(s)
   if uv.fs_stat(path) then
     return open(s, { path = path, line = item and item.line or 1 }, scoped(s, item))
   end
-  -- A draft that is abandoned must not leave an empty directory.
-  -- Bind the write to the original workspace, even after tab switches.
-  local group = s.group
-  files.tabedit(path, s, { defer_write = true })
-  if api.nvim_buf_get_name(0) == path and not vim.bo.modified and api.nvim_buf_line_count(0) == 1 then
-    on_first_write(api.nvim_get_current_buf(), path, group)
+  local group = { dir = s.group.dir, home = s.group.home }
+  files.tabedit(path, s, {
+    prepare_first_write = function(target)
+      return prepare_source(target, group)
+    end,
+  })
+  if
+    api.nvim_buf_get_name(0) == path
+    and not uv.fs_lstat(path)
+    and not vim.bo.modified
+    and api.nvim_buf_line_count(0) == 1
+    and vim.fn.getline(1) == ''
+  then
     api.nvim_buf_set_lines(
       0,
       0,

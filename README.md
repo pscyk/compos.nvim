@@ -135,6 +135,8 @@ See [workspace setup and key bindings](docs/WORKSPACES.md), [Calendar](docs/CALE
 
 ## Managing workspace files
 
+If another editor changes a file while you work, use `:ComposConflict` in that buffer to check both versions. `:ComposConflict diff` opens a read-only comparison. You control when to reload a clean file or merge and save your changes.
+
 The Files board shows folders and files together. Branch guides connect children to their parents. Open folders stay expanded through refreshes. In Git workspaces, changed entries show status icons.
 
 The board uses your existing [Snacks](https://github.com/folke/snacks.nvim) installation for file management. Enable its `picker`, `explorer` and `input` modules. Browsing, previewing and editing with **Enter** work without Snacks.
@@ -271,7 +273,7 @@ The plugin uses your daemon's existing connectors. If you have a custom routing 
 
 - The daemon owns connectors, presets and permissions. Use **`M`** / `:ComposModel` to switch an idle live chat's model, effort, backend or saved preset, and **`x`** to interrupt a running turn. Use desktop Compos for unverified prompts and permission options beyond a single request.
 - Use `:ComposArchives first` and `:ComposArchives next` to browse saved chats. `:ComposOlder` reads earlier messages and `:ComposLatest` returns to live output. Only `:ComposResume` restores an archive with a verifiable identity. It sends no request to a model. See [chat history](docs/ARCHIVES.md).
-- Files are local to the workspace. The client checks for pending Compos edits before opening a file. Avoid simultaneous writes in two editors.
+- Files are local to the workspace. Files opened through Compos check for changes on disk and unsaved edits in the daemon. Run `:ComposConflict diff` to compare, or `:ComposConflict reload` when both editors are clean. See [concurrent edits](docs/CONFLICTS.md) for the merge workflow and offline limits.
 - Use only your own trusted local Compos socket. Its Scheme evaluation API has the authority of your editor. The client does not open a network listener.
 
 See [the specification](docs/SPEC.md) for state, interactions and protocol details. [The handoff](docs/HANDOFF.md) covers testing, deployment, known limits and future work.
