@@ -100,7 +100,7 @@ The dashboard uses a dedicated tab page with scratch buffers. It has a workspace
 | Task | Native todo ID, checked against the group | Title, project, state, parent, assignee, goal, status, notes, source, log and dates. Derive flags for dirty files, duplicate IDs and submission evidence. |
 | Chat | Group ID and stable `chat:` ID | Title, state, kind, message, parent, children, task link, connector, model and effort. Fetch text and truncation only for the selected conversation. |
 | Unsent native chat | Temporary `draft:` identity | Derived from the buffer name until a stable ID is available. Replace it with the acknowledged ID on send. |
-| Archive | Group ID and `archive:` filename | Read only from the group's archive listing. A renamed or reopened archive requires a refresh. |
+| Archive | Group ID and `archive:` filename | Preview only listed files in the group. On explicit resume, verify the log identity and reuse any confirmed live owner. |
 | File | Canonical path below the selected root | Display name, directory flag and optional preview. Revalidate before editing. |
 
 Task ownership comes from the native assignee. A related question can carry a separate buffer-local task reference. That reference alone grants no ownership and may be unavailable after restoration. A chat title can change during the first turn. Never use a title or row number as a mutation key.
@@ -209,7 +209,7 @@ In 0.9.46 the native desktop helper `agent-send-msg!` builds `agent-editor-conte
 6. A connection error before dispatch and a lost reply after dispatch have different implications. After dispatch, report an unknown outcome and read back the native record before considering another attempt. Never automatically replay a write. A client timeout does not cancel daemon work.
 7. Stop and close the polling timer on detach. Save navigation through a temporary file and rename it under `stdpath('state')`, keyed by a hash of the socket path. Keep transcript bodies, task notes, file previews, composer text and credentials out of this file.
 
-Current limits include a 7,900-byte encoded request, a 16 MiB reply, up to 60 archive rows and a transcript tail of 400 native blocks and up to 48,000 characters. The wire limit includes Scheme and encoding overhead. To fit a long prompt, the adapter stages large Base64 string literals in mode 0600 temporary files and unlinks them on completion, cancellation or timeout. Both processes need access to the same local temporary directory. Abnormal termination may leave temporary files behind. Expressions over 1 MiB are refused before staging. Reference a saved workspace file for longer context. The client polls snapshots and does synchronous directory scans. Large groups, slow filesystems and long replies can increase latency.
+Current limits include a 7,900-byte encoded request, a 16 MiB reply, pages of up to 60 archives and transcript pages of 400 native blocks and up to 48,000 characters. The wire limit includes Scheme and encoding overhead. To fit a long prompt, the adapter stages large Base64 string literals in mode 0600 temporary files and unlinks them on completion, cancellation or timeout. Both processes need access to the same local temporary directory. Abnormal termination may leave temporary files behind. Expressions over 1 MiB are refused before staging. Reference a saved workspace file for longer context. The client polls snapshots and does synchronous directory scans. Large groups, slow filesystems and long replies can increase latency.
 
 ## Acceptance criteria
 
