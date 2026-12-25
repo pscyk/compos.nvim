@@ -90,6 +90,7 @@ stop = function(s)
     api.nvim_del_augroup_by_id(s.events)
   end
   for w in pairs(s.owned) do
+    actions.highlight(s.panes[w], false)
     media.clear(w)
   end
   -- Even during startup the create reply carries the ID needed for cleanup.
@@ -317,6 +318,7 @@ function Session:motion()
     return
   end
   local p = panes.here(self)
+  actions.highlight(p, true)
   if not p or not p.view or type(p.row.list) ~= 'table' then
     return
   end
@@ -407,8 +409,12 @@ local function hook(s)
   on('CursorMoved', function()
     s:motion()
   end)
+  on('WinLeave', function()
+    actions.highlight(panes.here(s), false)
+  end)
   on('WinEnter', function()
     if s:visible() and not s.applying then
+      actions.highlight(panes.here(s), true)
       for _, p in pairs(s.panes) do
         panes.header(s, p)
       end
@@ -423,6 +429,7 @@ local function hook(s)
       return
     end
     layout.hide(s, win)
+    actions.highlight(s.panes[win], false)
     media.clear(win)
     s.panes[win] = nil
     vim.schedule(function()

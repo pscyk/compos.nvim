@@ -46,7 +46,7 @@ The following shortcuts apply to generated, read-only panes. Use `g.` or `:Compo
 | `[t` / `]t` | Send left or right to step through tabs in lists that support them |
 | `F5` | Refresh from the daemon |
 
-**App keys** in the status line are bindings in Compos. Use `:ComposKey /` to run a list's own filter. Use `:ComposKey k` only if you intend the app's `k` action, which can unload a package in Packages. Local `k` moves the Vim cursor. A supported Compos prompt uses Neovim's input or selection UI. Use `:ComposPrompt` to return to a pending prompt.
+The status line shows Vim shortcuts first. App bindings start with `:ComposKey`. A gold highlight marks the control under the cursor. Green marks the active tab. Use `:ComposKey /` to run a list's own filter. Use `:ComposKey k` only if you intend the app's `k` action, which can unload a package in Packages. Local `k` moves the Vim cursor. A supported Compos prompt uses Neovim's input or selection UI. Use `:ComposPrompt` to return to a pending prompt.
 
 Writable daemon buffers use Neovim's `acwrite` mode. Edit normally and use `:w` to send your changes to Compos. For a file-backed buffer this also requests a save to disk. If the daemon copy changes while you edit, use `:ComposAppDiff` to compare the two versions. `:ComposAppReload` reloads a clean buffer. **`:ComposAppReload!` discards local edits** in the current app buffer.
 
@@ -58,7 +58,7 @@ Try `:ComposApp events` for incoming events, `:ComposApp watchers` for agent lis
 
 ## Frame and recovery
 
-App sessions use a private Compos frame. A temporary handler keeps that frame alive across tab switches. A heartbeat runs every 20 seconds. The daemon releases a disconnected client after 90 seconds without a heartbeat and removes the handler after the last native client closes. A daemon restart can invalidate the frame. No command or edit is automatically repeated after a disconnect.
+Each app session starts on a private, empty Compos frame. Other workspaces’ recent buffers stay out of the new splits. If a preview covers the list that opened it, Compos uses the app’s own layout to bring both back. A temporary handler keeps that frame alive across tab switches. A heartbeat runs every 20 seconds. The daemon releases a disconnected client after 90 seconds without a heartbeat and removes the handler after the last native client closes. A daemon restart can invalidate the frame. No command or edit is automatically repeated after a disconnect.
 
 If the frame is gone, open a fresh app with `:ComposApp`. When you still have edits, `:ComposLiveClose!` detaches them into ordinary unnamed Neovim buffers. Check `:ls` and use `:write {path}` to save copies before quitting. This also works if the app has removed the original buffer. `:ComposAppReload!` explicitly discards a local edit when the matching remote buffer still exists.
 

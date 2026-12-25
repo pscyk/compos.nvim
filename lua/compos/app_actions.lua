@@ -35,12 +35,51 @@ local function row_action(a)
   return a.anchor or (a.click and vim.startswith(a.click, 'list:'))
 end
 
+function M.has_controls(view)
+  for _, a in ipairs(view.actions) do
+    if not row_action(a) then
+      return true
+    end
+  end
+  return false
+end
+
 local function under(p)
   if not p or not p.view then
     return
   end
   local cursor = api.nvim_win_get_cursor(p.win)
   return render.hit(p.view, cursor[1], cursor[2])
+end
+
+-- The same row can host several independent links or filter tabs. Highlight
+-- exactly the byte span Enter would activate, leaving the app selection intact.
+local focus_ns = api.nvim_create_namespace('compos-app-focus')
+function M.highlight(p, active)
+  if not p or not p.view then
+    return
+  end
+  local action = active and under(p) or nil
+  if action and row_action(action) then
+    action = nil
+  end
+  if p.highlight == action then
+    return
+  end
+  p.highlight = action
+  if api.nvim_buf_is_loaded(p.buf) then
+    api.nvim_buf_clear_namespace(p.buf, focus_ns, 0, -1)
+    if action then
+      api.nvim_buf_set_extmark(p.buf, focus_ns, action.line - 1, action.col, {
+        end_col = action.finish,
+        hl_group = 'ComposAppFocus',
+        priority = 200,
+      })
+    end
+  end
+  if api.nvim_win_is_valid(p.win) and api.nvim_win_get_buf(p.win) == p.buf then
+    vim.wo[p.win].cursorline = not action
+  end
 end
 
 function M.key(s, key)

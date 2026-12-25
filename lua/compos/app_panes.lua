@@ -54,15 +54,39 @@ function M.header(s, p)
     alert and 'BarAlert' or win == api.nvim_get_current_win() and 'StatusActive' or 'StatusDim',
     safe(tag)
   )
-  local hints = p.view and p.view.footer or ''
+  local hints = {}
   local help = p.rec.readonly and 'g.  actions' or ':w  save'
   if s.snapshot and s.snapshot.prompt then
     help = ':ComposPrompt'
+  elseif p.view then
+    local remaining = width - #help - 2
+    local function show(label)
+      local size = text.width(label) + 2
+      if size <= remaining then
+        hints[#hints + 1] = label
+        remaining = remaining - size
+      end
+    end
+    if next(p.view.rows) then
+      show('[r ]r rows')
+    end
+    if p.view.tabs then
+      show('[t ]t tabs')
+    end
+    local controls = actions.has_controls(p.view)
+    if controls then
+      show('[a ]a controls')
+    end
+    if controls or next(p.view.rows) then
+      show('Enter open')
+    end
+    if p.view.hints[1] then
+      -- Never truncate a package command into a different, shorter key.
+      local first = p.view.hints[1]
+      show(text.width(first) + 2 <= remaining and first or ':ComposKey {key}')
+    end
   end
-  local footer = ' %#ComposStatusKey#'
-    .. help
-    .. '%#ComposStatusDim#  '
-    .. safe(text.fit(hints, math.max(1, width - #help - 5)))
+  local footer = ' %#ComposStatusKey#' .. help .. '%#ComposStatusDim#  ' .. safe(table.concat(hints, '  '))
   local wo = vim.wo[win]
   if wo.winbar ~= header then
     wo.winbar = header
@@ -184,7 +208,6 @@ local function app_view(s, p, changed, follow)
       )
     end
   end
-  M.header(s, p)
 end
 
 local function attach(s, win, row, follow)
@@ -192,6 +215,7 @@ local function attach(s, win, row, follow)
   local rec = buffer(s, row)
   local changed = not prev or prev.buf ~= rec.buf or api.nvim_win_get_buf(win) ~= rec.buf
   if changed then
+    actions.highlight(prev, false)
     media.clear(win)
     api.nvim_win_set_buf(win, rec.buf)
   end
@@ -213,6 +237,7 @@ function M.apply(s, snapshot, why)
   local restore = why == 'open' or why == 'command' or why == 'refresh'
   for win, p in pairs(s.panes) do
     if not layout.valid(s, win) or api.nvim_win_get_buf(win) ~= p.buf then
+      actions.highlight(p, false)
       media.clear(win)
       layout.hide(s, win)
       s.panes[win] = nil
@@ -229,8 +254,9 @@ function M.apply(s, snapshot, why)
       attach(s, win, row, follow)
     end
   end
-  for win in pairs(s.panes) do
+  for win, p in pairs(s.panes) do
     if not visible[win] then
+      actions.highlight(p, false)
       media.clear(win)
       s.panes[win] = nil
     end
@@ -241,6 +267,10 @@ function M.apply(s, snapshot, why)
     if layout.valid(s, win) and win ~= api.nvim_get_current_win() then
       api.nvim_set_current_win(win)
     end
+  end
+  for w, p in pairs(s.panes) do
+    M.header(s, p)
+    actions.highlight(p, w == api.nvim_get_current_win())
   end
   -- Preview buffers can be numerous. Release only unmodified, hidden
   -- generated pages. An actual editing buffer retains undo and local changes.

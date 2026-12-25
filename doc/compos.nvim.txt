@@ -269,8 +269,9 @@ App navigation ~
     F5               Refresh the app and restore missing panes.
 
 These shortcuts apply to generated, read-only panes. Use g. or
-:ComposAction in any app pane. The status line labels the daemon's
-bindings as App keys. In Normal mode, k moves up, / searches locally
+:ComposAction in any app pane. Gold marks the control under the
+cursor. Green marks the active tab. The status line shows app keys
+with :ComposKey. In Normal mode, k moves up, / searches locally
 and q records a macro. Use :ComposKey / to run the app's own filter.
 :ComposPrompt reopens a pending input or selection prompt.
 

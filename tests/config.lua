@@ -52,6 +52,7 @@ for _, bad in ipairs({
   { { inline = { max_lines = 45 } }, 'inline.max_lines' },
   { { timer = 1 }, 'timer' },
   { { live = false }, 'live' },
+  { { live = { executable = 'obsolete' } }, 'Unknown option live.executable' },
   { { live = { refresh_ms = false } }, 'live.refresh_ms' },
   { { live = { graphics = 1 } }, 'live.graphics' },
   { { live = { layout = 'one' } }, 'live.layout' },

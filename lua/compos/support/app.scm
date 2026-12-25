@@ -78,7 +78,12 @@
   (let* ((old (car (frame-list))) (frame (make-frame!)) (ready #f))
     (unwind-protect
       (lambda ()
-        (with-selected-frame frame (lambda () (set-frame-local! 'nvim-app-owner token)))
+        (with-selected-frame frame (lambda ()
+          (set-frame-local! 'nvim-app-owner token)
+          ;; A new frame inherits the most recently visited buffer. Begin on
+          ;; Compos's empty pane even when the command only opens a prompt.
+          (panes--empty-buffer!)
+          (window-set-buffer! (active-window) panes-empty-buffer)))
         (when (null? *nvim-app-clients-v1*)
           (advice-add! 'frame-client-lost! 'around 'compos-nvim-client-v1 'nvim-app-frame-lost))
         (set! *nvim-app-clients-v1* (alist-put *nvim-app-clients-v1* frame token))
@@ -181,6 +186,20 @@
   (unless (and (string? cmd) (member cmd (command-names)))
     (error "No such Compos command" cmd))
   (run-command cmd))
+
+;; A listing that opens from a single pane can have its preview replace it.
+;; Restore only a missing listing explicitly returned by the command and
+;; related to the visible page. Never replay the command or infer by name.
+(define (nvim-app-launch! cmd)
+  (let* ((frame (selected-frame)) (buf (nvim-app-exact! cmd)))
+    (when (and (equal? frame (selected-frame)) (not (minibuffer-active?))
+               (string? buf) (buffer-known? buf) (list-mode-of buf)
+               (not (window-showing buf))
+               (equal? (buffer-relation (current-buffer) 'detail) buf)
+               (app-id buf) (equal? (app-id buf) (app-id (current-buffer))))
+      (app-layout! (app-id buf) 0)
+      (let ((win (window-showing buf)))
+        (when win (select-window! win))))))
 
 (define (nvim-app-target row &optional launching)
   (let* ((win (plist-get row 'id))
@@ -297,13 +316,12 @@
     ((eq? kind 'answer) (nvim-app-answer! args))
     ((minibuffer-active?) (error "Finish or cancel the Compos prompt first"))
     ((eq? kind 'open)
-      (cond
-        ((eq? (plist-get args 'layout) 'halves) (panes-choose-layout! 'halves))
-        ((eq? (plist-get args 'layout) 'columns) (panes-choose-layout! 'columns)))
-      ;; Keep group-specific layouts in the other client untouched. Free
-      ;; layout preserves the current shares and lets an app add more panes.
+      ;; Set only this frame's capacity. panes-choose-layout! fills empty
+      ;; panes from the group's MRU and can expose unrelated buffers.
+      (let ((layout (plist-get args 'layout)))
+        (when (member layout '(halves columns)) (panes-frame-layout-set! layout)))
       (panes-frame-layout-set! 'free)
-      (nvim-app-exact! (plist-get args 'command)))
+      (nvim-app-launch! (plist-get args 'command)))
     ;; A registry entry is an independent app launch. A fresh redraw of the
     ;; previous list must not prevent switching apps. Row actions still
     ;; require the original version, window and immutable buffer ID.
@@ -312,7 +330,7 @@
       (let ((b (nvim-app-target row #t)))
         (unless (and (select-window! (plist-get row 'id)) (equal? b (current-buffer)))
           (error "Compos pane moved"))
-        (nvim-app-exact! (plist-get args 'command))))
+        (nvim-app-launch! (plist-get args 'command))))
     (else
       (let ((b (nvim-app-focus! row (eq? kind 'move))))
         (cond

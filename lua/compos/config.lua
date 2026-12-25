@@ -75,7 +75,7 @@ local function options(path, supplied, base, optional)
     local field = path .. '.' .. tostring(name)
     local expected = base[name]
     if expected == nil then
-      assert(optional[name], 'Unknown option ' .. field)
+      assert(optional and optional[name], 'Unknown option ' .. field)
     elseif type(expected) == 'string' then
       nonempty(field, value)
     elseif type(expected) == 'number' then

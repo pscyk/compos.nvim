@@ -231,7 +231,24 @@ local old_open = vim.ui.open
 vim.ui.open = function(url)
   opened[#opened + 1] = url
 end
-keys('gg]a<CR>]a<CR>')
+local photo_buf = api.nvim_get_current_buf()
+local function focused()
+  local ns = api.nvim_get_namespaces()['compos-app-focus']
+  local marks = api.nvim_buf_get_extmarks(photo_buf, ns, 0, -1, { details = true })
+  if #marks == 0 then
+    return ''
+  end
+  assert(#marks == 1 and not vim.wo.cursorline)
+  local mark = marks[1]
+  assert(mark[4].hl_group == 'ComposAppFocus')
+  return api.nvim_get_current_line():sub(mark[3] + 1, mark[4].end_col)
+end
+keys('gg]a')
+assert(focused():find('Wikipedia', 1, true) and not focused():find('Maps', 1, true))
+keys('<CR>]a')
+assert(focused():find('Google Maps', 1, true) and not focused():find('Wikipedia', 1, true))
+keys('<CR><C-w>l')
+assert(focused() == '', 'Link highlight survived leaving its split')
 vim.ui.open = old_open
 assert(
   #opened == 2 and opened[1] ~= opened[2] and opened[1]:match('^https://') and opened[2]:match('^https://'),

@@ -82,7 +82,10 @@ local function expect(label, condition)
       .. ' '
       .. vim.inspect(notifications)
       .. ' '
-      .. table.concat(lines(0), ' '):sub(1, 300)
+      .. vim.inspect(vim.tbl_map(function(w)
+        return vim.b[api.nvim_win_get_buf(w)].compos_app or {}
+      end, api.nvim_tabpage_list_wins(0)))
+      .. table.concat(lines(0), ' '):sub(1, 180)
   )
 end
 
@@ -124,12 +127,23 @@ require('compos').setup({ timeout_ms = 32000, live = { graphics = false, preview
 local guard = '(list (current-buffer) (active-window) (window-list) (package-installed) (package-lock))'
 local before = read(guard)
 local function exercise()
+  local prior = read([[(and (buffer-known? "*packages*") (list-current "*packages*")
+    (plist-get (list-current "*packages*") 'name))]])
   vim.cmd('ComposPackages')
   expect('package list and preview', function()
-    return pane('*packages*') and pane('*packages:agent*')
+    return pane('*packages*') and pane('*packages:' .. (prior or 'agent') .. '*')
   end)
   local frame, packages = live.status().frame, pane('*packages*')
   assert(packages == api.nvim_get_current_win() and has(packages, 'agent-connectors'))
+  if prior and prior ~= 'agent' then
+    locate(packages, '^%s*agent%s')
+    expect('first package preview', function()
+      return pane('*packages:agent*')
+    end)
+  end
+  local status = vim.wo[packages].statusline
+  assert(status:find('g.  actions', 1, true) and not status:find('App keys', 1, true), status)
+  assert(status:find('[t ]t tabs', 1, true), status)
   assert(read('nvim-test-offline-count') == 1)
   keys(']r')
   expect('next package selected', function()
@@ -144,6 +158,11 @@ local function exercise()
 
   -- Select the core tab, which shares a line with three other controls.
   locate(packages, 'core %d+')
+  local marks =
+    api.nvim_buf_get_extmarks(0, api.nvim_get_namespaces()['compos-app-focus'], 0, -1, { details = true })
+  assert(#marks == 1 and marks[1][4].hl_group == 'ComposAppFocus')
+  local span = api.nvim_get_current_line():sub(marks[1][3] + 1, marks[1][4].end_col)
+  assert(span:match('core %d+') and not span:find('stdlib', 1, true), span)
   keys('<CR>')
   expect('core packages', function()
     return has(packages, 'editor') and not has(packages, 'agent-connectors')
@@ -184,6 +203,25 @@ local function exercise()
     return pane('*app-registry:app-registry*')
   end)
   assert(read('nvim-test-offline-count') == 2)
+  -- A real list command on a single pane can replace itself with a detail.
+  -- Its returned owner and native detail relation identify what to restore.
+  assert(read([[(begin
+    (define-command "test-native-plain-start" "Open a list once"
+      (lambda ()
+        (unless (equal? (map cadr (window-list)) (list panes-empty-buffer))
+          (error "A new frame inherited unrelated work"))
+        (run-command "packages")))
+    #t)]]))
+  local single = read([[(let* ((token "test-native-single") (f (nvim-app-new! token)))
+    (unwind-protect
+      (lambda ()
+        (nvim-app-call-v1 f token 'open '() (list 'command "test-native-plain-start" 'layout 'keep))
+        (with-selected-frame f (lambda ()
+          (list (current-buffer) (map cadr (window-list))))))
+      (lambda () (nvim-app-close! f token))))]])
+  assert(single[1] == '*packages*' and #single[2] == 2, vim.inspect(single))
+  assert(vim.tbl_contains(single[2], '*packages:agent-listen*'), vim.inspect(single))
+  assert(read('nvim-test-offline-count') == 3, 'The app command was repeated')
   assert(
     vim.deep_equal(before, read(guard)),
     'App controls affected the original frame or installed packages'

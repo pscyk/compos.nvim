@@ -71,11 +71,11 @@ local list = {
   text = pre .. a .. b,
 }
 local view = check(list, 48)
-assert(hit(view, 'all 2').click == 'list-tab:all')
+assert(view.tabs and hit(view, 'all 2').click == 'list-tab:all')
 assert(hit(view, 'mine').click == 'list-tab:mine')
 assert(view.index[find(view, '東京')] == 0 and view.index[find(view, 'München')] == 1)
 assert(view.cursor == view.rows[2] and view.spans[view.cursor].active)
-assert(view.footer == 'App keys  k remove' and not body(view):find('remove'))
+assert(vim.deep_equal(view.hints, { ':ComposKey k remove' }) and not body(view):find('remove'))
 
 -- Plain Compos lists include real padding, blank cells and section rules.
 -- The same screen columns must line up in every record, including wide
@@ -271,6 +271,30 @@ end
 local function link(name)
   return { tag = 'a', text = name, href = 'https://example.org/' .. name }
 end
+
+-- Size the separator in cells, but keep it out of both UTF-8 hit ranges.
+local refs = { blocks = { { tag = 'c-toolbar', children = { link('旅行'), link('Maps') } } } }
+local gap = ' · '
+local fit = vim.fn.strdisplaywidth('旅行' .. gap .. 'Maps') + 2
+local together = check(refs, fit)
+local left, right = hit(together, '旅行'), hit(together, 'Maps')
+assert(#together.lines == 1 and body(together):find('旅行' .. gap .. 'Maps', 1, true))
+assert(left.url == 'https://example.org/旅行' and right.url == 'https://example.org/Maps')
+assert(left.finish - left.col == #'旅行' and right.col - left.finish == #gap)
+for byte = left.finish, right.col - 1 do
+  assert(not render.hit(together, 1, byte))
+end
+assert(together.spans[1][2][3] == 'ComposDim')
+local apart = check(refs, fit - 1)
+assert(
+  hit(apart, '旅行').line == 1 and hit(apart, 'Maps').line == 2 and not body(apart):find('·', 1, true)
+)
+local mixed = check(
+  { blocks = { { tag = 'c-toolbar', children = { link('Docs'), button('Retry'), link('Help') } } } },
+  50
+)
+assert(not body(mixed):find('·', 1, true) and hit(mixed, 'Retry').click == 'retry')
+
 local nested = {
   blocks = {
     {

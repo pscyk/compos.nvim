@@ -127,6 +127,9 @@ function View:buttons(nodes, source)
   local runs, width = {}, 0
   block.each_inline(nodes, self.raw, function(node, label, key, action)
     local tab = node.tag == 'c-tab'
+    if tab and action then
+      self.frame.tabs = true
+    end
     local active = block.has(node, 'c-tab-on') or block.attr(node, 'current') == 'true'
     if key and not tab then
       self:hint(key, label)
@@ -135,13 +138,17 @@ function View:buttons(nodes, source)
       local item = tab and active and (' ' .. label .. ' ')
         or (node.tag == 'c-action' and ('[ ' .. label .. ' ]') or label)
       local w = text.width(item)
-      if width > 0 and width + w + 1 > self.frame.width then
+      local prior = runs[#runs] and runs[#runs][3]
+      local adjacent = prior and prior.url and action and action.url and prior ~= action
+      local gap = adjacent and ' · ' or ' '
+      local gap_width = text.width(gap)
+      if width > 0 and width + w + gap_width > self.frame.width then
         self:put(runs, source)
         runs, width = {}, 0
       end
       if width > 0 then
-        runs[#runs + 1] = { ' ' }
-        width = width + 1
+        runs[#runs + 1] = { gap, adjacent and 'Dim' or nil }
+        width = width + gap_width
       end
       local face = active and 'Tab' or block.face(node.class, tab and 'Dim' or 'Cyan')
       runs[#runs + 1] = { item, face, action }
@@ -184,7 +191,7 @@ end
 function View:hint(key, label)
   if not self.keys[key] then
     self.keys[key] = true
-    self.hints[#self.hints + 1] = key .. ' ' .. label
+    self.hints[#self.hints + 1] = ':ComposKey ' .. key .. ' ' .. label
   end
 end
 
@@ -660,7 +667,7 @@ function M.render(snapshot, width, options)
   for _, node in ipairs(array(snapshot.footer)) do
     self:footer(node)
   end
-  f.footer = #self.hints > 0 and ('App keys  ' .. table.concat(self.hints, '   ')) or ''
+  f.hints = self.hints
   f.cursor = self.selected and f.rows[self.selected + 1] or f.cursor or first
   return f
 end
