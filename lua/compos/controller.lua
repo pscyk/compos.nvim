@@ -354,10 +354,14 @@ function C:draw(pane)
   end
   local w, b = self.wins[pane], self.buffers[pane]
   require('compos.actions').view_maps(self, b, pane)
-  local anchor, offset
-  if pane == 'detail' and self.chat and not self.follow then
-    anchor = self:current(pane)
-    offset = anchor and api.nvim_win_get_cursor(w)[1] - anchor.line
+  local anchor, offset, win_view, tick
+  if pane == 'detail' and self.chat then
+    tick = api.nvim_buf_get_changedtick(b)
+    win_view = api.nvim_win_call(w, vim.fn.winsaveview)
+    if not self.follow then
+      anchor = self:current(pane)
+      offset = anchor and win_view.lnum - anchor.line
+    end
   end
   if pane == 'detail' and not self.rendering then
     layout.status(self, pane)
@@ -377,52 +381,89 @@ function C:draw(pane)
   if pane == 'board' then
     self.targets = targets or {}
   end
-  local line
-  if pane == 'detail' then
-    if self.chat and self.follow then
-      line = api.nvim_buf_line_count(b)
-    elseif self.scroll_top then
-      line = 1
-    elseif anchor then
-      local found = entries[index(entries, anchor)]
-      if found then
-        line = math.min(found.line + offset, found.last or found.line)
+  local painted = tick ~= nil and api.nvim_buf_get_changedtick(b) ~= tick
+  local prev_drawing = self.drawing
+  self.drawing = true
+  local ok, why = pcall(function()
+    local line
+    if pane == 'detail' and self.chat then
+      local max_line = math.max(1, api.nvim_buf_line_count(b))
+      if self.follow then
+        local bot = vim.fn.line('w$', w)
+        if painted or win_view.lnum ~= max_line or (bot > 0 and bot < max_line) then
+          api.nvim_win_set_cursor(w, { max_line, 0 })
+          local after = api.nvim_win_call(w, vim.fn.winsaveview)
+          self.detail_scroll_mark = { topline = after.topline, lnum = after.lnum }
+        end
+      elseif self.scroll_top then
+        api.nvim_win_set_cursor(w, { 1, 0 })
+        local after = api.nvim_win_call(w, vim.fn.winsaveview)
+        self.detail_scroll_mark = { topline = after.topline, lnum = after.lnum }
+      elseif painted then
+        local target = math.min(win_view.lnum, max_line)
+        if anchor then
+          local found = entries[index(entries, anchor)]
+          if found then
+            local upper = found.last or max_line
+            target = math.max(1, math.min(found.line + offset, upper, max_line))
+          end
+        end
+        local next_view = vim.deepcopy(win_view)
+        next_view.lnum = target
+        next_view.topline = math.max(1, math.min(max_line, win_view.topline + (target - win_view.lnum)))
+        local cur_view = api.nvim_win_call(w, vim.fn.winsaveview)
+        if cur_view.lnum ~= next_view.lnum or cur_view.topline ~= next_view.topline then
+          api.nvim_win_call(w, function()
+            vim.fn.winrestview(next_view)
+          end)
+          local after = api.nvim_win_call(w, vim.fn.winsaveview)
+          self.detail_scroll_mark = { topline = after.topline, lnum = after.lnum }
+        end
+      end
+      self.scroll_top = false
+    elseif pane == 'detail' then
+      if self.scroll_top then
+        line = 1
+      end
+      self.scroll_top = false
+    elseif pane == 'inbox' then
+      local pick = entries[index(entries, { kind = 'inbox', id = self.inbox_pick })]
+      line = pick and pick.line or 1
+    elseif explore.surface(self, pane) then
+      if explore.listing(self, pane) then
+        local pos = index(entries, self.selected)
+        line = pos and entries[pos].line or 1
+      elseif self.explore and self.explore.reset then
+        line = 1
+        self.explore.reset = nil
+      end
+    elseif pane == 'board' and require('compos.overview').is_markdown_mode(self) then
+      -- Preserve smooth manual scroll position on interactive Markdown dashboards.
+      local max_line = math.max(1, api.nvim_buf_line_count(b))
+      local cur = api.nvim_win_get_cursor(w)[1]
+      if cur > max_line then
+        line = max_line
+      end
+    else
+      local pick = self.selected
+      if pane == 'rail' and (not pick or pick.kind ~= 'chat') and self.group then
+        pick = { id = self.group.id, kind = 'group' }
+      end
+      local i = index(entries, pick)
+      if pane == 'rail' and api.nvim_get_current_win() == w then
+        i = index(entries, self.rail_pick) or i
+      end
+      if i then
+        line = entries[i].line
       end
     end
-    self.scroll_top = false
-  elseif pane == 'inbox' then
-    local pick = entries[index(entries, { kind = 'inbox', id = self.inbox_pick })]
-    line = pick and pick.line or 1
-  elseif explore.surface(self, pane) then
-    if explore.listing(self, pane) then
-      local pos = index(entries, self.selected)
-      line = pos and entries[pos].line or 1
-    elseif self.explore and self.explore.reset then
-      line = 1
-      self.explore.reset = nil
+    if line and line ~= api.nvim_win_get_cursor(w)[1] then
+      api.nvim_win_set_cursor(w, { line, 0 })
     end
-  elseif pane == 'board' and require('compos.overview').is_markdown_mode(self) then
-    -- Preserve smooth manual scroll position on interactive Markdown dashboards.
-    local max_line = math.max(1, api.nvim_buf_line_count(b))
-    local cur = api.nvim_win_get_cursor(w)[1]
-    if cur > max_line then
-      line = max_line
-    end
-  else
-    local pick = self.selected
-    if pane == 'rail' and (not pick or pick.kind ~= 'chat') and self.group then
-      pick = { id = self.group.id, kind = 'group' }
-    end
-    local i = index(entries, pick)
-    if pane == 'rail' and api.nvim_get_current_win() == w then
-      i = index(entries, self.rail_pick) or i
-    end
-    if i then
-      line = entries[i].line
-    end
-  end
-  if line and line ~= api.nvim_win_get_cursor(w)[1] then
-    api.nvim_win_set_cursor(w, { line, 0 })
+  end)
+  self.drawing = prev_drawing
+  if not ok then
+    error(why)
   end
   if pane == 'detail' or pane == 'board' then
     md.attach(self, pane, md_rows, saved)

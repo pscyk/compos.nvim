@@ -16,6 +16,9 @@ local function attach(s)
       require('compos.actions').on_cursor(s, pane)
     end
   end)
+  on('WinScrolled', function()
+    require('compos.actions').on_scroll(s, vim.v.event)
+  end)
   on('TabLeave', function()
     if layout.active(s) then
       if package.loaded['compos.media'] then

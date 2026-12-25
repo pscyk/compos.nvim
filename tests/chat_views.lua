@@ -5,6 +5,13 @@ local bar = require('compos.chatbar')
 local tasks = require('compos.tasks')
 local chats = require('compos.chats')
 local state = require('compos.state')
+local controller = require('compos.controller')
+local session
+local new_controller = controller.new
+controller.new = function(opts)
+  session = new_controller(opts)
+  return session
+end
 state.load = function()
   return { groups = {} }
 end
@@ -149,5 +156,66 @@ for _, width in ipairs({ 24, 39, 40, 58, 80, 155 }) do
     assert(h:find('summary  info  log') and h:find(unsafe, 1, true), h)
   end
 end
+c.close()
+
+-- Scrolling the chat pane (focused or unfocused) must stop tail-following so
+-- background chat polls do not snap the viewport back to the bottom.
+local long_lines = {}
+for i = 1, 90 do
+  long_lines[i] = 'Line ' .. i .. ' of the transcript body.'
+end
+sample.parts = {
+  { 'user', 'Long prompt', false, 0 },
+  { 'prose', table.concat(long_lines, '\n'), 20 },
+  { 'meta', 'turn 1.0s', 9000 },
+}
+c.open(group.name, 'Agents')
+win = assert(pane('detail'))
+board = assert(pane('board'))
+local s = assert(session)
+local buf = api.nvim_win_get_buf(win)
+local total = api.nvim_buf_line_count(buf)
+assert(total > 80 and s.follow and api.nvim_win_get_cursor(win)[1] == total)
+
+-- 1. Moving up by a single line from the bottom pauses tail-following.
+api.nvim_set_current_win(win)
+api.nvim_win_set_cursor(win, { total - 1, 0 })
+require('compos.actions').on_cursor(s, 'detail')
+assert(not s.follow, 'k from bottom should pause follow')
+s:read_chat()
+assert(api.nvim_win_get_cursor(win)[1] == total - 1, 'poll snapped cursor back to bottom')
+
+-- Jumping back to the last line resumes following.
+api.nvim_win_set_cursor(win, { total, 0 })
+require('compos.actions').on_cursor(s, 'detail')
+assert(s.follow, 'G to bottom should resume follow')
+
+-- 2. Unfocused viewport scroll (e.g. mouse wheel over chat while board has focus)
+-- pauses tail-following and preserves both cursor and topline across streaming updates.
+api.nvim_set_current_win(board)
+api.nvim_win_call(win, function()
+  vim.fn.winrestview({ lnum = 20, topline = 10 })
+end)
+require('compos.actions').on_scroll(s, { [tostring(win)] = { topline = -30 } })
+assert(not s.follow, 'unfocused upward scroll should pause follow')
+s:read_chat()
+local stayed = api.nvim_win_call(win, vim.fn.winsaveview)
+assert(stayed.lnum == 20 and stayed.topline == 10, vim.inspect(stayed))
+
+-- Even while new lines stream at the bottom, scrolled position stays anchored.
+sample.parts[#sample.parts + 1] = { 'prose', 'Streaming reply line 1\nStreaming reply line 2', 9100 }
+s:read_chat()
+local streamed = api.nvim_win_call(win, vim.fn.winsaveview)
+assert(
+  api.nvim_buf_line_count(buf) > total and streamed.lnum == 20 and streamed.topline == 10,
+  vim.inspect(streamed)
+)
+
+-- Scrolling unfocused all the way back to the bottom resumes tail-following.
+api.nvim_win_call(win, function()
+  vim.cmd.normal({ args = { 'G' }, bang = true })
+end)
+require('compos.actions').on_scroll(s, { [tostring(win)] = { topline = 50 } })
+assert(s.follow, 'unfocused scroll back to bottom should resume follow')
 c.close()
 print('Chat view tests passed')

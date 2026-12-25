@@ -97,7 +97,7 @@ local function move(s, pane, delta, edge)
 end
 
 function M.on_cursor(s, pane)
-  if s.rendering or s.sizing or not s:active() or s.wins[pane] ~= api.nvim_get_current_win() then
+  if s.rendering or s.drawing or s.sizing or not s:active() or s.wins[pane] ~= api.nvim_get_current_win() then
     return
   end
   if explore.surface(s, pane) then
@@ -108,9 +108,13 @@ function M.on_cursor(s, pane)
     return require('compos.md_display').update(s, doc)
   end
   if pane == 'detail' then
-    local last = api.nvim_buf_line_count(s.buffers.detail)
+    s.detail_scroll_mark = nil
     if s.chat then
-      s.follow = api.nvim_win_get_cursor(s.wins.detail)[1] >= last - 1
+      local win, buf = s.wins.detail, s.buffers.detail
+      local last = api.nvim_buf_line_count(buf)
+      local cur = api.nvim_win_get_cursor(win)[1]
+      local bot = vim.fn.line('w$', win)
+      s.follow = cur >= last and (bot == 0 or bot >= last)
     end
     return
   end
@@ -138,6 +142,40 @@ function M.on_cursor(s, pane)
     end
     s:select(e)
     s:render()
+  end
+end
+
+function M.on_scroll(s, event)
+  if
+    s.rendering
+    or s.drawing
+    or s.sizing
+    or not s:active()
+    or not s.chat
+    or not layout.valid(s, 'detail')
+  then
+    return
+  end
+  local win, buf = s.wins.detail, s.buffers.detail
+  local delta = type(event) == 'table' and event[tostring(win)]
+  if type(delta) ~= 'table' or (delta.topline or 0) == 0 then
+    return
+  end
+  local view = api.nvim_win_call(win, vim.fn.winsaveview)
+  local mark = s.detail_scroll_mark
+  if mark and mark.topline == view.topline and mark.lnum == view.lnum then
+    s.detail_scroll_mark = nil
+    return
+  end
+  s.detail_scroll_mark = nil
+  local last = api.nvim_buf_line_count(buf)
+  local bot = vim.fn.line('w$', win)
+  if delta.topline < 0 or (bot > 0 and bot < last) then
+    s.follow = false
+  elseif delta.topline > 0 and (bot == 0 or bot >= last) then
+    -- Unfocused mouse-wheel scroll back to the very end resumes tailing;
+    -- focused scroll only resumes once the cursor is also at the end.
+    s.follow = win ~= api.nvim_get_current_win() or view.lnum >= last
   end
 end
 
