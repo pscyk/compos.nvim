@@ -28,18 +28,34 @@ local function header(s)
   local mode = s.failed and 'OFFLINE'
     or s.busy and 'OPENING'
     or not s.online and 'CONNECTING'
-    or s.capture and 'INPUT'
-    or 'NORMAL'
-  local label = s.notice or s.title or 'Connecting to local Compos'
-  local hint = s.capture and 'Esc  release' or 'i  input    F2  M-x    ?  keys    q  close'
+    or s.capture and (s.prompt and 'PROMPT' or 'APP KEYS')
+    or 'NAV'
+  local face = (s.failed or s.disconnected) and 'BarAlert'
+    or s.capture and 'AppKeys'
+    or s.ready and 'StatusActive'
+    or 'StatusDim'
   local width = api.nvim_win_get_width(s.win)
-  if width < 78 then
-    hint = s.capture and 'Esc' or '?  keys'
+  local hint
+  if s.failed then
+    hint = 'q  close'
+  elseif s.capture then
+    hint = width >= 80 and 'Keys go to Compos    Esc  navigation' or 'Esc  navigation'
+  elseif width >= 108 then
+    hint = 'hjkl  arrows    i  app keys    F2  M-x    ?  keys    q  close'
+  elseif width >= 65 then
+    hint = 'i  app keys    F2  M-x    q  close'
+  else
+    hint = width >= 38 and 'i  app keys    ?' or '?'
   end
-  local available = math.max(1, width - #mode - #hint - 16)
-  local value = ('%%#Title# COMPOS  %%#Special#%s%%*  %s%%=%%#Comment# %s  %%*'):format(
+  local label = s.notice or s.title or 'Connecting to local Compos'
+  local prefix = width >= 52 and ' COMPOS ' or ''
+  local room = math.max(0, width - #mode - #hint - #prefix - 7)
+  local title = require('compos.view_text').fit(clean(label), room)
+  local value = ('%%#ComposStatus#%s%%#Compos%s# %s %%#ComposStatus#  %s%%=%%#ComposStatusKey# %s  '):format(
+    prefix,
+    face,
     mode,
-    vim.fn.strcharpart(clean(label), 0, available):gsub('%%', '%%%%'),
+    title:gsub('%%', '%%%%'),
     hint
   )
   if vim.wo[s.win].winbar ~= value then
@@ -136,6 +152,9 @@ local function receive(s, m)
     end
     if not s.online then
       s.disconnected = true
+      -- A queued picker choice is only valid for this connection. Reopening
+      -- or reconnecting must never be interpreted as confirming it again.
+      s.pending, s.prompt = nil, nil
       s.input.capture(false)
       s.ready = false
       s.notice = 'Reconnecting. Check the last action before retrying'
@@ -280,6 +299,7 @@ local function bind(s)
 end
 
 local function mount(opts, name)
+  require('compos.style').setup()
   vim.cmd('tabnew')
   local s = {
     win = api.nvim_get_current_win(),
@@ -305,7 +325,7 @@ local function mount(opts, name)
   w.signcolumn, w.foldcolumn, w.statuscolumn, w.colorcolumn = 'no', '0', '', ''
   w.cursorline, w.cursorcolumn, w.foldenable, w.spell = false, false, false, false
   w.winhighlight = 'EndOfBuffer:Normal'
-  w.statusline = '  Compos    F5  repaint    F6  toggle input    [w ]w  groups    [t ]t  views'
+  w.statusline = '%#ComposStatusDim#  [w ]w  groups    [t ]t  views    F5  repaint    F6  toggle app keys'
   header(s)
   s.screen = require('compos.live_screen').new(s.win, s.buf, opts)
   bind(s)
@@ -330,7 +350,9 @@ function M.open(opts, name)
     if name then
       if s.ready then
         dispatch(s, name)
-      elseif not s.visible and s.started and not s.busy then
+      elseif s.started and not s.busy and not s.disconnected and not s.pending then
+        -- A picker closes before its confirm callback. WinEnter can already
+        -- have requested a repaint even though no new frame has arrived.
         s.pending = name
       else
         warn('Wait for Compos to finish opening the current app')

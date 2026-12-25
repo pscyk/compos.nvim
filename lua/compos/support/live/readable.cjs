@@ -135,7 +135,7 @@ module.exports = function describe() {
     output.push(read(editor, 48000));
   }
   return {
-    online, id: editor.dataset.frame, prompt: !!panel,
+    online, id: editor.dataset.frame, prompt: !!panel?.matches('.mb-panel'),
     title: flat((selected?.dataset.buffer || 'Compos').slice(0, 128)),
     text: output.filter(Boolean).join('\n\n').slice(0, 64000)
   };

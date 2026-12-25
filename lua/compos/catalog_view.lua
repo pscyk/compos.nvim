@@ -66,6 +66,14 @@ function M.open(kind, rows, on_choose, query)
         items = items,
         pattern = query or '',
         auto_confirm = false,
+        -- A long command description should never rank "watchers" below
+        -- "watchers-mode" for the literal name, including as the user types.
+        matcher = {
+          on_match = function(matcher, row)
+            row.exact = row.name == matcher.pattern and 1 or 0
+          end,
+        },
+        sort = { fields = { 'exact:desc', 'score:desc', '#name', 'idx' } },
         format = format,
         preview = 'preview',
         win = { preview = { wo = { wrap = true, linebreak = true } } },
@@ -81,6 +89,12 @@ function M.open(kind, rows, on_choose, query)
 
   if query and query ~= '' then
     items = vim.fn.matchfuzzy(items, query, { key = 'text' })
+    for index, row in ipairs(items) do
+      if row.name == query then
+        table.insert(items, 1, table.remove(items, index))
+        break
+      end
+    end
   end
   if #items == 0 then
     return vim.notify('No matching Compos ' .. kind, vim.log.levels.INFO)

@@ -11,7 +11,17 @@ const parent = process.ppid;
 let browser, page, cdp, closed = false, started = false, streaming = false;
 let visible = false, epoch = 0, graphical = false, ready = false, identity;
 let seq = 0, ack = 0, token = 0, pending = 0, tick, latest, previous, status;
-let blocking = true, request = 0, buttons = new Set();
+let blocking = true, request = 0, connection = 0;
+const buttons = new Set();
+
+function connected(online) {
+  if (status === online) return;
+  status = online;
+  if (!online) connection++;
+  // An identical view is still the first usable frame after a reconnect.
+  previous = latest = null;
+  out({ type: 'connection', online, epoch });
+}
 
 async function shutdown(reason) {
   if (closed) return;
@@ -39,11 +49,7 @@ async function render() {
     const state = await page.evaluate(describe);
     if (gen !== epoch || !visible || serial !== token) return;
     if (state.online && state.id !== identity) return shutdown('Compos frame changed. Reopen the app');
-    if (status !== state.online) {
-      status = state.online;
-      out({ type: 'connection', online: status, epoch });
-      if (status) latest = null;
-    }
+    connected(state.online);
     if (!state.online) return;
     let png;
     if (graphical) {
@@ -60,10 +66,7 @@ async function render() {
     out({ type: 'frame', seq, epoch, request, width, height, png, ...state, busy: blocking });
   } catch {
     if (page.isClosed()) return shutdown('Compos page closed');
-    if (status !== false && visible) {
-      status = false;
-      out({ type: 'connection', online: false, epoch });
-    }
+    if (visible && gen === epoch && serial === token) connected(false);
   } finally {
     streaming = false;
   }
@@ -138,6 +141,10 @@ async function launch(m) {
   await page.waitForSelector('.phx-connected #editor[data-frame]', { timeout: 15000 });
   identity = await page.locator('#editor').getAttribute('data-frame');
   if (!identity || new URL(page.url()).origin !== origin) throw Error('Missing local Compos frame');
+  // Outline only the active pane. Keep layout and mouse coordinates unchanged.
+  await page.addStyleTag({ content:
+    '#editor .window.active { outline: 2px solid var(--accent-fg, currentColor); outline-offset: -2px; }'
+  });
   cdp = await context.newCDPSession(page);
   cdp.on('Page.screencastFrame', f => {
     cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
@@ -147,7 +154,7 @@ async function launch(m) {
   });
   ready = true;
   await view(m);
-  const fresh = () => visible && m.epoch === epoch && !closed;
+  const fresh = () => status && visible && m.epoch === epoch && !closed && connection === m.connection;
   try {
     // New, ungrouped frames start as one leaf. Without the second pane a
     // preview can replace its list. Never retile an existing group.
@@ -174,10 +181,14 @@ async function run(m) {
   if (m.type === 'command') request = m.request;
   if (m.epoch !== epoch) return;
   if (m.type === 'view' || m.type === 'hide') return view(m);
-  if (!visible || !ready || !status) return;
-  const current = () => visible && epoch === m.epoch && !closed && status;
+  if (!visible || !ready || !status || m.connection !== connection) {
+    previous = latest = null;
+    return;
+  }
+  const current = () => visible && epoch === m.epoch && !closed && status && m.connection === connection;
   const online = await page.evaluate(id =>
     document.querySelector('.phx-connected #editor')?.dataset.frame === id, identity);
+  if (!online && current()) connected(false);
   if (!online || !current()) {
     previous = latest = null;
     return note('Input cancelled during a change of frame');
@@ -235,6 +246,7 @@ lines.on('line', line => {
     return;
   }
   if (pending >= 512) return shutdown('Input queue full. Reopen Compos and check the last action');
+  m.connection = connection;
   pending++;
   queue = queue.then(() => run(m)).catch(e => {
     if (['init', 'view', 'hide'].includes(m.type)) return shutdown(message(e));

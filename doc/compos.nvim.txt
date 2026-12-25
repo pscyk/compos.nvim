@@ -11,7 +11,7 @@ Getting started                                                  *compos-start*
 Run a local Compos daemon and install this plugin once. In a lazy.nvim spec
 with package discovery enabled, use >lua
 
-    { 'pscyk/compos.nvim', version = '^0.2.0' }
+    { 'pscyk/compos.nvim', version = '^0.3.0' }
 <
 The bundled lazy.lua registers command triggers. The first command loads the
 plugin. With package discovery disabled, set lazy = false and opts = {} in
@@ -44,7 +44,7 @@ Pass only the fields you want to change. A lazy.nvim spec can look like >lua
 
     {
       'pscyk/compos.nvim',
-      version = '^0.2.0',
+      version = '^0.3.0',
       opts = {
         default_workspace = 'Lab',
         refresh_ms = 5000,
@@ -259,6 +259,9 @@ exact name of any registered command, e.g. :ComposApp events. The same
 daemon handles effects, prompts and agent connections. Real apps can use
 the network and modify data. :ComposPackages runs the native package
 manager, including its normal fetch. Review the displayed action keys.
+
+NAV sends hjkl as arrows. APP KEYS sends the actual letters, including
+actions such as k to unload a package. PROMPT means Compos wants input.
 
     i or F6          Forward typing and chords to Compos.
     Escape           Release capture. Escape again sends Escape to Compos.

@@ -31,6 +31,8 @@ PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/Library/Caches/ms-pl
 
 The example above uses the macOS browser cache. For Linux use your Playwright browser directory, normally `~/.cache/ms-playwright`. The interactive test loads a local Scheme app, changes a synthetic issue, opens a runbook, switches to other built-in apps, leaves an unsaved buffer alone and rejects a missing command. Do not use the user's daemon for fixture tests.
 
+The browser transport also has a loopback-only regression test with a synthetic page. Set `COMPOS_TEST_PLAYWRIGHT` to the absolute `node_modules/playwright-core` directory reported by the third element of `require('compos.live_runtime').argv()`, then run `node --test tests/live_protocol.cjs`. This covers an unchanged page during reconnect in both display modes, stale input, resize, graphical clicking and process shutdown. Without this variable only URL and name validation runs.
+
 ## Optional dashboards
 
 [Research and meeting workspaces](WORKSPACES.md) share the normal board and detail lifecycle. Review [Calendar sources](CALENDAR.md), [Exa lookup](PEOPLE.md), [terminal media](MEDIA.md) and [Recall](RECALL.md) before changing the integrations. The test suite uses temporary files, synthetic calendar responses and mocked Exa transport. A local profile lookup or research draft must never send data merely because a dashboard was opened.

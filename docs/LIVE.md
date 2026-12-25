@@ -47,6 +47,8 @@ In Packages the **All**, **Packages**, **Stdlib** and **Core** tabs group rows b
 | `?` | Open help in another tab. |
 | `q` | Close the client. Use `i` then `q` for the app's own quit key. |
 
+The green **NAV** badge means `hjkl` send arrows. The amber **APP KEYS** badge means the app receives the actual letters. In Packages, `k` can unload a package in this mode. A Compos input prompt shows **PROMPT**. The outlined pane owns input.
+
 Use your normal Neovim `Ctrl-W` commands for windows. Capture forwards the app's own letter bindings. For example, a package's literal `l` action requires input mode when `l` normally sends Right. Read the command inside Compos before accepting a prompt. Mouse, drag and wheel events work over the graphical viewport. Terminal cells limit pointer precision.
 
 ## Use your own Scheme

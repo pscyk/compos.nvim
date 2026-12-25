@@ -204,8 +204,12 @@ local generation = 0
 function M.open(kind, on_choose, query)
   generation = generation + 1
   local ticket, socket = generation, rpc.socket()
+  local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
   local function current()
-    return ticket == generation and socket == rpc.socket()
+    return ticket == generation
+      and socket == rpc.socket()
+      and win == vim.api.nvim_get_current_win()
+      and buf == vim.api.nvim_get_current_buf()
   end
   return M.read(kind, function(err, rows)
     if not current() then

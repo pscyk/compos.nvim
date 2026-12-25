@@ -15,7 +15,7 @@ Add this file to your lazy.nvim plugin specs, for example as `lua/plugins/compos
 ```lua
 return {
   'pscyk/compos.nvim',
-  version = '^0.2.0',
+  version = '^0.3.0',
   opts = {},
 }
 ```
@@ -67,7 +67,7 @@ The board adapts to terminal width. In a narrow terminal use **Enter** to show d
 
 Run `:ComposPick packages` for a read-only package search in Neovim. Use `:ComposPick apps` to find an installed app or `:ComposPick commands` for the command catalog.
 
-For the full Compos frontend, install Node.js 20+ and npm, then run `:ComposLiveInstall` once. Open `:ComposPackages` to manage packages, `:ComposApps` for the app registry or `:ComposApp events` to inspect incoming events. Commands run in a private browser frame shown in a Neovim tab. The native manager can fetch updates. Use `i` to type in the app, `Esc` to release input and `q` to close the tab.
+For the full Compos frontend, install Node.js 20+ and npm, then run `:ComposLiveInstall` once. Open `:ComposPackages` to manage packages, `:ComposApps` for the app registry or `:ComposApp events` to inspect incoming events. Commands run in a private browser frame shown in a Neovim tab. The native manager can fetch updates. The green **NAV** badge means `hjkl` send arrows. Press `i` for amber **APP KEYS**, `Esc` to return to navigation and `q` to close the tab.
 
 ![A custom three-pane Compos app with a live issue list, request diagram and hourly chart](docs/live-operations.png)
 
