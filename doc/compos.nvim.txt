@@ -27,6 +27,7 @@ The dashboard connects when you open it. Use only a trusted local socket.
 5. Run :ComposClose to leave the dashboard. Agents stay with the daemon.
    Unsent drafts are local to this Neovim process.
 
+For concurrent edits in files opened through Compos, see |compos-conflicts|.
 For optional integrations run :checkhealth compos after loading the plugin.
 Snacks adds file management. render-markdown.nvim decorates file previews.
 On macOS, set build = 'sh scripts/build-html.sh' in the spec to compile the
@@ -115,6 +116,30 @@ independent states. Enter on a checkbox writes the file. Enter on a table
 cell proposes an edit. While a change is pending, Enter opens its review
 menu even when the extra mappings are disabled. Press u to undo a local
 edit. This leaves tasks, chat messages and agent activity unchanged.
+
+==============================================================================
+Concurrent file edits                                       *compos-conflicts*
+
+Files opened through Compos watch for a changed or missing disk file and
+unsaved edits in Compos. These buffer-local commands leave saving to you.
+
+                                                            *:ComposConflict*
+    :ComposConflict [check]           Check disk and Compos for changes.
+    :ComposConflict diff [disk|compos] Compare the live buffer to one or both
+                                       snapshots. Press q to return.
+    :ComposConflict reload            Read disk when both editors are clean.
+    :ComposConflict resolve           Accept the reviewed disk revision.
+                                       Use :write after merging your edits.
+
+For a large or binary version, diff shows metadata only. After comparing
+the file separately use :ComposConflict resolve external. This action
+acknowledges the displayed revision and performs no write.
+
+If the file moved, use :saveas with a new path to preserve your changes.
+A previously known Compos edit keeps blocking saves when disconnected.
+Otherwise ordinary saves can continue offline when the disk is unchanged.
+Diffs support text up to 512 KiB per snapshot. The editor does not lock
+the file. Neovim's own checks and autoread settings still apply.
 
 ==============================================================================
 Inline replies in editable files                                *compos-inline*

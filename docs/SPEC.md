@@ -55,7 +55,7 @@ Use `e` to edit the actual file in a normal Neovim tab. Check for unsaved Compos
 
 In Files, use `r` to rename a regular file, `d` to confirm deletion and `R` to refresh. The direct actions use Snacks' LSP-aware rename and Explorer trash handling. They recheck the selected entry, file identity and both editors' pending edits after prompting. `E` on the board opens a floating Snacks Explorer rooted at the workspace. It retains native folder and bulk operations. Closing the popup refreshes the listing without changing the editor's working directory.
 
-The check at open time cannot prevent a concurrent writer after the file opens. Normal Neovim change detection and conflict handling still apply. The file list shows the directory's contents. It cannot attribute a particular change to an agent.
+For files opened through the workspace, [compare current disk and daemon revisions](CONFLICTS.md) on focus and before saving. Reject known conflicts and external renames. Offer a read-only diff, a clean reload or explicit acceptance of a reviewed disk revision. A writer can still race the final write, and offline daemon edits may be unknown. The file list shows the directory's contents. It cannot attribute a particular change to an agent.
 
 ### Maintain the applications checklist
 

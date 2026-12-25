@@ -16,6 +16,7 @@ run tests/chat_views.lua
 run tests/tool_output.lua
 run tests/lifecycle.lua
 run tests/file_tree.lua
+run tests/file_conflicts.lua
 (unset COMPOS_RENDER_MARKDOWN; run tests/markdown_preview.lua)
 if [ -n "${COMPOS_RENDER_MARKDOWN:-}" ]; then
   run tests/markdown_preview.lua
@@ -59,6 +60,7 @@ if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/apply.lua
   run tests/inline_daemon.lua
   run tests/inline_workspace.lua
+  run tests/file_conflicts_daemon.lua
 else
   echo 'Integration tests skipped. Set COMPOS_NVIM_SOCKET to a disposable daemon in a temporary directory.'
 fi

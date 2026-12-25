@@ -119,6 +119,8 @@ See [workspace setup and key bindings](docs/WORKSPACES.md), [Calendar](docs/CALE
 
 ## Managing workspace files
 
+If another editor changes a file while you work, use `:ComposConflict` in that buffer to check both versions. `:ComposConflict diff` opens a read-only comparison. You control when to reload a clean file or merge and save your changes.
+
 The Files board shows folders and files together. Branch guides connect children to their parents. Open folders stay expanded through refreshes. In Git workspaces, changed entries show status icons.
 
 The board uses your existing [Snacks](https://github.com/folke/snacks.nvim) installation for file management. Enable its `picker`, `explorer` and `input` modules. Browsing, previewing and editing with **Enter** work without Snacks.
@@ -245,7 +247,7 @@ The plugin uses your daemon's existing connectors. If you have a custom routing 
 
 - The daemon owns connectors, presets and permissions; use **`M`** / `:ComposModel` to switch an idle live chat's model, effort, backend or saved preset, and **`x`** to interrupt a running turn. Use desktop Compos for live runtime prompts and permission options beyond a single request.
 - Archived chats can be read here. Restore them in Compos to continue. The active transcript shows up to 400 recent blocks and 48,000 characters of messages and tool titles. It updates by polling.
-- Files are local to the workspace. The client checks for pending Compos edits before opening a file. Avoid simultaneous writes in two editors.
+- Files are local to the workspace. Files opened through Compos check for changes on disk and unsaved edits in the daemon. Run `:ComposConflict diff` to compare, or `:ComposConflict reload` when both editors are clean. See [concurrent edits](docs/CONFLICTS.md) for the merge workflow and offline limits.
 - Use only your own trusted local Compos socket. Its Scheme evaluation API has the authority of your editor. The client does not open a network listener.
 
 See [the specification](docs/SPEC.md) for state, interactions and protocol details. [The handoff](docs/HANDOFF.md) covers testing, deployment, known limits and future work.

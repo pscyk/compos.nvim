@@ -99,7 +99,7 @@ Reinstall a previous clean commit to roll back. For removal, inspect each link w
 
 - [#6](https://github.com/pscyk/compos.nvim/issues/6) covers runtime prompts and approvals. Filed questions and one-time permission decisions are supported. Preserve explicit human decisions and immutable request IDs.
 - [#7](https://github.com/pscyk/compos.nvim/issues/7) covers paged history and safe archive resume.
-- [#8](https://github.com/pscyk/compos.nvim/issues/8) covers conflict handling once a native file has been opened.
+- [File conflicts](CONFLICTS.md) documents disk and daemon checks, first saves, and buffered recovery. Verify both programmatic and real interactive writes, including `:silent! write!`, after changes to the write guard.
 - [#9](https://github.com/pscyk/compos.nvim/issues/9) covers push events and resumable snapshots. Preserve the current client as a fallback.
 
 ### Paste-ready continuation
