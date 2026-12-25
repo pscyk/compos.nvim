@@ -21,8 +21,8 @@
                    (if (and (equal? kind "live") q (not p))
                        (list (buffer-group b) (buffer-read-many (list b) '(id) '()) id slug
                              (plist-get info 'session) (buffer-local-value 'agent-turn-t0 b) q
-                             (filter (lambda (x) (and (equal? (nth 2 x) "question")
-                                      (not (agent-block-question-answered? x)))) (agent-blocks b)))
+                             (filter (lambda (x) (and (= (length x) 7)
+                                      (equal? (nth 2 x) "question"))) (agent-blocks b)))
                        (list prompt (and p (plist-get p 'rpc-id)) (buffer-local-value 'agent-turn-t0 b))))))))
     (for-each (lambda (q)
       (let* ((k (plist-get q 'kind)) (id (plist-get q 'id)) (g (plist-get q 'group))

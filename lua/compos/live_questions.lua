@@ -6,6 +6,8 @@ local M = {}
 
 -- Keep the revision in sync with support/inbox.scm. The block's position,
 -- buffer and turn disambiguate repeated prompts and reused backend IDs.
+-- Both 0.9.46 and 0.9.47 use seven fields for an open question. A
+-- resolved card disappears on 0.9.46 and gains an eighth field on 0.9.47.
 M.snapshot = [[(lambda (b)
   (let* ((s (agent-slug-of b)) (i (and s (agent-info s)))
          (q (and i (plist-get i 'question))) (id (buffer-local-value 'chat-id b)))
@@ -14,8 +16,8 @@ M.snapshot = [[(lambda (b)
          (equal? s (chat-runtime-slug b))
          (equal? (buffer-find (list 'chat-ids (list id))) (list b))
          (let* ((r (plist-get q 'id)) (t (plist-get q 'question)) (a (plist-get q 'answers))
-                (open (filter (lambda (x) (and (equal? (nth 2 x) "question")
-                                               (not (agent-block-question-answered? x)))) (agent-blocks b))))
+                (open (filter (lambda (x) (and (= (length x) 7)
+                                               (equal? (nth 2 x) "question"))) (agent-blocks b))))
            (and (or (number? r) (and (string? r) (not (equal? r ""))))
                 (string? t) (not (equal? (string-trim t) ""))
                 (list? a) (every (lambda (v) (and (string? v) (not (equal? (string-trim v) "")))) a)

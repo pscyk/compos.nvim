@@ -6,7 +6,7 @@ When an agent pauses mid-turn, open its chat in **Agents**. The **LIVE QUESTION*
 - Choose **Type an answer…** to enter your own text. Press Enter to send it. This works even when the agent offers no choices.
 - Choose **Cancel**, dismiss the picker or leave the input blank to keep the question pending.
 
-Compos uses the exact lowercase text `cancelled` as a transcript marker. The picker leaves that value unsent. Choose another label or use a differently worded answer.
+Compos 0.9.46 removes the question card after you answer. Compos 0.9.47 keeps the answer on the card and reserves the exact lowercase text `cancelled` as a transcript marker. The picker leaves that value unsent on both versions. Choose another label or use a differently worded answer.
 
 Opening a card sends nothing. Sending an answer lets that agent continue. Check its transcript to see what happened. A delivery acknowledgement alone cannot confirm that the agent completed its work.
 

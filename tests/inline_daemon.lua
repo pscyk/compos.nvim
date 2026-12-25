@@ -171,6 +171,15 @@ assert(card, 'Missing action for the displayed permission')
 ok(permissions.respond, g.id, second.id, card, 'reject_once')
 local done = expect(second, 'complete')
 assert(done.text == 'Before and after.')
+-- The older daemon removes resolved question blocks. Record exactly what
+-- reached the native responder independently of either transcript format.
+assert(eval([[(begin
+  (define *nv-inline-answers* '())
+  (define (nv-inline-capture slug id answer)
+    (set! *nv-inline-answers* (cons (list slug id answer) *nv-inline-answers*)))
+  (advice-add! 'agent-answer-question! 'after 'nv-inline 'nv-inline-capture)
+  #t)]]))
+local retains_answers = eval("(boundp 'agent-block-answer-question!)")
 local third = ok(start, 'One more', done)
 local q = expect(third, 'blocked')
 assert(q.kind == 'question' and q.message == 'Choose one' and q.text == 'Partial', vim.inspect(q))
@@ -201,6 +210,10 @@ assert(
       .. ')'
   )
 )
+-- A historical, answered card cannot stand in for the open one.
+local historical = [[(let* ((saved agent-blocks)
+  (agent-blocks (lambda (b) (map (lambda (x) (append x (list "old answer"))) (saved b))))) ]]
+assert(not eval(historical .. snapshot .. ')'))
 reject('ambiguous', live.respond, unrelated.id, third.id, pending, { index = 1 })
 for _, change in ipairs({
   { id = '88' },
@@ -237,22 +250,27 @@ expect(fresh, 'blocked')
 local ask = assert(ok(chats.read, g.id, fresh.id).live_question)
 assert(ask.revision ~= pending.revision and ask.slug ~= pending.slug)
 reject('changed', live.respond, g.id, fresh.id, pending, { index = 1 })
--- Simultaneous responses compete for one native slot. The stub hangs
--- after the question so the selected label can be checked on its card.
-local function answered(handle, expected)
+local function answered(handle, request, expected)
+  local sent = eval([[(let ((sent *nv-inline-answers*)) (set! *nv-inline-answers* '()) sent)]])
+  assert(vim.deep_equal(sent, { { request.slug, request.id, expected } }), vim.inspect(sent))
   local buf = '(chat-buffer ' .. str(handle.id) .. ')'
+  local wanted = retains_answers
+      and { { 'question', request.id, request.slug, request.question, request.answers, expected } }
+    or {}
+  local cards
   for _ = 1, 100 do
-    local answer =
-      eval('(let ((x (find agent-block-question-answered? (agent-blocks ' .. buf .. ')))) (and x (nth 7 x)))')
-    if answer then
-      assert(answer == expected, vim.inspect(answer))
+    cards =
+      eval('(map cddr (filter (lambda (x) (equal? (nth 2 x) "question")) (agent-blocks ' .. buf .. ')))')
+    if vim.deep_equal(cards, wanted) then
       assert(not ok(chats.read, g.id, handle.id).live_question)
       return
     end
     vim.wait(20)
   end
-  error('Missing native answer')
+  error('Unexpected resolved question cards: ' .. vim.inspect(cards))
 end
+
+-- Simultaneous responses compete for one native slot.
 local accepted, rejected = {}, {}
 for index = 1, 2 do
   live.respond(g.id, fresh.id, ask, { index = index }, function(err, ack)
@@ -271,7 +289,7 @@ assert(
   #accepted == 1 and #rejected == 1 and rejected[1]:find('changed', 1, true),
   vim.inspect({ accepted, rejected })
 )
-answered(fresh, ask.answers[accepted[1]])
+answered(fresh, ask, ask.answers[accepted[1]])
 reject('changed', live.respond, g.id, fresh.id, ask, { index = 1 })
 ok(inline.cancel, fresh)
 
@@ -287,7 +305,7 @@ assert(vim.deep_equal(choices.answers, { 'cancelled', 'Cancelled', 'Cancel' }))
 reject('cancelled', live.respond, g.id, reserved.id, choices, { index = 1 })
 assert(ok(inline.poll, reserved).state == 'blocked')
 ok(live.respond, g.id, reserved.id, choices, { index = 2 })
-answered(reserved, 'Cancelled')
+answered(reserved, choices, 'Cancelled')
 ok(inline.cancel, reserved)
 
 -- A text-only question carries a string ID and no default answer.
@@ -301,7 +319,9 @@ reject('cancelled', live.respond, g.id, typed.id, custom, { text = 'cancelled' }
 assert(ok(inline.poll, typed).state == 'blocked')
 local value = 'Typed ✓ ") (error "data")'
 ok(live.respond, g.id, typed.id, custom, { text = value })
-answered(typed, value)
+answered(typed, custom, value)
+assert(eval("(advice-remove! 'agent-answer-question! 'nv-inline)"))
+print('Native answers verified, resolved cards ' .. (retains_answers and 'retained' or 'removed'))
 ok(inline.cancel, typed)
 
 -- The runtime can be running before its first user block reaches the
