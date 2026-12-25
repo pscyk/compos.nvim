@@ -120,7 +120,7 @@ local function render_chats(f, chats, s)
     end
     drawn[c.id] = true
     local st = status(c, true)
-    local title = chat_title(c)
+    local title = (c.starred and '★ ' or '') .. chat_title(c)
     local active = matches(s.selected, 'chat', c.id)
     local indent = string.rep('  ', math.min(depth, 3))
     local right = f.width - #indent >= 29 and { st[1], st[2] }
@@ -475,7 +475,9 @@ local function conversation(f, c, s)
   if c.read_error then
     f:wrap(c.read_error, 'Error')
   elseif present(c.text) or (level == 'summary' and c.summary) then
-    require('compos.transcript').render(f, c, s.opened_tools, level)
+    require('compos.transcript').render(f, c, s.opened_tools, level, {
+      cwd = c.cwd or (s.group and s.group.dir),
+    })
   elseif not q and not c.permission and not c.live_question then
     message(f, 'No messages yet')
   end

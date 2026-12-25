@@ -6,8 +6,22 @@ local M = {}
 local ns = api.nvim_create_namespace('compos.media')
 local active = {}
 local max_bytes = 16 * 1024 * 1024
-local codecs = { png = 'png', jpg = 'jpeg', jpeg = 'jpeg' }
+local codecs = { png = 'png', jpg = 'jpeg', jpeg = 'jpeg', gif = 'gif', webp = 'webp' }
 local signatures = { png = '\137PNG\r\n\26\n', jpeg = '\255\216\255' }
+
+local function valid_signature(codec, data)
+  if type(data) ~= 'string' then
+    return false
+  end
+  if codec == 'gif' then
+    return vim.startswith(data, 'GIF87a') or vim.startswith(data, 'GIF89a')
+  end
+  if codec == 'webp' then
+    return #data >= 12 and data:sub(1, 4) == 'RIFF' and data:sub(9, 12) == 'WEBP'
+  end
+  local sig = signatures[codec]
+  return sig ~= nil and vim.startswith(data, sig)
+end
 
 function M.native()
   if uv.guess_handle(1) ~= 'tty' or #api.nvim_list_uis() == 0 or vim.env.TMUX or vim.env.STY then
@@ -15,9 +29,16 @@ function M.native()
   end
   local terminal = (vim.env.TERM_PROGRAM or ''):lower()
   local term = (vim.env.TERM or ''):lower()
-  local is_rex = terminal == 'rex' or vim.env.REX_BLOCK ~= nil or vim.env.REX_SESSION ~= nil
+  local is_rex = terminal == 'rex'
+    or vim.env.REX_BLOCK ~= nil
+    or vim.env.REX_SESSION ~= nil
+    or vim.env.REX_ENV ~= nil
+    or vim.env.REX_PANE ~= nil
   local is_ghostty = terminal == 'ghostty' or term == 'xterm-ghostty'
-  local is_kitty = terminal == 'kitty' or term == 'xterm-kitty' or vim.env.KITTY_WINDOW_ID ~= nil
+  local is_kitty = terminal == 'kitty'
+    or term == 'xterm-kitty'
+    or vim.env.KITTY_WINDOW_ID ~= nil
+    or vim.env.KITTY_PID ~= nil
   if not (is_rex or is_ghostty or is_kitty) then
     return
   end
@@ -323,7 +344,7 @@ function M.check(path)
   end
   local codec = codecs[(path:match('%.(%w+)$') or ''):lower()]
   if not codec then
-    return nil, 'Preview supports PNG and JPEG'
+    return nil, 'Preview supports PNG, JPEG, GIF and WebP'
   end
   local stat = uv.fs_lstat(path)
   if not stat or stat.type ~= 'file' or stat.size < 8 or stat.size > max_bytes then
@@ -355,7 +376,7 @@ local function read(p)
   uv.fs_read(fd, p.size, 0, function(err, data)
     uv.fs_close(fd)
     vim.schedule(function()
-      if err or not data or #data ~= p.size or not vim.startswith(data, signatures[p.codec]) then
+      if err or not data or #data ~= p.size or not valid_signature(p.codec, data) then
         return fail(p)
       end
       convert(p, data)

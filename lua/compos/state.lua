@@ -90,17 +90,19 @@ end
 local open = { todo = true, inbox = true, doing = true, waiting = true, blocked = true, review = true }
 function M.compute(s)
   local jobs = require('compos.config').is_jobs_workspace(s)
-  local visible_chats, attached_hidden = s.chats, 0
-  if s.hide_attached then
-    visible_chats = {}
-    for _, c in ipairs(s.chats or {}) do
-      if c.attached then
-        attached_hidden = attached_hidden + 1
-      else
-        visible_chats[#visible_chats + 1] = c
-      end
+  local visible_chats, attached_hidden = {}, 0
+  local starred, normal = {}, {}
+  for _, c in ipairs(s.chats or {}) do
+    if s.hide_attached and c.attached then
+      attached_hidden = attached_hidden + 1
+    elseif c.starred then
+      starred[#starred + 1] = c
+    else
+      normal[#normal + 1] = c
     end
   end
+  vim.list_extend(visible_chats, starred)
+  vim.list_extend(visible_chats, normal)
   s.attached_hidden = attached_hidden
   local bins = {
     Pending = {},

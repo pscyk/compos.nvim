@@ -203,6 +203,27 @@ local function stop_only_graph(s)
   end
 end
 
+local function chat_image_allowed(s, fig)
+  if not fig.chat_image or type(fig.path) ~= 'string' then
+    return false
+  end
+  if s.group and files.resolve(s.group, fig.path) == fig.path then
+    return true
+  end
+  if s.chat and type(s.chat.cwd) == 'string' and files.resolve({ dir = s.chat.cwd }, fig.path) == fig.path then
+    return true
+  end
+  local home = vim.env.COMPOS_HOME or vim.fs.joinpath(uv.os_homedir() or '', '.compos')
+  local attach_dir = uv.fs_realpath(vim.fs.joinpath(home, 'attachments'))
+  if attach_dir and vim.startswith(fig.path, attach_dir .. '/') then
+    return true
+  end
+  if fig.from_user and s.attached_images and s.attached_images[fig.path] then
+    return true
+  end
+  return false
+end
+
 local function sync_media(s, pane, win, buf, figure, figures)
   local raw = type(figures) == 'table' and #figures > 0 and figures or (figure and { figure }) or {}
   local safe = {}
@@ -212,6 +233,7 @@ local function sync_media(s, pane, win, buf, figure, figures)
         type(fig.png) == 'string'
         or (s.group and fig.path and files.resolve(s.group, fig.path) == fig.path)
         or (s.tab == 'Explore' and fig.path and require('compos.designer').root_group(s.group, fig.path))
+        or chat_image_allowed(s, fig)
       then
         safe[#safe + 1] = fig
       end

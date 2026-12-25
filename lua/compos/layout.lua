@@ -187,7 +187,17 @@ local function status(s, pane)
   local composer_hint = ' Ctrl+s ' .. text .. (answering and 'review  ' or ('send' .. img_badge .. '  '))
   composer_hint = composer_hint .. steer_hint
   if not answering then
-    composer_hint = composer_hint .. keys .. 'M ' .. text .. 'model' .. draft_model .. '  '
+    composer_hint = composer_hint
+      .. keys
+      .. 'M '
+      .. text
+      .. 'model'
+      .. draft_model
+      .. '  '
+      .. keys
+      .. 'Alt+v '
+      .. text
+      .. 'img  '
   end
   composer_hint = composer_hint .. keys .. 'Esc ' .. text .. 'normal  ' .. keys .. 'q ' .. text .. 'hide'
   local hint = ({

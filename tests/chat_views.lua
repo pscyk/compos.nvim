@@ -319,6 +319,72 @@ chats.mode_options(group.id, meta_chat.id, count_ok)
 chats.set_mode(group.id, meta_chat.id, 'plan', count_ok)
 assert(ok_calls == 9, 'expected 9 RPC helpers to succeed, got ' .. ok_calls)
 assert(captured[1]:find('chat-send-queued-now!', 1, true) and captured[1]:find('chat-image-show!', 1, true))
+assert(captured[1]:find('[attached image ', 1, true))
 assert(captured[4]:find('buffer-kill!', 1, true) and captured[5]:find('chat-compact!', 1, true))
 assert(captured[6]:find('chat-drop-stale-turn!', 1, true) and captured[7]:find('chat-reset', 1, true))
+
+-- Estimated cost (~$) and stale tools badge in chat bar.
+local est_chat = vim.tbl_extend('force', meta_chat, { cost = 0.25, cost_est = true, tools_stale = true })
+local est_f = api.nvim_eval_statusline(
+  bar.footer({ group = group, chat = est_chat }, 160),
+  { winid = bar_win, maxwidth = 160, use_winbar = false }
+).str
+assert(est_f:find('~$0.25', 1, true) and est_f:find('tools!', 1, true), est_f)
+
+-- Starred chats sort ahead of unstarred chats in Agents.
+local starred_chat = { id = 'chat:1:99', group = group.id, title = 'Important', state = 'idle', starred = true }
+local star_state = {
+  tab = 'Agents',
+  filter = '',
+  group = group,
+  tasks = {},
+  files = {},
+  groups = { group },
+  chats = { meta_chat, starred_chat },
+}
+state.compute(star_state)
+assert(star_state.rows[1].id == starred_chat.id and star_state.rows[2].id == meta_chat.id)
+
+-- Inline Kitty graphics slots in chat transcripts (image blocks + local Markdown images).
+if vim.fn.executable('magick') == 1 then
+  local img_dir = assert(vim.uv.fs_mkdtemp(vim.fn.tempname() .. '_chatimg.XXXXXX'))
+  img_dir = assert(vim.uv.fs_realpath(img_dir))
+  local png_path = img_dir .. '/plot.png'
+  local res = vim.system({ 'magick', '-size', '32x16', 'xc:navy', 'png:' .. png_path }):wait()
+  assert(res.code == 0, res.stderr)
+  local img_frame = require('compos.view_text').frame(72, 24)
+  require('compos.transcript').render(img_frame, {
+    cwd = img_dir,
+    parts = {
+      { 'image', png_path, 'image/png', 0 },
+      { 'prose', 'Here is the plot:\n![Result chart](plot.png)\n![Remote](https://example.invalid/x.png)', 20 },
+    },
+  }, nil, 'info', { cwd = img_dir })
+  assert(type(img_frame.figures) == 'table' and #img_frame.figures == 2, vim.inspect(img_frame.figures))
+  assert(img_frame.figures[1].chat_image == true and img_frame.figures[1].from_user == true)
+  assert(img_frame.figures[2].chat_image == true and img_frame.figures[2].from_user == false)
+  assert(img_frame.figures[1].path == png_path and img_frame.figures[2].path == png_path)
+  local rendered_chat = table.concat(img_frame.lines, '\n')
+  assert(rendered_chat:find('Result chart', 1, true), rendered_chat)
+  pcall(vim.uv.fs_unlink, png_path)
+  pcall(vim.uv.fs_rmdir, img_dir)
+end
+
+-- Additional harness RPC helpers.
+local extra_calls = 0
+local function count_extra(err, data)
+  assert(not err and type(data) == 'table', tostring(err))
+  extra_calls = extra_calls + 1
+end
+chats.retitle(group.id, meta_chat.id, 'Better title', count_extra)
+chats.retitle(group.id, meta_chat.id, '', count_extra)
+chats.set_cwd(group.id, meta_chat.id, '/tmp', count_extra)
+chats.heal(group.id, meta_chat.id, count_extra)
+chats.refresh_tools(group.id, meta_chat.id, count_extra)
+chats.kill_runtime(group.id, meta_chat.id, count_extra)
+chats.toggle_star(group.id, meta_chat.id, count_extra)
+chats.usage(group.id, meta_chat.id, count_extra)
+chats.set_perm_mode(group.id, meta_chat.id, 'auto', count_extra)
+chats.skills(group.id, count_extra)
+assert(extra_calls == 10, 'expected 10 extra harness RPCs to succeed, got ' .. extra_calls)
 print('Chat view tests passed')

@@ -353,11 +353,103 @@ function M.mode(mode)
   require('compos.actions').pick_mode(session, mode)
 end
 
-function M.attach(path)
+function M.attach(path, clear)
   if not session or not session:active() then
     return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
   end
-  require('compos.actions').attach_image(session, path)
+  require('compos.actions').attach_image(session, path, clear)
+end
+
+function M.paste_image()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').paste_image(session)
+end
+
+function M.retitle(title)
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').retitle(session, title)
+end
+
+function M.cwd(dir)
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').set_cwd(session, dir)
+end
+
+function M.heal()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').heal(session)
+end
+
+function M.refresh_tools()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').refresh_tools(session)
+end
+
+function M.kill_runtime()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').kill_runtime(session)
+end
+
+function M.star()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').toggle_star(session)
+end
+
+function M.usage()
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').usage(session)
+end
+
+function M.perm_mode(mode)
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').perm_mode(session, mode)
+end
+
+function M.skill(name)
+  if not session or not session:active() then
+    return vim.notify('Open :Compos and select a chat first.', vim.log.levels.INFO)
+  end
+  require('compos.actions').pick_skill(session, name)
+end
+
+function M.send_region(prompt, range)
+  local buf = vim.api.nvim_get_current_buf()
+  local line1 = range and range.line1 or vim.api.nvim_win_get_cursor(0)[1]
+  local line2 = range and range.line2 or line1
+  local lines = vim.api.nvim_buf_get_lines(buf, math.max(0, line1 - 1), line2, false)
+  local payload = {
+    path = vim.api.nvim_buf_get_name(buf),
+    ft = vim.bo[buf].filetype,
+    line1 = line1,
+    line2 = line2,
+    text = table.concat(lines, '\n'),
+    prompt = prompt,
+  }
+  local s = client()
+  if s:active() then
+    return require('compos.actions').send_region(s, payload)
+  end
+  s:open(nil, nil, function()
+    require('compos.actions').send_region(s, payload)
+  end)
 end
 
 function M.jobs()

@@ -148,7 +148,8 @@ local function cost_field(c)
   if not v then
     return nil
   end
-  return v < 0.01 and ('$%.4f'):format(v) or ('$%.2f'):format(v)
+  local prefix = c.cost_est and '~$' or '$'
+  return v < 0.01 and (prefix .. ('%.4f'):format(v)) or (prefix .. ('%.2f'):format(v))
 end
 
 function M.footer(s, width)
@@ -175,6 +176,7 @@ function M.footer(s, width)
   local ctx_text, ctx_color = context_field(c)
   local ctx = ctx_text and field('CTX ', ctx_text, ctx_color) or nil
   local cost = field('', cost_field(c), dim)
+  local stale = c.tools_stale and field('', 'tools!', '%#ComposBarAlert#') or nil
   local position
   if remaining >= 12 then
     position = dim .. 'L%l:C%v %P '
@@ -198,6 +200,7 @@ function M.footer(s, width)
     connector or '',
     ctx or '',
     cost or '',
+    stale or '',
     value,
     '%=',
     bytes or '',

@@ -14,7 +14,69 @@ local function label(f, title, ink)
   f:line({ { title, ink } })
 end
 
-local function prose(f, body, portable)
+local function resolve_image_path(path, cwd)
+  if type(path) ~= 'string' then
+    return nil
+  end
+  local trimmed = vim.trim(path)
+  if trimmed == '' or trimmed:match('^%a[%w+.-]*://') or trimmed:match('^data:') then
+    return nil
+  end
+  if trimmed:sub(1, 2) == '~/' then
+    trimmed = (vim.uv.os_homedir() or '') .. trimmed:sub(2)
+  elseif trimmed:sub(1, 1) ~= '/' then
+    if type(cwd) ~= 'string' or cwd == '' then
+      return nil
+    end
+    trimmed = vim.fs.joinpath(cwd, trimmed)
+  end
+  return vim.uv.fs_realpath(trimmed)
+end
+
+local function reserve_chat_image(f, path, caption, ctx, from_user)
+  if not ctx or (ctx.img_count or 0) >= 8 then
+    return false
+  end
+  local abs = resolve_image_path(path, ctx.cwd)
+  if not abs then
+    return false
+  end
+  local media = require('compos.media')
+  if not media.check(abs) or not media.available() then
+    return false
+  end
+  ctx.img_count = (ctx.img_count or 0) + 1
+  local top = #f.lines + 1
+  local height = math.max(5, math.min(14, math.floor((f.height or 24) * 0.38)))
+  local desc = {
+    slot = 'chat-img:' .. ctx.img_count,
+    path = abs,
+    top = top,
+    height = height,
+    chat_image = true,
+    from_user = from_user == true,
+  }
+  f.figures = f.figures or {}
+  f.figures[#f.figures + 1] = desc
+  if not f.figure then
+    f.figure = desc
+  end
+  for _ = 1, height do
+    f:line()
+  end
+  local name = (type(caption) == 'string' and vim.trim(caption) ~= '' and vim.trim(caption))
+    or vim.fn.fnamemodify(abs, ':t')
+  local entry = { kind = 'chat_image', id = abs, path = abs, line = top }
+  f:line({
+    { '▣ ', 'Cyan' },
+    { name, 'Dim' },
+    { '  ·  Enter open', 'Muted' },
+  }, entry)
+  entry.last = #f.lines
+  return true
+end
+
+local function prose(f, body, portable, ctx)
   local fence
   local lines = vim.split(body, '\n', { plain = true })
   local i = 1
@@ -23,6 +85,10 @@ local function prose(f, body, portable)
     local last = not fence and line:match('^%s*|') and markdown.rows(f, lines, i)
     local marker = line:match('^%s*(```+)') or line:match('^%s*(~~~+)')
     local user = portable and line:match('^>>> you:%s*(.*)')
+    local img_alt, img_src
+    if not fence and ctx then
+      img_alt, img_src = line:match('^%s*!%[(.-)%]%(([^)%s]+)%)%s*$')
+    end
     if fence then
       if marker and marker:sub(1, #fence) == fence and line:match('^[%s`~]+$') then
         fence = nil
@@ -32,6 +98,8 @@ local function prose(f, body, portable)
       end
     elseif last then
       i = last
+    elseif img_src and reserve_chat_image(f, img_src, img_alt, ctx, false) then
+      -- Rendered via Kitty graphics / local media slot.
     elseif marker then
       fence = marker
       f:line({ { line, 'Muted' } })
@@ -183,13 +251,14 @@ local function summary(f, chat)
   end
 end
 
-function M.render(f, chat, opened, level)
+function M.render(f, chat, opened, level, ctx)
   if level == 'summary' then
     return summary(f, chat)
   end
+  local img_ctx = { cwd = (ctx and ctx.cwd) or chat.cwd, img_count = 0 }
   if not chat.parts then
     -- Archived .chat files end in an empty prompt.
-    return prose(f, (chat.text:gsub('\n### You%s*$', '')), true)
+    return prose(f, (chat.text:gsub('\n### You%s*$', '')), true, img_ctx)
   end
   opened = opened or { results = {}, calls = {}, notice = {}, thought = {} }
   local parts, i, previous = chat.parts, 1
@@ -248,6 +317,12 @@ function M.render(f, chat, opened, level)
         f:wrap(body, 'Dim', '  │ ')
         notice.last = #f.lines
       end
+    elseif kind == 'image' then
+      gap(f)
+      if not reserve_chat_image(f, body, nil, img_ctx, true) then
+        local name = vim.fn.fnamemodify(body or '', ':t')
+        f:line({ { '▣ ', 'Muted' }, { '[image ' .. (name ~= '' and name or 'attachment') .. ']', 'Muted' } })
+      end
     elseif kind == 'user' or kind == 'queued' then
       label(f, kind == 'user' and 'YOU' or 'QUEUED', 'Cyan')
       f:wrap((body:gsub('^\n>>> you: ', '')))
@@ -258,7 +333,7 @@ function M.render(f, chat, opened, level)
         chunks[#chunks + 1] = parts[i][2]
       end
       label(f, 'AGENT', 'Accent')
-      prose(f, (table.concat(chunks):gsub('^\n+', ''):gsub('\n+$', '')))
+      prose(f, (table.concat(chunks):gsub('^\n+', ''):gsub('\n+$', '')), false, img_ctx)
     elseif kind == 'meta' then
       local info = vim.trim(body)
       f:wrap(info, info:match('^%[error') and 'Error' or 'Muted')
@@ -269,7 +344,7 @@ function M.render(f, chat, opened, level)
     -- The original byte offset anchors the same message when a resize
     -- changes the number of rendered rows above it.
     if kind ~= 'tool' and kind ~= 'thought' and not (kind == 'user' and p[3]) then
-      local offset = (kind == 'user' or kind == 'queued') and p[4] or p[3]
+      local offset = (kind == 'user' or kind == 'queued' or kind == 'image') and p[4] or p[3]
       if type(offset) == 'number' then
         table.insert(f.entries, { kind = 'message', id = offset, line = first, last = #f.lines })
       end
