@@ -101,6 +101,9 @@ eq(titled.images, { { path = dir .. '/photos/town.jpg', title = 'Exterior' } })
 eq(titled.links[1].anchor, 'day-2')
 eq(titled.links[2].url, 'https://example.org/a')
 eq(titled.links[2].title, 'Exterior')
+local multiline = parse('## Museum\n![Exterior\nview](photos/town.jpg)\n').items[1]
+eq(#multiline.images, 1)
+eq(#multiline.links, 0)
 local doc = assert(source.load(group))
 eq(doc, parse(body))
 eq(

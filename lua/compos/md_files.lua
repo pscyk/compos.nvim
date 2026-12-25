@@ -176,6 +176,7 @@ function M.index(group, path, body, opts)
               last = last,
               link = link,
               destination = opts and opts.gallery and destination or nil,
+              image_node = opts and opts.gallery and node:type() == 'image' or nil,
             }
             if node:type() == 'image' and row.kind == 'text' and first == 0 and last == #lines[i + 1] then
               row.kind = 'image'

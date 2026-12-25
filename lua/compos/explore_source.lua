@@ -128,9 +128,9 @@ local function web(item, title, url)
   end
 end
 
-local function links(item, line, hits)
+local function links(item, hits)
   for _, hit in ipairs(hits or {}) do
-    local link, raw = hit.link, line:sub(hit.first + 1, hit.last)
+    local link = hit.link
     local title = text.fit(plain(link.title):gsub('\\([%[%]])', '%1'), 160)
     if link.url then
       -- Remote image syntax becomes a normal link. Never fetch it.
@@ -140,7 +140,7 @@ local function links(item, line, hits)
       if raw_path and relative(vim.uri_decode(raw_path)) then
         local anchor = raw_path:match('#([^#%s]+)$')
         anchor = anchor and vim.uri_decode(anchor)
-        if raw:sub(1, 1) == '!' then
+        if hit.image_node then
           if link.is_image and require('compos.media').check(link.path) then
             add(item, { title = title, path = link.path }, true)
           end
@@ -254,10 +254,10 @@ local function parse(group, src, body)
           links = {},
         }
         doc.items[#doc.items + 1] = item
-        links(item, line, row.hits)
+        links(item, row.hits)
       else
         if item then
-          links(item, line, row.hits)
+          links(item, row.hits)
         end
         local raw = vim.trim(line)
         local value = description(raw)

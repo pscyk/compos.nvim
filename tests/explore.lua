@@ -88,9 +88,24 @@ assert(api.nvim_buf_get_name(0) == path)
 vim.cmd('quit!')
 assert(not vim.uv.fs_stat(tmp .. '/Dashboard'))
 explore.edit(s)
+local copy = tmp .. '/copy.md'
+vim.cmd('silent write ' .. vim.fn.fnameescape(copy))
+assert(vim.uv.fs_stat(copy) and not vim.uv.fs_stat(tmp .. '/Dashboard'))
 vim.cmd('silent write')
 assert(vim.uv.fs_stat(path) and vim.fn.readfile(path)[1] == '# Empty')
 vim.cmd('quit')
+vim.cmd('bwipeout! ' .. vim.fn.bufnr(path))
+assert(vim.uv.fs_unlink(path))
+explore.edit(s)
+local sentinel = tmp .. '/unrelated.md'
+vim.fn.writefile({ 'Sentinel' }, sentinel)
+assert(vim.uv.fs_symlink(sentinel, path))
+-- This must also protect an interactive write with errors suppressed.
+api.nvim_feedkeys(vim.keycode(':silent! write!<CR>'), 'tx', false)
+assert(vim.fn.readfile(sentinel)[1] == 'Sentinel' and vim.bo.modified)
+assert(vim.uv.fs_lstat(path).type == 'link')
+vim.v.errmsg = ''
+vim.cmd('quit!')
 c.close()
 vim.fn.delete(tmp, 'rf')
 available = { group }
