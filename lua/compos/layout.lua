@@ -331,7 +331,8 @@ function M.status(s, only)
         header = M.zoom_bar(s, pane, width)
       end
       local doc = require('compos.md_context').active(s, pane)
-      local footer = doc and require('compos.md_display').footer(doc, width, s.config)
+      local footer = s.tab == 'Explore' and require('compos.explore').footer(s, pane, width)
+        or doc and require('compos.md_display').footer(doc, width, s.config)
         or chat and chatbar.footer(s, width)
         or status(s, pane)
       if pane == 'composer' and s.compose and s.compose.markdown then
@@ -606,12 +607,16 @@ function M.resize(s)
       drop(s, 'inbox')
     end
     if not s.narrow then
-      local rail_w = math.min(36, math.max(24, math.floor(total * 0.20)))
+      local rail_w = s.tab == 'Explore' and math.min(60, math.max(32, math.floor(total * 0.26)))
+        or math.min(36, math.max(24, math.floor(total * 0.20)))
       api.nvim_win_set_width(s.wins.rail, rail_w)
     end
     if not s.small then
       local left = total - (M.valid(s, 'rail') and api.nvim_win_get_width(s.wins.rail) + 1 or 0)
-      api.nvim_win_set_width(s.wins.board, math.max(1, math.floor(left * 0.56)))
+      api.nvim_win_set_width(
+        s.wins.board,
+        math.max(1, math.floor(left * (s.tab == 'Explore' and 0.59 or 0.56)))
+      )
     end
     if restore and M.focus(s, restore[1]) then
       api.nvim_win_set_cursor(s.wins[restore[1]], restore[2])

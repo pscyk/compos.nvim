@@ -14,6 +14,7 @@ local jobs = require('compos.jobs')
 local config = require('compos.config')
 local md = require('compos.md_context')
 local md_actions = require('compos.md_actions')
+local explore = require('compos.explore')
 local M = {}
 
 -- Prompt callbacks may run after the user has changed tabs or groups.
@@ -97,6 +98,9 @@ end
 function M.on_cursor(s, pane)
   if s.rendering or s.sizing or not s:active() or s.wins[pane] ~= api.nvim_get_current_win() then
     return
+  end
+  if explore.surface(s, pane) then
+    return explore.cursor(s, pane)
   end
   local doc = md.active(s, pane)
   if doc then
@@ -371,6 +375,9 @@ local function toggle_md_images(s)
 end
 
 local function enter(s, pane)
+  if explore.surface(s, pane) then
+    return explore.activate(s, pane)
+  end
   local doc = md.active(s, pane)
   if doc then
     if doc.patch then
@@ -676,6 +683,15 @@ local function compose(s, kind, topic)
       .. '> '
       .. topic.text:gsub('\n', '\n> ')
       .. '\n\n'
+  elseif kind == 'explore' then
+    local draft, problem = explore.draft(s, topic)
+    if not draft then
+      return s:message(problem, true)
+    end
+    draft.pane = vim.b.compos_pane
+    topic = draft
+    id, title, initial = draft.id, draft.title, draft.initial
+    key = key .. '/' .. vim.fn.sha256(initial)
   elseif kind == 'design' then
     local designer = require('compos.designer')
     local existing = designer.find_chat(s.chats)
@@ -839,8 +855,11 @@ local function compose(s, kind, topic)
     model_choice = (not id and s.preferred_model and s.preferred_model[s.group.id]) and vim.deepcopy(
       s.preferred_model[s.group.id]
     ) or nil,
-    generated = (s.card and kind == 'ask' or kind == 'design' or kind == 'markdown') and initial or nil,
+    generated = (s.card and kind == 'ask' or kind == 'design' or kind == 'explore' or kind == 'markdown')
+        and initial
+      or nil,
     markdown = kind == 'markdown' and topic or nil,
+    explore = kind == 'explore' and topic or nil,
     expected_state = task_id and t.state,
     anchor = kind ~= 'new'
         and kind ~= 'search'
@@ -848,6 +867,7 @@ local function compose(s, kind, topic)
         and kind ~= 'redteam'
         and kind ~= 'dossier'
         and kind ~= 'design'
+        and kind ~= 'explore'
         and not on_cockpit
         and s.selected
         and vim.deepcopy(s.selected)
@@ -868,7 +888,11 @@ local function compose(s, kind, topic)
   local count = api.nvim_buf_line_count(b)
   api.nvim_win_set_cursor(s.wins.composer, { count, #api.nvim_buf_get_lines(b, count - 1, count, false)[1] })
   s:message((question and 'Answer · ' or id and 'Reply · ' or 'New chat · ') .. (title or s.group.name))
-  if kind == 'markdown' or (initial == '' and not s.drafts[key]) then
+  if
+    kind == 'markdown'
+    or (kind == 'explore' and topic.needs_input)
+    or (initial == '' and not s.drafts[key])
+  then
     vim.cmd('startinsert!')
   end
 end
@@ -963,6 +987,15 @@ local function send(s)
   local text = table.concat(api.nvim_buf_get_lines(s.buffers.composer, 0, -1, false), '\n')
   if vim.trim(text) == '' then
     return s:message('Write a message first.', true)
+  end
+  if d.explore then
+    if d.explore.needs_input and vim.trim(text) == vim.trim(d.generated) then
+      return s:message('Add your request before sending.', true)
+    end
+    local ok, err = explore.validate_draft(s, d.explore)
+    if not ok then
+      return s:message(err, true)
+    end
   end
   if d.markdown then
     if vim.trim(text) == vim.trim(d.generated) then
@@ -1086,7 +1119,10 @@ local function send(s)
       end
       s:refresh(true, function()
         if not s.composing then
-          if (d.kind == 'design' or d.markdown) and s.tab == 'Overview' then
+          if d.explore and s.tab == 'Explore' and s.explore then
+            s.explore.chat_id = result.id
+            s:render()
+          elseif (d.kind == 'design' or d.markdown) and s.tab == 'Overview' then
             s.active_chat_id = result.id
             s:select(nil)
             s:render()
@@ -1853,7 +1889,10 @@ local function cycle_chat(s, delta)
   if s.tab == 'Agents' then
     s:select({ kind = 'chat', id = nxt.id })
     s:render()
-  elseif s.tab == 'Overview' or s.tab == 'Graph' or s.chat_pinned then
+  elseif s.tab == 'Overview' or s.tab == 'Graph' or s.tab == 'Explore' or s.chat_pinned then
+    if s.tab == 'Explore' and s.explore then
+      s.explore.chat_id = nxt.id
+    end
     s:apply_chat(nxt, not s.chat or s.chat.id ~= nxt.id)
     s:draw('board')
     s:draw('detail')
@@ -2023,7 +2062,25 @@ local function start_dossier(s)
   compose(s, 'dossier', { name = name, org = org, context = context })
 end
 
+function M.explore(s, request)
+  if not s.group or not s:active() then
+    return
+  end
+  if s.tab ~= 'Explore' then
+    s:change_tab('Explore')
+  end
+  if request and vim.trim(request) ~= '' then
+    return compose(s, 'explore', { plan = true, request = request })
+  end
+  if not layout.focus(s, 'rail') then
+    layout.focus(s, 'board')
+  end
+end
+
 function M.design(s, refresh)
+  if s.tab == 'Explore' then
+    return compose(s, 'explore', { plan = true })
+  end
   return compose(s, 'design', { refresh = refresh })
 end
 
@@ -2169,6 +2226,9 @@ function M.maps(s, b, pane)
         s:change_tab('Overview')
       end
     end, 'overview dashboard')
+    map('gV', function()
+      M.explore(s)
+    end, 'explore visual collection')
     map('gD', function()
       M.design(s)
     end, 'design AI dashboard')
@@ -2246,6 +2306,9 @@ function M.maps(s, b, pane)
     enter(s, pane)
   end, 'open')
   map('<BS>', function()
+    if explore.surface(s, pane) then
+      return explore.list(s)
+    end
     layout.focus(s, 'board')
   end, 'focus board')
   map('r', function()
@@ -2342,7 +2405,7 @@ function M.maps(s, b, pane)
     end
     for key, step in pairs({ j = 1, k = -1, ['<Down>'] = 1, ['<Up>'] = -1, G = 1, gg = -1 }) do
       map(key, function()
-        if on_md_dashboard(s, pane) then
+        if on_md_dashboard(s, pane) or (explore.surface(s, pane) and not explore.listing(s, pane)) then
           local count = vim.v.count > 0 and tostring(vim.v.count) or ''
           local cmd = key == '<Down>' and 'j' or key == '<Up>' and 'k' or key
           return vim.cmd.normal({ args = { count .. cmd }, bang = true })
@@ -2370,6 +2433,15 @@ function M.maps(s, b, pane)
       -- Let Neovim dispatch the winbar's native click regions. Remapping
       -- this event would recurse into our dashboard row handler.
       api.nvim_feedkeys(vim.keycode('<LeftMouse>'), 'ni', false)
+      return
+    end
+    if s.tab == 'Explore' and m.line > 0 and (m.winid == s.wins.rail or m.winid == s.wins.board) then
+      local target = m.winid == s.wins.rail and 'rail' or 'board'
+      layout.focus(s, target)
+      if not explore.activate(s, target, m) then
+        -- Let native mouse selection handle headings, notes and gutters.
+        api.nvim_feedkeys(vim.keycode('<LeftMouse>'), 'ni', false)
+      end
       return
     end
     local clicked = m.winid == s.wins.board and 'board' or m.winid == s.wins.detail and 'detail'
@@ -2507,6 +2579,9 @@ function M.maps(s, b, pane)
     stop(s)
   end, 'interrupt agent')
   map('i', function()
+    if s.tab == 'Explore' and not (pane == 'detail' and questions.current(s)) then
+      return compose(s, 'explore', {})
+    end
     local doc = md.active(s, pane)
     if doc then
       return md_actions.run(s, doc, 'ask')
@@ -2541,6 +2616,9 @@ function M.maps(s, b, pane)
     compose(s, 'fill')
   end, 'prepare without submitting')
   map('e', function()
+    if explore.surface(s, pane) then
+      return explore.edit(s)
+    end
     local doc = md.active(s, pane)
     if doc then
       return md_actions.run(s, doc, 'source')
@@ -2561,14 +2639,54 @@ function M.maps(s, b, pane)
     end
   end, 'yank path or source')
 end
+function M.explore_maps(s, b, pane)
+  local keys = {}
+  local function bind(key, fn, label)
+    vim.keymap.set('n', key, fn, { buffer = b, silent = true, nowait = true, desc = 'Compos ' .. label })
+    keys[#keys + 1] = key
+  end
+  for _, k in ipairs({ '[f', ']f', '[i', ']i' }) do
+    local photo = k:sub(2) == 'f'
+    local direction = k:sub(1, 1) == '[' and -1 or 1
+    bind(k, function()
+      explore.step(s, direction, photo)
+    end, (direction == 1 and 'next ' or 'previous ') .. (photo and 'photo' or 'entry'))
+  end
+  bind('gx', function()
+    explore.links(s)
+  end, 'open resource')
+  if pane == 'rail' then
+    bind('e', function()
+      explore.edit(s)
+    end, 'edit Explore source')
+    bind('i', function()
+      compose(s, 'explore', {})
+    end, 'ask about this entry')
+  end
+  return keys
+end
+
 -- Install contextual shortcuts only in the views that use them. In particular
 -- gx keeps its native URL behavior in chat and task details.
 function M.view_maps(s, b, pane)
-  if pane ~= 'board' and pane ~= 'detail' then
+  if pane ~= 'board' and pane ~= 'detail' and pane ~= 'rail' then
     return
   end
   local prev = vim.b[b].compos_context or ''
-  local is_cockpit = s.tab == 'Overview' or s.tab == 'Graph'
+  if pane == 'rail' then
+    if s.tab == 'Explore' and prev ~= 'Explore' then
+      vim.b[b].compos_context_keys = M.explore_maps(s, b, pane)
+      vim.b[b].compos_context = 'Explore'
+    elseif s.tab ~= 'Explore' and prev == 'Explore' then
+      for _, k in ipairs(vim.b[b].compos_context_keys or {}) do
+        pcall(vim.keymap.del, 'n', k, { buffer = b })
+      end
+      vim.b[b].compos_context = nil
+      vim.b[b].compos_context_keys = nil
+    end
+    return
+  end
+  local is_cockpit = s.tab == 'Overview' or s.tab == 'Graph' or s.tab == 'Explore'
   local tab = (dashboard.is_view(s.tab) or s.tab == 'Files' or is_cockpit) and s.tab or ''
   local document = tab == 'Files' and require('compos.documents').kind(s.file)
   local is_image = tab == 'Files' and s.file and require('compos.research').raster(s.file.path)
@@ -2639,6 +2757,9 @@ function M.view_maps(s, b, pane)
     bind('gx', function()
       dashboard.links(s)
     end, 'open source')
+  end
+  if tab == 'Explore' and pane == 'board' then
+    keys = M.explore_maps(s, b, pane)
   end
   if has_dash and pane == 'board' then
     if not markdown then

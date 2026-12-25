@@ -1,7 +1,8 @@
 *compos.nvim.txt*              Compos workspaces in Neovim        *compos.nvim*
 
 Start with |compos-start|. For settings see |compos-options|. For key names
-and defaults see |compos-markdown| and |compos-inline|. See |compos-commands|.
+and defaults see |compos-markdown| and |compos-inline|. For photos and links
+see |compos-explore|. Command reference at |compos-commands|.
 
 ==============================================================================
 Getting started                                                  *compos-start*
@@ -9,7 +10,7 @@ Getting started                                                  *compos-start*
 Run a local Compos daemon and install this plugin once. In a lazy.nvim spec
 with package discovery enabled, use >lua
 
-    { 'pscyk/compos.nvim', version = '^0.1.0' }
+    { 'pscyk/compos.nvim', version = '^0.2.0' }
 <
 The bundled lazy.lua registers command triggers. The first command loads the
 plugin. With package discovery disabled, set lazy = false and opts = {} in
@@ -39,7 +40,7 @@ Pass only the fields you want to change. A lazy.nvim spec can look like >lua
 
     {
       'pscyk/compos.nvim',
-      version = '^0.1.0',
+      version = '^0.2.0',
       opts = {
         default_workspace = 'Lab',
         refresh_ms = 5000,
@@ -173,6 +174,34 @@ Mappings are local to participating buffers. The optional targets
 can be mapped globally in your configuration. Existing user mappings win.
 
 ==============================================================================
+Visual collections                                            *compos-explore*
+
+Run :ComposFolder in a project and press gV. You can also run >
+
+    :ComposExplore Plan a trip with photos, maps and Wikipedia links
+<
+The optional brief opens a draft. Check it and send with CTRL-S. Compos can
+write Dashboard/explore.md or you can edit it with e. A # title describes
+the workspace and each ## heading creates an entry. Place local PNG or JPEG
+images below it with Markdown image syntax. A remote image stays a link.
+
+    j / k        Choose an item in the index
+    Enter        Focus an item, choose a photo or open the selected link
+    Backspace    Show the index in a narrow split
+    [i / ]i      Previous or next item
+    [f / ]f      Previous or next photo
+    gx           Pick a resource to open
+    i            Draft a request about the item and visible photo
+    gD           Draft a plan for the full collection
+    e            Edit the file at that entry
+    gO           Return to Overview
+
+Use Location: 7.885714, 98.387558 on its own line for Google Maps and
+OpenStreetMap links. Wikipedia: Phuket Old Town adds an article. Local
+links can use [[Field notes]] or [[Field notes#Walk|Route]]. The browser
+opens an external resource only when you choose it.
+
+==============================================================================
 Commands                                                      *compos-commands*
 
 :[range]ComposInline [ask]  Ask about live text.              *:ComposInline*
@@ -181,6 +210,7 @@ Commands                                                      *compos-commands*
 :ComposFolder [path]       Open a project directory.           *:ComposFolder*
 :ComposOverview [name]     Show Overview. Use all for a       *:ComposOverview*
                            cross-workspace dashboard.
+:ComposExplore [brief]     Open a visual collection.          *:ComposExplore*
 :ComposDesign [name]       Draft a dashboard request.          *:ComposDesign*
 :ComposFocus [pane]        Maximize a pane, pair or off.        *:ComposFocus*
 :ComposInbox               Open requests across workspaces.     *:ComposInbox*
