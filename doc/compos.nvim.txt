@@ -2,7 +2,8 @@
 
 Start with |compos-start|. For settings see |compos-options|. For key names
 and defaults see |compos-markdown| and |compos-inline|. For photos and links
-see |compos-explore|. Command reference at |compos-commands|.
+see |compos-explore|. For live Scheme apps see |compos-live|. For the
+command reference see |compos-commands|.
 
 ==============================================================================
 Getting started                                                  *compos-start*
@@ -10,7 +11,7 @@ Getting started                                                  *compos-start*
 Run a local Compos daemon and install this plugin once. In a lazy.nvim spec
 with package discovery enabled, use >lua
 
-    { 'pscyk/compos.nvim', version = '^0.2.0' }
+    { 'pscyk/compos.nvim', version = '^0.3.0' }
 <
 The bundled lazy.lua registers command triggers. The first command loads the
 plugin. With package discovery disabled, set lazy = false and opts = {} in
@@ -43,7 +44,7 @@ Pass only the fields you want to change. A lazy.nvim spec can look like >lua
 
     {
       'pscyk/compos.nvim',
-      version = '^0.2.0',
+      version = '^0.3.0',
       opts = {
         default_workspace = 'Lab',
         refresh_ms = 5000,
@@ -241,8 +242,63 @@ links can use [[Field notes]] or [[Field notes#Walk|Route]]. The browser
 opens an external resource only when you choose it.
 
 ==============================================================================
+Live Compos apps                                                 *compos-live*
+
+:ComposPick packages searches local package metadata without loading apps.
+:ComposPick apps and :ComposPick commands open a selected entry in the live
+frame. Append a filter, e.g. :ComposPick apps calendar. A package can have
+many entry points or none. Loaded status does not imply account access.
+
+For interactive apps install Node.js 20+ and npm. Run :ComposLiveInstall
+once to install the pinned Playwright client and headless Chromium. Run
+:ComposDemo to register the bundled Scheme example in the daemon and try
+the interactive chart with j/k, r and o. The sample uses local test data.
+
+:ComposApp opens the local daemon's own UI in a separate tab. Supply the
+exact name of any registered command, e.g. :ComposApp events. The same
+daemon handles effects, prompts and agent connections. Real apps can use
+the network and modify data. :ComposPackages runs the native package
+manager, including its normal fetch. Review the displayed action keys.
+
+NAV sends hjkl as arrows. APP KEYS sends the actual letters, including
+actions such as k to unload a package. PROMPT means Compos wants input.
+
+    i or F6          Forward typing and chords to Compos.
+    Escape           Release capture. Escape again sends Escape to Compos.
+    F2 or M-x        Open Compos's command prompt.
+    h j k l          Arrow keys. [t and ]t step list views.
+    [w and ]w        Walk workspace groups via the upstream shortcuts.
+    p                Send text from a Neovim register.
+    F5               Repaint the frame without dispatching commands.
+    ?                Open this help in a new tab.
+    q                Close the client in Normal mode. Use i then q to
+                     send the application's own q binding.
+
+Use image.nvim in a graphics terminal for photos and clickable controls.
+Text mode presents readable content with keyboard navigation. Each
+Neovim process opens its own private browser frame. Tabs, focus and
+browser cookies are separate from desktop clients. Data and buffers in
+the daemon are shared. A background tab stops rendering, while the
+daemon keeps working. External links require :ComposOpenLink.
+
+    live.graphics    true. Set false for text.
+    live.layout      'halves', 'columns' or 'keep'. Applies at startup to
+                     a single, ungrouped window. Default 'halves'.
+    live.executable  Absolute path to a Chromium executable, if supplied
+                     instead of Playwright's headless shell.
+
+==============================================================================
 Commands                                                      *compos-commands*
 
+:ComposApp [command]       Open the live frame or run M-x.        *:ComposApp*
+:ComposApps                Browse the live app registry.         *:ComposApps*
+:ComposPackages            Manage native Compos packages.    *:ComposPackages*
+:ComposPick [kind] [text]  Search apps (default), packages       *:ComposPick*
+                           or commands. See |compos-live|.
+:ComposDemo                Try the operations example.           *:ComposDemo*
+:ComposLiveInstall         Install live app dependencies.  *:ComposLiveInstall*
+:ComposLiveClose           Stop the local browser frame.     *:ComposLiveClose*
+:ComposOpenLink            Inspect a link from an app.        *:ComposOpenLink*
 :[range]ComposInline [ask]  Ask about live text.              *:ComposInline*
 :ComposReply [action]      Act on the inline answer.            *:ComposReply*
 :Compos [name]             Resume or choose a workspace.              *:Compos*

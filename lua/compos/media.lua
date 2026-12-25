@@ -9,7 +9,7 @@ local max_bytes = 16 * 1024 * 1024
 local codecs = { png = 'png', jpg = 'jpeg', jpeg = 'jpeg' }
 local signatures = { png = '\137PNG\r\n\26\n', jpeg = '\255\216\255' }
 
-local function native()
+function M.native()
   if uv.guess_handle(1) ~= 'tty' or #api.nvim_list_uis() == 0 or vim.env.TMUX or vim.env.STY then
     return
   end
@@ -38,7 +38,7 @@ function M.available()
   if vim.fn.executable('magick') ~= 1 then
     return false, 'Install ImageMagick 7 to preview images'
   end
-  return true, native() and 'kitty' or 'blocks'
+  return true, M.native() and 'kitty' or 'blocks'
 end
 
 -- ctime also changes when a writer restores the old size and mtime.
@@ -200,22 +200,36 @@ local function paint(p, bytes)
   p.painted = true
 end
 
-local function display(p, bytes)
-  local image = native()
-  if not image or not vim.startswith(bytes, signatures.png) then
-    return false
+-- image.nvim consumes a file path. Only expose private snapshots to the
+-- terminal, and let the caller remove each one after clearing its placement.
+function M.png_file(bytes)
+  if type(bytes) ~= 'string' or #bytes > max_bytes or not vim.startswith(bytes, signatures.png) then
+    return
   end
   local tmp = vim.fn.tempname() .. '.png'
   local fd = uv.fs_open(tmp, 'wx', 384)
   if not fd then
-    return false
+    return
   end
   local written = uv.fs_write(fd, bytes, 0)
   uv.fs_close(fd)
-  p.tmp = tmp
   if written ~= #bytes then
+    uv.fs_unlink(tmp)
+    return
+  end
+  return tmp
+end
+
+local function display(p, bytes)
+  local image = M.native()
+  if not image then
     return false
   end
+  local tmp = M.png_file(bytes)
+  if not tmp then
+    return false
+  end
+  p.tmp = tmp
   p.snapshot = revision(uv.fs_lstat(tmp))
   p.image = image.from_file(tmp, {
     window = p.win,
@@ -375,7 +389,7 @@ local function reuse(p, tick)
       not p.snapshot
       or not vim.deep_equal(revision(uv.fs_lstat(p.tmp)), p.snapshot)
       or not native_anchor(p.buf, p.top, p.col)
-      or not native()
+      or not M.native()
       or not pcall(p.image.render, p.image)
     then
       return false

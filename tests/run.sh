@@ -30,8 +30,10 @@ run tests/people.lua
 run tests/media.lua
 run tests/explore_source.lua
 run tests/explore_view.lua
-# Native mouse dispatch needs the editor input loop that script-only -l skips.
-for test in tests/explore.lua tests/workspace_tabs.lua; do
+run tests/catalog.lua
+run tests/live_screen.lua
+# Input dispatch needs the editor loop that script-only -l skips.
+for test in tests/explore.lua tests/workspace_tabs.lua tests/live_input.lua tests/live.lua; do
   printf '\n%s\n' "$test"
   nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' \
     -c "lua local ok, err = pcall(dofile, '$test') if not ok then print(err); vim.cmd('cquit 1') end" -c 'qa!'
@@ -76,6 +78,10 @@ if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/inline_workspace.lua
   run tests/file_conflicts_daemon.lua
   run tests/explore_workspace.lua
+  if [ -n "${COMPOS_TEST_DAEMON_PID:-}" ]; then
+    run tests/catalog_daemon.lua
+    run tests/live_example.lua
+  fi
 else
   echo 'Integration tests skipped. Set COMPOS_NVIM_SOCKET to a disposable daemon in a temporary directory.'
 fi

@@ -2,6 +2,10 @@ local config = require('compos.config')
 local api = vim.api
 local defaults = config.resolve()
 assert(defaults.default_workspace == nil and defaults.workspace_tabs)
+assert(defaults.live.graphics and defaults.live.layout == 'halves')
+local live =
+  config.resolve({ live = { graphics = false, executable = '/usr/bin/chromium', layout = 'keep' } })
+assert(not live.live.graphics and live.live.layout == 'keep')
 assert(defaults.jobs_workspace == 'Job Applications' and defaults.refresh_ms == 4500)
 assert(defaults.inbox and defaults.question_notifications and defaults.markdown.inline_images)
 
@@ -48,6 +52,10 @@ for _, bad in ipairs({
   { { inline = { poll_ms = 1 } }, 'inline.poll_ms' },
   { { inline = { max_lines = 45 } }, 'inline.max_lines' },
   { { timer = 1 }, 'timer' },
+  { { live = false }, 'live' },
+  { { live = { executable = 'node' } }, 'live.executable' },
+  { { live = { graphics = 1 } }, 'live.graphics' },
+  { { live = { layout = 'one' } }, 'live.layout' },
   { { socket = '' }, 'socket' },
   { { default_workspace = '  ' }, 'default_workspace' },
   { { inbox = 'yes' }, 'inbox' },

@@ -1,0 +1,6 @@
+{
+  "name": "compos-nvim-live",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "dependencies": { "playwright-core": "1.66.1" }
+}
