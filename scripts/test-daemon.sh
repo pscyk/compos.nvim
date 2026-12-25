@@ -2,6 +2,11 @@
 # Run the full suite against a new local daemon, never a user socket.
 set -eu
 umask 077
+test_file=${1:-}
+case "$test_file" in
+  ''|tests/workspace_events_daemon.lua|scripts/benchmark-events.lua) ;;
+  *) echo "Unknown daemon test" >&2; exit 2 ;;
+esac
 repo=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
 exe=$(command -v "${COMPOS_BIN:-compos}") || { echo "Compos executable required" >&2; exit 1; }
 work=$(mktemp -d /tmp/compos-nvim-test.XXXXXXXX)
@@ -23,6 +28,7 @@ export COMPOS_PORT="$1" COMPOS_APP_PORT="$2"
 cd "$work"
 "$exe" --no-halt > "$work/daemon.log" 2>&1 &
 pid=$!
+export COMPOS_TEST_DAEMON_PID="$pid"
 cleanup() {
   kill -TERM "$pid" 2>/dev/null || :
   wait "$pid" 2>/dev/null || :
@@ -50,4 +56,8 @@ until [ -S "$COMPOS_NVIM_SOCKET" ]; do
   sleep 1
 done
 cd "$repo"
-./tests/run.sh
+if [ -n "$test_file" ]; then
+  nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' -l "$test_file"
+else
+  ./tests/run.sh
+fi
