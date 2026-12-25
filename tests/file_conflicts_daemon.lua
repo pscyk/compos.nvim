@@ -69,5 +69,27 @@ assert(eval('(buffer-modified? ' .. p .. ')') and disk() == 'saved from Neovim')
 assert(eval('(begin (buffer-mark-saved! ' .. p .. ') (buffer-kill! ' .. p .. ') #t)'))
 vim.cmd('silent write')
 assert(disk() == 'unsaved by Neovim' and not vim.bo[buf].modified)
+-- A new Explore draft must check the real daemon before making Dashboard.
+local project = assert(uv.fs_mkdtemp(root .. '/draft.XXXXXXXX'))
+local plan = project .. '/Dashboard/explore.md'
+local draft = rpc.str(plan)
+local workspace = { dir = project, id = 'grp:new', name = 'Draft' }
+require('compos.explore').edit({ group = workspace, config = session.config })
+assert(api.nvim_buf_get_name(0) == plan and vim.bo.modified)
+assert(eval('(let ((p ' .. draft .. [[))
+  (buffer-create p)
+  (buffer-append! p "desktop draft")
+  (buffer-modified? p))]]))
+api.nvim_feedkeys(vim.keycode(':silent! write!<CR>'), 'tx', false)
+assert(vim.bo.modified and not uv.fs_lstat(project .. '/Dashboard'))
+assert(
+  eval('(buffer-modified? ' .. draft .. ')') and eval('(buffer-text ' .. draft .. ')') == 'desktop draft'
+)
+assert(eval('(begin (buffer-mark-saved! ' .. draft .. ') (buffer-kill! ' .. draft .. ') #t)'))
+vim.v.errmsg = ''
+vim.cmd('silent write')
+assert(fn.readfile(plan)[1] == '# Draft' and not vim.bo.modified)
+vim.cmd('quit')
+assert(api.nvim_get_current_buf() == buf and api.nvim_get_current_win() == win)
 assert(vim.deep_equal(before, eval(frame)), 'The desktop selection moved')
 print('Live disposable daemon conflict, safe diff, protected write, and recovery passed')

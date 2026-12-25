@@ -21,7 +21,7 @@ You can always preserve a separate copy with `:write path/to/new-copy.md`. This 
 
 When a version cannot be compared as text, the diff window shows available metadata and states that no text was compared. Inspect the file separately and run `:ComposConflict resolve external` only after deciding what to keep. A newer disk revision requires a fresh comparison. Neither resolution command saves or discards a buffer.
 
-If the file was moved or deleted, the plugin blocks writes to the old path. Save local edits under a new name and reopen the intended file through Files. If you opened a new file, the first write is allowed while that path is still absent.
+If the file was moved or deleted, the plugin blocks writes to the old path. Save local edits under a new name and reopen the intended file through Files. New files use the same checks from the moment they open. Explore creates its Dashboard directory only on the first save to the original path, after checking for disk and Compos edits. Writing a copy elsewhere leaves the original draft uncreated.
 
 ## Scope and limits
 

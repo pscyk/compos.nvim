@@ -18,8 +18,11 @@ end
 state.save = function()
   return true
 end
-require('compos.rpc').request = function()
-  error('Unexpected RPC')
+local dirty = false
+require('compos.rpc').request = function(expr, cb)
+  -- A tracked first save checks for an unsaved desktop edit.
+  assert(expr:find('(buffer-modified? p)', 1, true), 'Unexpected RPC')
+  return cb(nil, dirty)
 end
 groups.list = function(cb)
   cb(nil, available)
@@ -83,15 +86,31 @@ local temporary = { id = 'grp:empty', name = 'Empty', dir = tmp }
 available = { temporary }
 vim.cmd.ComposExplore()
 local path = tmp .. '/Dashboard/explore.md'
+local function guarded()
+  for _, event in ipairs({ 'BufWriteCmd', 'FileWriteCmd', 'FileAppendCmd' }) do
+    assert(#api.nvim_get_autocmds({ buffer = api.nvim_get_current_buf(), event = event }) == 1, event)
+  end
+end
+local function typed(cmd)
+  api.nvim_feedkeys(vim.keycode(':' .. cmd .. '<CR>'), 'tx', false)
+  vim.v.errmsg = ''
+end
 explore.edit(s)
+guarded()
 assert(api.nvim_buf_get_name(0) == path)
+dirty = true
+typed('silent! write!')
+assert(vim.bo.modified and not vim.uv.fs_lstat(tmp .. '/Dashboard'))
+dirty = false
 vim.cmd('quit!')
 assert(not vim.uv.fs_stat(tmp .. '/Dashboard'))
 explore.edit(s)
 local copy = tmp .. '/copy.md'
 vim.cmd('silent write ' .. vim.fn.fnameescape(copy))
 assert(vim.uv.fs_stat(copy) and not vim.uv.fs_stat(tmp .. '/Dashboard'))
+guarded()
 vim.cmd('silent write')
+guarded()
 assert(vim.uv.fs_stat(path) and vim.fn.readfile(path)[1] == '# Empty')
 vim.cmd('quit')
 vim.cmd('bwipeout! ' .. vim.fn.bufnr(path))
@@ -101,10 +120,37 @@ local sentinel = tmp .. '/unrelated.md'
 vim.fn.writefile({ 'Sentinel' }, sentinel)
 assert(vim.uv.fs_symlink(sentinel, path))
 -- This must also protect an interactive write with errors suppressed.
-api.nvim_feedkeys(vim.keycode(':silent! write!<CR>'), 'tx', false)
+typed('silent! write!')
 assert(vim.fn.readfile(sentinel)[1] == 'Sentinel' and vim.bo.modified)
 assert(vim.uv.fs_lstat(path).type == 'link')
-vim.v.errmsg = ''
+local draft = api.nvim_get_current_buf()
+vim.cmd('quit!')
+if api.nvim_buf_is_valid(draft) then
+  api.nvim_buf_delete(draft, { force = true })
+end
+assert(vim.uv.fs_unlink(path))
+
+-- A plan arriving before the first save is a conflict for full, partial
+-- and append writes. Reloading it must not detach the shared write guard.
+explore.edit(s)
+guarded()
+vim.fn.writefile({ 'external' }, path)
+for _, cmd in ipairs({ 'silent! 1write!', 'silent! 1write! >> %', 'silent! write!' }) do
+  typed(cmd)
+  assert(vim.bo.modified and vim.deep_equal(vim.fn.readfile(path), { 'external' }))
+end
+vim.cmd('silent undo')
+assert(not vim.bo.modified)
+vim.cmd('ComposConflict reload')
+vim.wait(10)
+assert(vim.fn.getline(1) == 'external')
+guarded()
+api.nvim_buf_set_lines(0, 0, -1, true, { 'a local edit' })
+vim.fn.writefile({ 'changed again' }, path)
+typed('silent! write!')
+assert(
+  vim.bo.modified and vim.fn.getline(1) == 'a local edit' and vim.fn.readfile(path)[1] == 'changed again'
+)
 vim.cmd('quit!')
 c.close()
 vim.fn.delete(tmp, 'rf')

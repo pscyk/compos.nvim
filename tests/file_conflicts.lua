@@ -160,7 +160,15 @@ close()
 
 -- Missing files may be created once. Path lookup never creates a directory.
 local new = folder .. '/Dashboard/explore.md'
-files.tabedit(new, session, { defer_write = true })
+local prepared = 0
+files.tabedit(new, session, {
+  prepare_first_write = function(target)
+    assert(target == new)
+    prepared = prepared + 1
+    assert(uv.fs_mkdir(folder .. '/Dashboard', 448))
+    return true
+  end,
+})
 vim.cmd.tcd(fn.fnameescape(folder))
 local function handlers()
   return #api.nvim_get_autocmds({
@@ -169,23 +177,20 @@ local function handlers()
     group = 'ComposFileConflicts',
   })
 end
-assert(handlers() == 0 and not uv.fs_lstat(folder .. '/Dashboard'))
+assert(handlers() == 1 and not uv.fs_lstat(folder .. '/Dashboard'))
 edit('draft copy')
 vim.cmd('silent write preview-copy.md')
-assert(handlers() == 0 and disk(folder .. '/preview-copy.md') == 'draft copy')
-api.nvim_create_autocmd('BufWritePre', {
-  buffer = 0,
-  once = true,
-  callback = function()
-    fn.mkdir(folder .. '/Dashboard', 'p')
-  end,
-})
+assert(handlers() == 1 and disk(folder .. '/preview-copy.md') == 'draft copy' and prepared == 0)
+dirty = true
+typed('silent! write!')
+assert(prepared == 0 and not uv.fs_lstat(folder .. '/Dashboard') and vim.bo.modified)
+dirty = false
 edit('new document')
 vim.cmd('silent write')
 assert(disk(new) == 'new document' and handlers() == 1)
 edit('v2')
 vim.cmd('silent write')
-assert(disk(new) == 'v2' and handlers() == 1 and not vim.b.compos_conflict)
+assert(disk(new) == 'v2' and handlers() == 1 and prepared == 1 and not vim.b.compos_conflict)
 assert(uv.fs_unlink(new))
 edit('more')
 blocked('renamed or deleted')
@@ -282,6 +287,51 @@ vim.cmd('silent write')
 assert(disk(empty) == 'first' and not vim.b.compos_conflict)
 vim.cmd('quit')
 assert(api.nvim_get_current_win() == board)
+vim.cmd('enew')
+
+-- A file initially missing its final newline is read with 'noeol'.
+-- With 'fixeol', native writes can add that newline while 'eol' stays off.
+for _, case in ipairs({
+  { 'default', true, '', true },
+  { 'preserve', false, '', false },
+  { 'binary-opt', true, ' ++bin', false },
+}) do
+  local target = folder .. '/' .. case[1] .. '.txt'
+  assert(fn.writefile({ 'before' }, target, 'b') == 0)
+  open(target)
+  assert(not vim.bo.eol and vim.bo.fixeol)
+  vim.bo.fixeol = case[2]
+  for _, line in ipairs({ 'after', 'v2' }) do
+    edit(line)
+    vim.cmd('silent write' .. case[3])
+    local expected = case[4] and { line, '' } or { line }
+    assert(vim.deep_equal(fn.readfile(target, 'b'), expected) and not vim.b.compos_conflict)
+  end
+  close()
+end
+
+-- ++ settings affect the saved bytes without changing local options.
+for i, case in ipairs({ { '++ff=mac', 'café\rafter\r' }, { '++enc=latin1', 'caf\233\nafter\n' } }) do
+  local target = folder .. '/format-' .. i .. '.txt'
+  disk(target, 'before')
+  open(target)
+  for _ = 1, 2 do
+    api.nvim_buf_set_lines(0, 0, -1, true, { 'café', 'after' })
+    vim.cmd('silent write ' .. case[1])
+    local fd = assert(uv.fs_open(target, 'r', 0))
+    assert(uv.fs_read(fd, 64, 0) == case[2] and not vim.b.compos_conflict)
+    uv.fs_close(fd)
+  end
+  close()
+end
+
+-- get_offset may include a potential newline on an exact-limit source.
+local boundary = folder .. '/boundary.md'
+assert(fn.writefile({ string.rep('x', 512 * 1024) }, boundary, 'b') == 0)
+api.nvim_cmd({ cmd = 'edit', args = { boundary }, magic = { file = false, bar = false } }, {})
+open(boundary)
+assert(not vim.bo.eol and not vim.b.compos_conflict)
+vim.cmd('quit')
 vim.cmd('enew')
 
 -- Oversize and binary snapshots require a separate explicit acknowledgement.

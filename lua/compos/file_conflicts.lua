@@ -60,33 +60,46 @@ local function read(path, rev)
   end
 end
 
-local function contents(buf)
-  if api.nvim_buf_get_offset(buf, api.nvim_buf_line_count(buf)) > limit then
+local function contents(buf, written)
+  -- get_offset counts a possible final newline with 'fixeol', including
+  -- before the buffer has been written. Check exact size in normalize().
+  if api.nvim_buf_get_offset(buf, api.nvim_buf_line_count(buf)) > limit + 1 then
     return
   end
   local lines = api.nvim_buf_get_lines(buf, 0, -1, true)
   if #lines == 1 and lines[1] == '' then
     return ''
   end
-  return normalize(table.concat(lines, '\n') .. (vim.bo[buf].eol and '\n' or ''))
+  local bo = vim.bo[buf]
+  local eol = bo.eol or written and bo.fixeol and not bo.binary and not vim.v.cmdarg:find(' ++bin', 1, true)
+  return normalize(table.concat(lines, '\n') .. (eol and '\n' or ''))
 end
 
--- Compare a known disk snapshot with a UTF-8 Neovim buffer, allowing
--- native CRLF conversion and the optional UTF-8 byte order mark.
-local function matches(buf, raw)
+-- Compare the bytes Neovim actually wrote. Explicit ++ options apply to
+-- one write and may differ from the buffer's persistent format settings.
+local function matches(buf, raw, written)
   local bo = vim.bo[buf]
-  if
-    not raw
-    or bo.binary
-    or bo.fileformat == 'mac'
-    or bo.fileencoding ~= '' and bo.fileencoding ~= 'utf-8'
-  then
+  if not raw or bo.binary then
     return nil
+  end
+  local args = written and vim.v.cmdarg or ''
+  local encoding = args:match('%+%+enc=(%S+)') or bo.fileencoding
+  if encoding ~= '' and encoding ~= 'utf-8' then
+    raw = normalize(vim.iconv(raw, encoding, 'utf-8'))
+    if not raw then
+      return nil
+    end
+  end
+  if (args:match('%+%+ff=(%S+)') or bo.fileformat) == 'mac' then
+    raw = raw:gsub('\r', '\n')
   end
   if bo.bomb then
     raw = raw:gsub('^\239\187\191', '')
   end
-  local value = contents(buf)
+  local value = contents(buf, written)
+  if not value then
+    return nil
+  end
   return value == raw or (value == '' and raw == '\n')
 end
 
@@ -169,6 +182,9 @@ end
 
 local function baseline(r, rev, body)
   r.base, r.original = rev, body
+  if type(rev) == 'table' then
+    r.prepare_first_write = nil
+  end
   r.unverified, r.reviewed, r.external = nil, nil, nil
   status(r, false)
 end
@@ -384,6 +400,22 @@ function M.forward(buf, event, target)
   if not M.allow(buf, target) then
     return false
   end
+  -- A new Explore source can prepare a missing parent only after all
+  -- checks passed. Copy writes never prepare or promote the source.
+  if target == r.path and r.prepare_first_write then
+    local ready, reason = r.prepare_first_write(target)
+    if not ready then
+      vim.b[buf].compos_conflict = reason or 'Could not prepare the new file'
+      return false
+    end
+    if not live(r) or status(r, false) then
+      return false
+    end
+    -- Preserve Neovim's own new-file check even for :write! on a plan.
+    if event == 'BufWriteCmd' then
+      bang = false
+    end
+  end
   local function write()
     if event == 'FileAppendCmd' then
       local cmd = ('%d,%dwrite%s %s >> %s'):format(
@@ -445,11 +477,10 @@ function M.attach(buf, path, session, opening, opts)
       end, choices)
     end,
   })
-  -- The first write of a new Explore document has a dedicated creator.
-  -- Its nested native write still runs this final pre-write check.
-  if r.base ~= 'missing' or not (opts and opts.defer_write) then
-    protect(r)
+  if r.base == 'missing' and opts then
+    r.prepare_first_write = opts.prepare_first_write
   end
+  protect(r)
   api.nvim_create_autocmd({ 'BufWritePre', 'FileWritePre', 'FileAppendPre' }, {
     group = group,
     buffer = buf,
@@ -464,15 +495,12 @@ function M.attach(buf, path, session, opening, opts)
   on({ 'BufWritePost', 'BufReadPost' }, function(ev)
     local target = vim.fn.fnamemodify(ev.file, ':p')
     if live(r) and target == path then
-      if not r.writers and ev.event == 'BufWritePost' then
-        protect(r)
-      end
       local rev = ev.event == 'BufReadPost' and r.reading or revision(path)
       r.reading = nil
       local disk = read(path, rev)
       -- A different writer, including an earlier BufWritePost hook, may
       -- replace the freshly saved file before this callback runs.
-      if ev.event == 'BufWritePost' and (type(rev) ~= 'table' or matches(buf, disk) == false) then
+      if ev.event == 'BufWritePost' and (type(rev) ~= 'table' or matches(buf, disk, true) == false) then
         r.unverified = true
         status(r, true)
         return
