@@ -87,8 +87,26 @@ epoch = 'ABCDEFGHIJKLMNOP'
 ready().cb(nil, frame('gap', 80, 0))
 wait = ready()
 assert(lists == 4 and reads == 4 and actions == 1)
+-- A heartbeat can land while the audit is waiting for a transcript read.
+-- Exactly one timer should survive and renew the wait.
+s.reading = true
 s.event_watch.audit = 0
-assert(events.tick(s) and lists == 5 and #requests == 0)
+local defer, queued = vim.defer_fn
+vim.defer_fn = function(fn, delay)
+  queued = fn
+  return defer(fn, delay)
+end
+assert(events.tick(s) and lists == 4)
+vim.defer_fn = defer
+local stale = assert(s.event_watch.timer)
+wait.cb(nil, frame('heartbeat', 0, 0))
+local current = assert(s.event_watch.timer)
+assert(stale:is_closing() and current ~= stale)
+s.reading = false
+queued() -- a callback queued immediately before its timer was closed
+assert(s.event_watch.timer == current and #requests == 0 and lists == 4)
+wait = ready()
+assert(lists == 5 and reads == 5 and #requests == 0)
 events.stop(s)
 assert(wait.cancelled and closed == 1)
 s.group = { id = 'grp:two' }
@@ -109,4 +127,26 @@ wait = ready()
 events.stop(s)
 wait.cb(nil, frame('snapshot', 0, 0))
 assert(actions == 1 and not events.tick(s))
+-- An interrupted initial read never called its completion. Recover the
+-- snapshot on the next tick, without attaching its original action.
+local attempts, recovered_actions = 0, 0
+s.refresh = function(self, force, after)
+  attempts = attempts + 1
+  if attempts == 1 then
+    assert(force)
+    self.refreshing = false
+    return
+  end
+  assert(not force)
+  after()
+end
+events.start(s, function()
+  recovered_actions = recovered_actions + 1
+end)
+ready().cb(nil, frame('snapshot', 0, 0))
+assert(s.event_watch.needs_snapshot and events.tick(s))
+wait = ready()
+assert(attempts == 2 and recovered_actions == 0 and not s.event_watch.needs_snapshot)
+events.stop(s)
+assert(wait.cancelled)
 print('workspace event protocol passed')

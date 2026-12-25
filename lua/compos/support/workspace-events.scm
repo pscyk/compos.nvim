@@ -3,6 +3,8 @@
 ;;; persistent positions, or buffers are created.
 (define *nvim-readers* (if (boundp '*nvim-readers*) *nvim-readers* '()))
 
+(define nvim--deadline-ms 15000)
+
 (define (nvim--frame r kind)
   (list 'version 1 'workspace (plist-get r 'group) 'epoch (plist-get r 'epoch)
         'from (plist-get r 'from) 'cursor (plist-get r 'cursor) 'kind kind))
@@ -25,7 +27,10 @@
                      entry
                      (let* ((next (+ 1 (plist-get r 'cursor)))
                             (r (plist-put r 'cursor next))
-                            (r (if group r (plist-put r 'workspace next))))
+                            (r (if group r (plist-put r 'workspace next)))
+                            ;; A delivery grants a full renewal window even near a heartbeat.
+                            ;; Changes without a waiting reader must not extend that window.
+                            (r (if (plist-get r 'token) (nvim--deadline! (car entry) r) r)))
                        (list (car entry) (nvim--deliver r (if group "transcript" "workspace")))))))
              *nvim-readers*)))))
 
@@ -74,18 +79,22 @@
 
 ;; One timer per client. A quiet wait gets a heartbeat and a disconnected
 ;; client that does not renew its wait is released at the next deadline.
-(define (nvim--deadline! key)
-  (debounce! (string-append "nvim-events:" key) 15000
-    (lambda (key)
-      (with-scheme-lock 'nvim-readers
-        (lambda ()
-          (let ((r (alist-get *nvim-readers* key)))
-            (if (and r (plist-get r 'token))
-                (begin
-                  (set! *nvim-readers* (alist-put *nvim-readers* key (nvim--deliver r "heartbeat")))
-                  (nvim--deadline! key))
-                (nvim--drop! key))))))
-    key))
+(define (nvim--deadline! key reader)
+  (let ((due (+ (monotonic-ms) nvim--deadline-ms)))
+    (debounce! (string-append "nvim-events:" key) nvim--deadline-ms
+      (lambda (key)
+        (with-scheme-lock 'nvim-readers
+          (lambda ()
+            (let ((r (alist-get *nvim-readers* key)))
+              ;; A timer already waiting on the lock can outlive a renewal.
+              (when (and r (equal? due (plist-get r 'due)))
+                (if (plist-get r 'token)
+                    (set! *nvim-readers*
+                      (alist-put *nvim-readers* key
+                        (nvim--deadline! key (nvim--deliver r "heartbeat"))))
+                    (nvim--drop! key)))))))
+      key)
+    (plist-put reader 'due due)))
 
 (define (compos-nvim-watch-v1 key group epoch after)
   (unless (and (string? key) (<= (string-byte-length key) 64)
@@ -109,7 +118,7 @@
         (when (and (not old) (>= (length *nvim-readers*) 32)) (error "Too many readers"))
         (when (null? *nvim-readers*) (nvim--observe! #t))
         (when old (nvim--deliver old "closed"))
-        (nvim--deadline! key)
-        (let ((r (plist-put (plist-put r 'from after) 'token (and (not kind) (eval-defer!)))))
+        (let* ((r (nvim--deadline! key r))
+               (r (plist-put (plist-put r 'from after) 'token (and (not kind) (eval-defer!)))))
           (set! *nvim-readers* (alist-put *nvim-readers* key r))
           (and kind (nvim--frame r kind)))))))

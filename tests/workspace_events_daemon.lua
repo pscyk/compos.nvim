@@ -52,7 +52,7 @@ local function wait_for_change(key, frame, gid)
     assert(not err, err)
     assert(not replies[key])
     replies[key] = result
-  end)
+  end, { timeout_ms = 20000 })
 end
 wait_for_change('a', a)
 wait_for_change('b', b)
@@ -92,6 +92,39 @@ assert(vim.deep_equal(readers(), { 0, false }))
 local fresh = eval(watch('b', gap))
 assert(fresh.kind == 'gap' and fresh.epoch ~= gap.epoch and fresh.cursor == 0)
 close('b')
+-- Deliver a native change just before a real deadline and delay renewal
+-- until after that original deadline. Use the shipping interval on demand.
+assert(eval('nvim--deadline-ms') == 15000)
+local window = vim.env.COMPOS_TEST_REAL_HEARTBEAT == '1' and 15000 or 1200
+assert(eval('(begin (set! nvim--deadline-ms ' .. rpc.num(window) .. ') #t)'))
+local first = eval(watch('late'))
+wait_for_change('late', first)
+eventually(function()
+  return eval([[(and (plist-get (alist-get *nvim-readers* "late") 'token) #t)]])
+end)
+vim.wait(window - 250)
+assert(eval('(begin (todo--changed!) #t)'))
+eventually(function()
+  return replies.late
+end)
+local late = replies.late
+assert(late.kind == 'workspace' and late.cursor == first.cursor + 1)
+vim.wait(450)
+replies.late = nil
+wait_for_change('late', late)
+assert(vim.wait(window + 3000, function()
+  return replies.late
+end, 10))
+assert(replies.late.kind == 'heartbeat' and replies.late.epoch == first.epoch)
+-- Repeated changes without a new wait must still allow a dead reader to expire.
+for _ = 1, 3 do
+  vim.wait(math.ceil(window * 0.4))
+  assert(eval('(begin (todo--changed!) #t)'))
+end
+eventually(function()
+  return vim.deep_equal(readers(), { 0, false })
+end)
+assert(eval('(begin (set! nvim--deadline-ms 15000) #t)'))
 local oversized
 rpc.request(rpc.str(string.rep('x', 3100)), function(err)
   oversized = err
@@ -153,10 +186,30 @@ s:tick()
 assert(s.serial == serial and vim.iter(s.files):any(function(row)
   return row.path == path
 end))
-s:switch(other, 'Open')
-eventually(function()
-  return s.event_watch and s.event_watch.active and not s.refreshing
+-- A concurrent write invalidates an initial list read by serial number.
+-- Its failure sends no event. The next tick must still finish the switch.
+local list_tasks, withheld = tasks.list_tasks
+tasks.list_tasks = function(_, cb)
+  withheld = cb
+end
+s:switch(other, 'Open', function()
+  actions = actions + 1
 end)
+eventually(function()
+  return withheld and s.refreshing
+end)
+tasks.list_tasks = list_tasks
+s:write(function(cb)
+  cb('Interrupted initial snapshot')
+end, function()
+  error('Unexpected write completion')
+end)
+withheld(nil, { task })
+s:tick()
+eventually(function()
+  return s.event_watch and s.event_watch.active and not s.refreshing and not s.busy
+end)
+assert(actions == 1 and not s.event_watch.needs_snapshot)
 assert(s.event_cursors[group.id] ~= s.event_cursors[other.id] and #s.tasks == 0)
 compos.close()
 eventually(function()

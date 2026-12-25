@@ -46,11 +46,28 @@ instrument(chats, 'read')
 local function now()
   return vim.uv.hrtime() / 1e6
 end
+-- Darwin reports minutes and fractional seconds. Linux may include days.
+local function cpu_seconds(value)
+  local days, clock = vim.trim(value):match('^(%d+)%-([%d:.]+)$')
+  clock = clock or vim.trim(value)
+  local hours, minutes, seconds = clock:match('^(%d+):(%d+):(%d+%.?%d*)$')
+  if not hours then
+    minutes, seconds = clock:match('^(%d+):(%d+%.?%d*)$')
+  end
+  assert(seconds, 'Unexpected ps CPU time ' .. value)
+  return (tonumber(days) or 0) * 86400
+    + (tonumber(hours) or 0) * 3600
+    + tonumber(minutes) * 60
+    + tonumber(seconds)
+end
+assert(cpu_seconds(' 0:06.71\n') == 6.71)
+assert(cpu_seconds('10:06.71') == 606.71)
+assert(cpu_seconds('01:02:03') == 3723)
+assert(cpu_seconds('2-01:02:03') == 176523)
 local function daemon_cpu()
   local pid = assert(vim.env.COMPOS_TEST_DAEMON_PID)
   local value = vim.system({ 'ps', '-o', 'time=', '-p', pid }, { text = true }):wait().stdout
-  local h, m, s = value:match('(%d*):?(%d+):([%d.]+)')
-  return (tonumber(h) or 0) * 3600 + tonumber(m) * 60 + tonumber(s)
+  return cpu_seconds(value)
 end
 for _, enabled in ipairs({ false, true }) do
   local label = enabled and 'events' or 'polling'
@@ -60,9 +77,7 @@ for _, enabled in ipairs({ false, true }) do
   vim.wait(1200)
   local beam_start, nvim_start, start = daemon_cpu(), os.clock(), now()
   metrics = {}
-  vim.wait(65000, function()
-    return false
-  end, 10)
+  vim.wait(65000)
   local idle = metrics
   metrics = nil
   local elapsed = now() - start

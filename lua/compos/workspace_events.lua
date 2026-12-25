@@ -5,16 +5,22 @@ local M = {}
 local frame_limit = 2048
 local probe = "(and (boundp 'compos-nvim-watch-v1) (boundp 'compos-nvim-unwatch-v1) "
 
+local function stop_timer(w)
+  local timer = w.timer
+  w.timer = nil
+  if timer and not timer:is_closing() then
+    timer:stop()
+    timer:close()
+  end
+end
+
 function M.stop(s)
   local w = s.event_watch
   if not w then
     return
   end
   s.event_watch = nil
-  if w.timer and not w.timer:is_closing() then
-    w.timer:stop()
-    w.timer:close()
-  end
+  stop_timer(w)
   if w.cancel then
     w.cancel()
   end
@@ -71,12 +77,16 @@ local function soon(s, w)
   -- Wake quickly after an idle period, but coalesce a streaming burst on
   -- the daemon rather than scanning the selected chat for every token.
   local delay = w.pending and math.max(60, (w.next_read or 0) - vim.uv.now()) or 60
-  w.timer = vim.defer_fn(function()
-    w.timer = nil
-    if s.event_watch == w then
+  stop_timer(w)
+  local timer
+  timer = vim.defer_fn(function()
+    -- A closed timer may already have a callback in Neovim's queue.
+    if s.event_watch == w and w.timer == timer then
+      w.timer = nil
       pump(s, w)
     end
   end, delay)
+  w.timer = timer
 end
 
 local function listen(s, w, initial)
@@ -124,6 +134,19 @@ local function listen(s, w, initial)
   end, { timeout_ms = initial and 2000 or 20000, max_response_bytes = frame_limit })
 end
 
+-- A write can invalidate either the initial snapshot or a later refresh.
+-- Retry only the reads. The original open action belongs to its first read.
+local function snapshot(s, w, force, after)
+  w.needs_snapshot = true
+  w.audit = vim.uv.now() + 60000
+  s:refresh(force, function()
+    w.needs_snapshot = nil
+    if after then
+      after()
+    end
+  end)
+end
+
 pump = function(s, w)
   if w.timer or not s:active() or s.resolving or s.writing or s.next_action or s.reconnect then
     return
@@ -136,11 +159,7 @@ pump = function(s, w)
     w.pending = nil
     w.next_read = vim.uv.now() + 300
     if full then
-      w.audit = vim.uv.now() + 60000
-      w.needs_snapshot = true
-      s:refresh(false, function()
-        w.needs_snapshot = nil
-      end)
+      snapshot(s, w, false)
     end
     if s.chat and s.chat.state ~= 'archived' then
       s:read_chat()
@@ -152,11 +171,8 @@ pump = function(s, w)
 end
 
 function M.start(s, after)
-  local function snapshot()
-    s:refresh(true, after)
-  end
   if not s.config.workspace_events or #s.group.id > 256 then
-    return snapshot()
+    return s:refresh(true, after)
   end
   local gid = s.group.id
   s.event_cursors = s.event_cursors or {}
@@ -170,7 +186,9 @@ function M.start(s, after)
   s.event_watch = w
   -- Establish a cursor before either list read. Changes racing the snapshot
   -- are then observable on the next wait.
-  listen(s, w, snapshot)
+  listen(s, w, function()
+    snapshot(s, w, true, after)
+  end)
 end
 
 function M.tick(s)
