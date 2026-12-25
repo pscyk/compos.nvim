@@ -247,7 +247,15 @@ local function exercise()
 end
 local ok, err = xpcall(exercise, debug.traceback)
 vim.ui.input, vim.ui.select, vim.notify = original.input, original.select, original.notify
+local last = live.status().frame
 live.close()
 read('(begin (set! packages--fetch! nvim-test-original-fetch) #t)')
 assert(ok, err)
+assert(
+  vim.wait(5000, function()
+    return not vim.tbl_contains(read('(frame-list)'), last) and read('(null? *nvim-app-clients-v1*)')
+  end, 50),
+  'App registry left a private frame behind'
+)
+assert(vim.deep_equal(before, read(guard)), 'App changed the desktop on close')
 print('Native Packages and App Registry controls passed offline')

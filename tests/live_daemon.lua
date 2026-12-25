@@ -184,10 +184,16 @@ end)
 vim.cmd('ComposLiveClose')
 assert(api.nvim_get_current_tabpage() == origin and api.nvim_get_current_buf() == original)
 assert(api.nvim_buf_get_changedtick(original) == tick)
-assert(vim.wait(5000, function()
-  return read('(and (not (member ' .. rpc.str(frame) .. ' (frame-list))) (null? *nvim-app-clients-v1*))')
-end, 60))
-assert(vim.deep_equal(before, desktop()))
+local function released(id)
+  assert(
+    vim.wait(5000, function()
+      return read('(and (not (member ' .. rpc.str(id) .. ' (frame-list))) (null? *nvim-app-clients-v1*))')
+    end, 60),
+    'Private frame did not finish closing'
+  )
+  assert(vim.deep_equal(before, desktop()))
+end
+released(frame)
 -- The bridge must also work with an app it did not ship. Use Compos's
 -- own file prompt to load a separate command and an asymmetric split tree.
 local extra = home .. '/independent example.scm'
@@ -242,6 +248,8 @@ vim.cmd('write')
 assert(read('(buffer-text "*Native input*")') == 'Revised text')
 keys('<C-w>j')
 assert(contains(api.nvim_get_current_win(), 'Counter'))
+local external = live.status().frame
 vim.cmd('ComposLiveClose')
+released(external)
 assert(api.nvim_get_current_buf() == original and api.nvim_buf_get_changedtick(original) == tick)
 print('Native Compos splits, Vim motion, yank, action dispatch, frame scope, resize and teardown passed')
