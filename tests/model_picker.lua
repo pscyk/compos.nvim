@@ -342,6 +342,41 @@ assert(
     and send_calls[1].opts.model_choice.model == 'gemini-4-neon'
 )
 
+-- 7. Promoting a draft:... chat to chat:... during set_model updates active chat & composer IDs.
+local draft_chat = {
+  id = 'draft:abc123',
+  title = '*chat:Research:2*',
+  state = 'idle',
+  connector = 'codex-app-server',
+  model = 'gpt-6.2-sol',
+}
+chat_rows[#chat_rows + 1] = draft_chat
+local orig_set_model = chats.set_model
+chats.set_model = function(gid, id, opts, cb)
+  if id == 'draft:abc123' then
+    draft_chat.id = 'chat:999:2'
+    draft_chat.connector = opts.connector or 'antigravity'
+    draft_chat.model = opts.model or 'gemini-4-neon-high'
+    return cb(nil, {
+      id = 'chat:999:2',
+      connector = draft_chat.connector,
+      model = draft_chat.model,
+      delivery = 'reattached',
+    })
+  end
+  return orig_set_model(gid, id, opts, cb)
+end
+compos.refresh()
+session:select({ kind = 'chat', id = 'draft:abc123' })
+press('detail', 'i')
+assert(session.composing and session.compose.id == 'draft:abc123')
+vim.cmd('ComposModel agy neon')
+assert(session.chat.id == 'chat:999:2' and session.compose.id == 'chat:999:2', vim.inspect(session.compose))
+vim.api.nvim_buf_set_lines(session.buffers.composer, 0, -1, false, { 'Send after model switch' })
+press('composer', '<C-s>')
+assert(#send_calls == 2 and send_calls[2].id == 'chat:999:2', vim.inspect(send_calls[2]))
+chats.set_model = orig_set_model
+
 vim.ui.select = orig_select
 compos.close()
 print('Model picker tests passed')

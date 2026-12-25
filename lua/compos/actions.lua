@@ -1521,7 +1521,23 @@ local function apply_model_choice(s, chat_id, opts)
   s:write(function(cb)
     chats.set_model(gid, chat_id, opts, cb)
   end, function(row)
+    local next_id = type(row) == 'table' and type(row.id) == 'string' and row.id ~= '' and row.id or chat_id
+    if next_id ~= chat_id then
+      if s.active_chat_id == chat_id then
+        s.active_chat_id = next_id
+      end
+      if s.selected and s.selected.kind == 'chat' and s.selected.id == chat_id then
+        s.selected.id = next_id
+      end
+      if s.compose and s.compose.id == chat_id then
+        s.compose.id = next_id
+      end
+      if s.compose and s.compose.anchor and s.compose.anchor.kind == 'chat' and s.compose.anchor.id == chat_id then
+        s.compose.anchor.id = next_id
+      end
+    end
     if s.chat and s.chat.id == chat_id and type(row) == 'table' then
+      s.chat.id = next_id
       if row.model ~= nil then
         s.chat.model = row.model
       elseif opts.model == 'default' or opts.model == '' then
@@ -1555,7 +1571,7 @@ local function apply_model_choice(s, chat_id, opts)
       local how = row and row.delivery and (' (' .. row.delivery .. ')') or ''
       summary = 'Model: ' .. (#parts > 0 and table.concat(parts, ' · ') or 'updated') .. how
     end
-    if s.composing and s.compose and s.compose.id == chat_id then
+    if s.composing and s.compose and (s.compose.id == chat_id or s.compose.id == next_id) then
       layout.status(s, 'composer')
     end
     s:message(summary)
