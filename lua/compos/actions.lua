@@ -1,5 +1,6 @@
 local api = vim.api
 local layout = require('compos.layout')
+local workspaces = require('compos.workspace_tabs')
 local tasks = require('compos.tasks')
 local chats = require('compos.chats')
 local questions = require('compos.questions')
@@ -593,13 +594,11 @@ function M.pick(s)
     s.groups,
     {
       prompt = 'Workspace',
-      format_item = function(g)
-        return g.name .. '   ' .. g.dir
-      end,
+      format_item = workspaces.formatter(s),
     },
     scoped(s, function(g)
       if g then
-        s:switch(g)
+        workspaces.select(s, g.id)
       end
     end)
   )
@@ -2182,6 +2181,18 @@ local function switch_tab_or_zoom(s, i)
   end
 end
 
+-- Forward native winbar clicks regardless of the currently focused pane.
+local function winbar_click(s, mouse)
+  if
+    mouse.line == 0
+    and mouse.winrow == 1
+    and (mouse.winid == s.wins.board or mouse.winid == s.wins.detail)
+  then
+    api.nvim_feedkeys(vim.keycode('<LeftMouse>'), 'ni', false)
+    return true
+  end
+end
+
 function M.maps(s, b, pane)
   local function map(key, fn, label, mode)
     vim.keymap.set(
@@ -2205,6 +2216,15 @@ function M.maps(s, b, pane)
     layout.popup(require('compos.help').lines(s.config))
   end, 'help')
   if pane ~= 'composer' then
+    map('gw', function()
+      M.pick(s)
+    end, 'switch workspace')
+    map('[w', function()
+      workspaces.step(s, -1)
+    end, 'previous workspace')
+    map(']w', function()
+      workspaces.step(s, 1)
+    end, 'next workspace')
     -- Keep detail & board z mappings non-nowait so za/zM/zR still fire cleanly.
     vim.keymap.set('n', 'z', function()
       layout.toggle_zoom(s)
@@ -2278,7 +2298,7 @@ function M.maps(s, b, pane)
     end
     map('<LeftMouse>', function()
       local mouse = vim.fn.getmousepos()
-      if mouse.winid ~= s.wins.inbox or mouse.line < 1 then
+      if winbar_click(s, mouse) or mouse.winid ~= s.wins.inbox or mouse.line < 1 then
         return
       end
       layout.focus(s, 'inbox')
@@ -2338,9 +2358,6 @@ function M.maps(s, b, pane)
       s:change_tab('Blocked')
     end
   end, 'blocked in this workspace')
-  map('gw', function()
-    M.pick(s)
-  end, 'switch workspace')
   map('[t', function()
     switch(s, -1)
   end, 'previous view')
@@ -2432,10 +2449,7 @@ function M.maps(s, b, pane)
   end
   map('<LeftMouse>', function()
     local m = vim.fn.getmousepos()
-    if s.chat and m.winid == s.wins.detail and m.line == 0 and m.winrow == 1 then
-      -- Let Neovim dispatch the winbar's native click regions. Remapping
-      -- this event would recurse into our dashboard row handler.
-      api.nvim_feedkeys(vim.keycode('<LeftMouse>'), 'ni', false)
+    if winbar_click(s, m) then
       return
     end
     if s.tab == 'Explore' and m.line > 0 and (m.winid == s.wins.rail or m.winid == s.wins.board) then

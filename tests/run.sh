@@ -30,12 +30,13 @@ run tests/people.lua
 run tests/media.lua
 run tests/explore_source.lua
 run tests/explore_view.lua
-# This test injects and dispatches real mouse events. Start the editor's
-# input machinery before the test (script-only -l lacks a full event loop).
-printf '\n%s\n' tests/explore.lua
-nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' \
-  -c "lua local ok, err = pcall(dofile, 'tests/explore.lua') if not ok then print(err); vim.cmd('cquit 1') end" -c 'qa!'
-printf '\n'
+# Native mouse dispatch needs the editor input loop that script-only -l skips.
+for test in tests/explore.lua tests/workspace_tabs.lua; do
+  printf '\n%s\n' "$test"
+  nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' \
+    -c "lua local ok, err = pcall(dofile, '$test') if not ok then print(err); vim.cmd('cquit 1') end" -c 'qa!'
+  printf '\n'
+done
 run tests/dashboards.lua
 run tests/intel.lua
 run tests/osint_research.lua

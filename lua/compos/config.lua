@@ -28,6 +28,7 @@ local M = {}
 ---@field cockpit_default? boolean Prefer Overview on first visit to named workspaces too.
 ---@field inbox? boolean Open the inbox automatically on new requests.
 ---@field question_notifications? boolean Show Neovim alerts while the workspace is active.
+---@field workspace_tabs? boolean Show the separate workspace strip in the board's winbar.
 ---@field workspace_events? boolean Use the optional resumable workspace event bridge.
 ---@field refresh_ms? integer Workspace refresh period, minimum 1000.
 ---@field chat_ms? integer Active chat refresh period, minimum 300.
@@ -37,6 +38,7 @@ local M = {}
 ---@field inline? ComposInlineOptions
 
 local defaults = {
+  workspace_tabs = true,
   workspace_events = false,
   refresh_ms = 4500,
   chat_ms = 1000,

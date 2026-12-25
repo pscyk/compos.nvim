@@ -147,17 +147,7 @@ end
 
 local function rail(f, s)
   local groups, chats = s.groups or {}, s.chats or {}
-  local alerts = {}
-  for _, row in ipairs(s.inbox_rows or {}) do
-    local gid = row.group or ''
-    local bucket = alerts[gid] or { needs = 0, tech = 0 }
-    if row.technical then
-      bucket.tech = bucket.tech + 1
-    else
-      bucket.needs = bucket.needs + 1
-    end
-    alerts[gid] = bucket
-  end
+  local alerts = require('compos.workspace_tabs').alerts(s)
   local link = s.online == false and { '○ Offline', 'Error' }
     or s.busy and { '◌ Syncing', 'Warn' }
     or { '● Online', 'Mint' }
@@ -212,23 +202,10 @@ local function tabs(f, s, hits)
     labels[i] = ' ' .. tab .. (show_cur and ' ' .. #s.rows or show and ' ' .. count or '') .. ' '
     widths[i] = text.width(labels[i])
   end
-  local first, last, used = selected, selected, widths[selected]
   local function extent(a, b)
     return (a > 1 and text.width('‹ ') or 0) + (b < #names and text.width(' ›') or 0)
   end
-  while true do
-    local left = first > 1 and used + widths[first - 1] + extent(first - 1, last) <= f.width
-    local right = last < #names and used + widths[last + 1] + extent(first, last + 1) <= f.width
-    if right and (not left or last - selected <= selected - first) then
-      last = last + 1
-      used = used + widths[last]
-    elseif left then
-      first = first - 1
-      used = used + widths[first]
-    else
-      break
-    end
-  end
+  local first, last, used = text.visible_tabs(widths, selected, f.width, extent)
   local runs, col = {}, #f.pad
   local function put(label, face, id)
     runs[#runs + 1] = { label, face }
