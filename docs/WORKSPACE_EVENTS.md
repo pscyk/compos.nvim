@@ -26,7 +26,7 @@ Add `workspace_events = true` to your existing Neovim setup table or lazy.nvim `
 
 - A task edit, chat lifecycle change or attention change refreshes the workspace lists and current live chat. Every workspace shares the global inbox.
 - An agent batch in the current workspace refreshes the selected live transcript. Updates arriving together share a read. After an idle period the client waits 60 ms to collect changes, then spaces successive event reads at least 300 ms apart.
-- Local Files, Research, Graph and Overview checks keep the configured `refresh_ms` cadence and run when returning to the tab. A full check about once a minute covers changes that bypass native hooks, including direct archive edits. Use `:ComposRefresh` for an immediate check.
+- Local Files, Research, Explore, Graph and Overview checks keep the configured `refresh_ms` cadence and run when returning to the tab. A full check about once a minute covers changes that bypass native hooks, including direct archive edits. Use `:ComposRefresh` for an immediate check.
 - Inline replies retain their own update loop. No connector, model or desktop window is needed by the bridge.
 
 ## Protocol and limits

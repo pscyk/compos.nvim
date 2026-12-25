@@ -118,6 +118,103 @@ expect_rows(2, 8)
 media.clear(win)
 no_preview()
 
+-- Reserve two same-row thumbnails. Positions count text cells from
+-- column zero even in a window with a line-number gutter.
+local function expect_strip(top, height, widths)
+  wait(function()
+    return #marks() == height * vim.tbl_count(widths)
+  end)
+  local found = {}
+  for _, mark in ipairs(marks()) do
+    local col = mark[4].virt_text_win_col
+    local pixels = mark[4].virt_text
+    assert(widths[col] and pixels[1][1] == '▀', vim.inspect(mark))
+    local cells = vim.fn.strdisplaywidth('▀')
+    assert(#pixels == math.floor(widths[col] / cells))
+    assert(mark[2] >= top - 1 and mark[2] < top + height - 1)
+    found[col] = found[col] or {}
+    assert(not found[col][mark[2]], 'Two slots overlap')
+    found[col][mark[2]] = mark[1]
+  end
+  for col in pairs(widths) do
+    assert(vim.tbl_count(found[col]) == height)
+  end
+  return found
+end
+vim.wo[win].number = true
+local room = api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff
+local left = { slot = 'left', path = image, top = 2, height = 3, col = 1, width = 7 }
+local right = { slot = 'right', path = photo, top = 2, height = 3, col = 10, width = 1000 }
+assert(media.sync(win, buf, { left, right }))
+local pairing = expect_strip(2, 3, { [1] = 7, [10] = room - 10 })
+vim.cmd.redraw()
+local info = vim.fn.getwininfo(win)[1]
+local first_cell = info.wincol + info.textoff
+local row = vim.fn.screenpos(win, left.top, 1).row
+assert(vim.fn.screenstring(row, first_cell + 1) == '▀')
+assert(vim.fn.screenstring(row, first_cell + 8) == ' ')
+assert(vim.fn.screenstring(row, first_cell + 10) == '▀')
+assert(media.sync(win, buf, { right, left }))
+assert(vim.deep_equal(pairing, expect_strip(2, 3, { [1] = 7, [10] = room - 10 })))
+assert(not media.show_slot(win, 'overlap', buf, image, 3, 4, nil, 6, 6))
+for _, invalid in ipairs({ -1, 1.5, math.huge, 0 / 0, false, '0' }) do
+  assert(not media.show_slot(win, 'bad', buf, image, 5, 2, nil, invalid, 4))
+  assert(not media.show_slot(win, 'bad', buf, image, 5, 2, nil, 1, invalid))
+end
+assert(not media.show_slot(win, 'bad', buf, image, 5, 2, nil, room - 1, 7))
+assert(not media.show_slot(win, 'bad', buf, image, 5, 2, nil, 0, 0))
+assert(vim.deep_equal(pairing, expect_strip(2, 3, { [1] = 7, [10] = room - 10 })))
+
+-- A new caption keeps thumbnail marks in place. When a line is inserted
+-- before them the marks move, so even identical requests must re-anchor.
+local function caption(label)
+  api.nvim_buf_set_lines(buf, -2, -1, false, { label })
+end
+caption('changed footer')
+assert(media.sync(win, buf, { left, right }))
+assert(vim.deep_equal(pairing, expect_strip(2, 3, { [1] = 7, [10] = room - 10 })))
+api.nvim_buf_set_lines(buf, 1, 1, false, { 'shift' })
+assert(media.sync(win, buf, { left, right }))
+assert(not vim.deep_equal(pairing, expect_strip(2, 3, { [1] = 7, [10] = room - 10 })))
+api.nvim_buf_set_lines(buf, 1, 2, false, {})
+caption('footer')
+assert(media.sync(win, buf, { left, right }))
+pairing = expect_strip(2, 3, { [1] = 7, [10] = room - 10 })
+
+-- Updating a column or width drops that placement only. Reflow can reuse
+-- space released by a later entry, regardless of the caller's order.
+left.col = 2
+assert(media.sync(win, buf, { left, right }))
+local moved_pair = expect_strip(2, 3, { [2] = 7, [10] = room - 10 })
+assert(vim.deep_equal(pairing[10], moved_pair[10]))
+left.width, right.col, right.width = 4, 7, 6
+assert(media.sync(win, buf, { right, left }))
+expect_strip(2, 3, { [2] = 4, [7] = 6 })
+left.col, right.col = right.col, left.col
+right.width = 4
+assert(media.sync(win, buf, { right, left }))
+expect_strip(2, 3, { [2] = 4, [7] = 4 })
+media.clear(win, 'left')
+expect_strip(2, 3, { [2] = 4 })
+assert(media.show_slot(win, 'left', buf, disguised, 2, 3, nil, 7, 4))
+wait(function()
+  return #marks() == 4
+end)
+local warning_marks = vim.tbl_filter(function(mark)
+  return mark[4].virt_text_win_col == 7
+end, marks())
+assert(#warning_marks == 1 and vim.fn.strdisplaywidth(warning_marks[1][4].virt_text[1][1]) <= 4)
+media.clear(win)
+vim.wo[win].number = false
+local ambiwidth = vim.o.ambiwidth
+vim.o.ambiwidth = 'double'
+assert(media.sync(win, buf, { { top = 2, height = 3, col = 4, width = 7, png = page_bytes() } }))
+expect_strip(2, 3, { [4] = 7 })
+vim.o.ambiwidth = ambiwidth
+media.clear(win)
+assert(vim.deep_equal(api.nvim_buf_get_lines(buf, 0, -1, false), body))
+no_preview()
+
 -- A cursor motion may supersede a process that has already read its input.
 local system = vim.system
 local captured, killed
@@ -131,15 +228,38 @@ vim.system = function(argv, opts, cb)
     end,
   }
 end
+-- A replacement at the original path can arrive after the decoder has
+-- already received valid bytes. Never display the superseded snapshot.
+local volatile = root .. '/volatile.png'
+assert(uv.fs_copyfile(image, volatile))
+captured = nil
+assert(media.show(win, buf, volatile, 2, 1))
+wait(function()
+  return captured ~= nil
+end)
+local incoming = root .. '/incoming.png'
+assert(uv.fs_copyfile(image, incoming) and uv.fs_rename(incoming, volatile))
+captured({ code = 0, stdout = string.rep('x', 6 * api.nvim_win_get_width(win)) })
+wait(function()
+  return #marks() == 1
+end)
+assert(marks()[1][4].virt_text[1][1]:find('unavailable'))
+captured, killed = nil, false
 assert(media.show(win, buf, image, 2, 8))
 wait(function()
   return captured ~= nil
 end)
 vim.system = system
-assert(media.show(win, buf, photo, 4, 4))
+-- An in-flight decode belongs to the old changedtick, even if the file and
+-- requested placement are identical. Its late callback must be ignored.
+caption('changed during decode')
+assert(media.show(win, buf, image, 2, 8))
 assert(killed)
 captured({ code = 1 })
+expect_rows(2, 8)
+assert(media.show(win, buf, photo, 4, 4))
 expect_rows(4, 4)
+caption('footer')
 media.clear(win)
 no_preview()
 
@@ -187,6 +307,84 @@ no_preview()
 vim.cmd.tabnew()
 assert(removed and not uv.fs_stat(private))
 vim.cmd.quit()
+-- image.nvim obtains x through screenpos(row, byte_column), which
+-- clamps a blank anchor to column zero. The board pads thumbnail rows.
+local placed_at, cleared = {}, {}
+local drawable = api.nvim_win_get_width(win)
+local pad = string.rep(' ', drawable)
+api.nvim_buf_set_lines(buf, 1, 2, false, { pad })
+vim.cmd.redraw()
+package.loaded.image.from_file = function(path, opts)
+  local col = opts.x
+  assert(opts.window == win and opts.buffer == buf and opts.y == 1 and opts.height == 3)
+  assert(opts.overlap == 3 and vim.fn.getfperm(path) == 'rw-------')
+  assert(vim.fn.screenpos(win, opts.y + 1, col + 1).col == vim.fn.getwininfo(win)[1].wincol + col)
+  local placement = { path = path, width = opts.width }
+  return {
+    render = function()
+      placed_at[col] = placement
+    end,
+    clear = function()
+      cleared[path] = true
+    end,
+  }
+end
+left.col, left.width, right.col, right.width = 1, 7, 11, 100
+assert(media.sync(win, buf, { left, right }))
+wait(function()
+  return placed_at[1] and placed_at[11]
+end)
+local west, east = placed_at[1], placed_at[11]
+assert(west.path ~= east.path and west.width == 7 and east.width == drawable - 11)
+assert(media.sync(win, buf, { right, left }))
+assert(not next(cleared), 'unchanged thumbnail was cleared')
+caption('Caption changed')
+assert(media.sync(win, buf, { left, right }))
+assert(placed_at[1] == west and placed_at[11] == east and not next(cleared))
+
+-- Switching one photo replaces only that snapshot, even if the board
+-- updates a caption in the same render.
+left.path = photo
+caption('Next photo')
+assert(media.sync(win, buf, { left, right }))
+wait(function()
+  return placed_at[1] ~= west
+end)
+assert(cleared[west.path] and placed_at[11] == east and not cleared[east.path])
+west = placed_at[1]
+left.path = image
+assert(media.sync(win, buf, { left, right }))
+wait(function()
+  return placed_at[1] ~= west
+end)
+west = placed_at[1]
+-- A new inode at the same source path invalidates an otherwise unchanged
+-- placement. The adjacent thumbnail still uses its original handle.
+local replacement = root .. '/replacement.jpg'
+assert(uv.fs_copyfile(photo, replacement))
+assert(uv.fs_rename(replacement, photo))
+caption('New source')
+assert(media.sync(win, buf, { left, right }))
+wait(function()
+  return placed_at[11] ~= east
+end)
+assert(cleared[east.path] and placed_at[1] == west and not cleared[west.path])
+east = placed_at[11]
+left.width = 8
+assert(media.sync(win, buf, { left, right }))
+wait(function()
+  return placed_at[1] ~= west
+end)
+assert(cleared[west.path] and not uv.fs_stat(west.path))
+assert(placed_at[1].width == 8 and placed_at[11] == east and uv.fs_stat(east.path))
+api.nvim_buf_set_lines(buf, 1, 2, false, { '' })
+assert(media.sync(win, buf, { left, right }))
+assert(cleared[east.path] and not uv.fs_stat(east.path))
+expect_strip(2, 3, { [1] = 8, [11] = drawable - 11 })
+media.clear(win)
+caption('footer')
+no_preview()
+
 vim.env.TERM_PROGRAM = 'kitty'
 assert(select(2, media.available()) == 'kitty')
 package.loaded.image.from_file = function()

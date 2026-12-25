@@ -46,7 +46,8 @@ function M.remember(s)
   end
   local sel = s.selected
   s.memory.last = s.group.id
-  local keep = sel and (sel.kind == 'task' or sel.kind == 'chat' or sel.kind == 'group')
+  local keep = sel
+    and (sel.kind == 'task' or sel.kind == 'chat' or sel.kind == 'group' or sel.kind == 'explore_item')
   s.memory.groups[s.group.id] = {
     tab = s.tab,
     selected = keep and { kind = sel.kind, id = sel.id } or nil,
@@ -111,6 +112,10 @@ function M.compute(s)
     end
     table.insert(s.tabs, (research_idx or 1) + 1, 'Graph')
   end
+  if s.explore or s.tab == 'Explore' then
+    bins.Explore = s.explore and s.explore.doc and s.explore.doc.items or {}
+    table.insert(s.tabs, 'Explore')
+  end
   if s.narrow or #s.groups == 0 then
     table.insert(s.tabs, 1, 'Projects')
   end
@@ -123,6 +128,10 @@ function M.compute(s)
   end
   s.counts.NeedsYou = s.inbox_count or 0
   s.counts.Inbox = #(s.inbox_rows or {})
+  if s.tab == 'Explore' then
+    s.rows = bins.Explore
+    return
+  end
   local q = s.filter:lower()
   if s.tab == 'Overview' or s.tab == 'Graph' then
     s.rows = {}

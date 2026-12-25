@@ -35,7 +35,7 @@ fi
 if [ ! -d "$dest" ]; then
   tmp=$(mktemp -d "$base/releases/.install.XXXXXXXX")
   trap 'rm -rf "$tmp"' EXIT
-  cp -R lua plugin bin doc docs README.md "$tmp/"
+  cp -R lua plugin bin doc docs examples README.md "$tmp/"
   # Never ship a local build or symlink copied from the source directory.
   rm -f "$tmp/lua/compos/support/html-preview"
   rm -f "$tmp/doc/tags"
