@@ -104,7 +104,7 @@ Reinstall a previous clean commit to roll back. For removal, inspect each link w
 ## Next maintainer
 
 - [Live questions](LIVE_QUESTIONS.md) bind an answer to the exact requesting agent and the displayed payload. Keep the shared daemon lock with one-time permission decisions and inline cancellation. Test duplicate callbacks and competing clients on a private stub.
-- [#7](https://github.com/pscyk/compos.nvim/issues/7) covers paged history and safe archive resume.
+- [Chat history](ARCHIVES.md) covers paging, live scrollback and explicit restore. Test against a workspace whose original chat was reopened by the desktop between listing and resume.
 - [#8](https://github.com/pscyk/compos.nvim/issues/8) covers conflict handling once a native file has been opened.
 - [#9](https://github.com/pscyk/compos.nvim/issues/9) covers push events and resumable snapshots. Preserve the current client as a fallback.
 

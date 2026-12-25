@@ -243,6 +243,9 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | `:ComposReply [action]` | Continue the thread or act on an inline answer |
 | `:ComposDesign [workspace]` | Open or incrementally update the AI Dashboard Designer brief |
 | `:ComposFocus [rail\|inbox\|board\|detail\|pair\|off]` | Toggle pane maximization or split-focus zoom |
+| `:ComposArchives [first\|next\|prev]` | Browse the workspace’s archived chats |
+| `:ComposOlder` and `:ComposLatest` | Read earlier messages or return to the newest page |
+| `:ComposResume` | Restore the selected archive or return to its original live chat |
 | `:ComposInbox` | Inspect requests across workspaces |
 | `:ComposJobs` | Open the applications queue |
 | `:ComposApply` | Request one verified application for the selected job |
@@ -262,8 +265,8 @@ The default socket follows the Compos state directory. Set `COMPOS_NVIM_SOCKET` 
 
 The plugin uses your daemon's existing connectors. If you have a custom routing policy, you can expose a Scheme function named `compos-nvim-route-draft!` with arguments `(buffer text)` in your private Compos configuration. It runs before ordinary sends and new assignments. New chats with an explicit model selection and task replies to an existing owner skip this hook. A router should leave active chats alone.
 
-- The daemon owns connectors, presets and permissions; use **`M`** / `:ComposModel` to switch an idle live chat's model, effort, backend or saved preset, and **`x`** to interrupt a running turn. Use desktop Compos for unverified prompts and permission options beyond a single request.
-- Archived chats can be read here. Restore them in Compos to continue. The active transcript shows up to 400 recent blocks and 48,000 characters of messages and tool titles. It updates by polling.
+- The daemon owns connectors, presets and permissions. Use **`M`** / `:ComposModel` to switch an idle live chat's model, effort, backend or saved preset, and **`x`** to interrupt a running turn. Use desktop Compos for unverified prompts and permission options beyond a single request.
+- Use `:ComposArchives first` and `:ComposArchives next` to browse saved chats. `:ComposOlder` reads earlier messages and `:ComposLatest` returns to live output. Only `:ComposResume` restores an archive with a verifiable identity. It sends no request to a model. See [chat history](docs/ARCHIVES.md).
 - Files are local to the workspace. The client checks for pending Compos edits before opening a file. Avoid simultaneous writes in two editors.
 - Use only your own trusted local Compos socket. Its Scheme evaluation API has the authority of your editor. The client does not open a network listener.
 

@@ -340,6 +340,9 @@ local function board(f, s, hits)
     end
   elseif s.tab == 'Agents' then
     render_chats(f, s.rows, s)
+    if s.archive_next or s.archive_page and s.archive_page.previous then
+      f:wrap(':ComposArchives next / prev / first', 'Muted')
+    end
   elseif s.tab == 'Projects' then
     for _, group in ipairs(s.rows) do
       render_group(f, group, s)
@@ -485,8 +488,11 @@ local function conversation(f, c, s)
   if not q and not c.permission and not c.live_question and present(c.message) then
     f:wrap(c.message, status(c, true)[2])
   end
-  if c.truncated == true then
-    f:line({ { 'Earlier messages omitted', 'Muted' } })
+  if c.cursor and not c.reopened then
+    f:wrap(':ComposOlder  Load earlier messages', 'Muted')
+  end
+  if c.history and not c.reopened then
+    f:wrap(':ComposLatest  Return to the end', 'Muted')
   end
   f:line()
   if c.read_error then
@@ -516,6 +522,12 @@ local function conversation(f, c, s)
     f:wrap('i  Choose or type an answer to resume this agent.', 'Mint')
   elseif q then
     question_card(f, s, q, true)
+  elseif c.state == 'archived' and c.original_id then
+    f:line()
+    f:wrap(
+      c.reopened and ':ComposResume  Open the existing chat' or ':ComposResume  Restore without sending',
+      'Mint'
+    )
   end
 end
 

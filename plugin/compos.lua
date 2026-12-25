@@ -53,6 +53,25 @@ cmd('ComposClose', function()
   require('compos').close()
 end, { desc = 'Close the Compos dashboard only' })
 
+cmd('ComposArchives', function(c)
+  require('compos').history('archives', c.args)
+end, {
+  nargs = '?',
+  complete = function()
+    return { 'next', 'prev', 'first' }
+  end,
+  desc = 'Page archived Compos chats in Agents',
+})
+cmd('ComposOlder', function()
+  require('compos').history('older')
+end, { desc = 'Read earlier messages in this Compos chat' })
+cmd('ComposLatest', function()
+  require('compos').history('latest')
+end, { desc = 'Return to the latest messages in this Compos chat' })
+cmd('ComposResume', function()
+  require('compos').history('resume')
+end, { desc = 'Restore the selected archived Compos chat without sending' })
+
 cmd('ComposView', function(c)
   if not vim.tbl_contains(require('compos.chatbar').levels, c.args) then
     return vim.notify('Use :ComposView summary, info or log', vim.log.levels.WARN)

@@ -2,6 +2,8 @@
 -- a chat again by its stable ID because titles can change after the first turn.
 local rpc = require('compos.rpc')
 local tasks = require('compos.tasks')
+local archives = require('compos.archives')
+local scrollback = require('compos.scrollback')
 local M = {}
 local str = rpc.str
 
@@ -30,19 +32,16 @@ local identity = [[
       (and (pair? matches) (equal? id (id-of (car matches))) (car matches)))))
 ]]
 
--- Archive lookups only accept files the daemon lists inside this group.
--- Closed archives are read-only, so opening a row cannot restart an agent.
-local archives = [[
-  (arch-id (lambda (p) (string-append "archive:" (file-name-nondirectory p))))
-  (archives (chats-archived-rows 60 g))
-]]
-
-local rows = [[
+local links = [[
   (stable (lambda (slug) (and slug (string-replace slug "-" ":"))))
   (tasks (filter (lambda (t) (equal? g (plist-get t 'group))) (todo-tasks)))
   (task-id (lambda (id)
     (let ((t (and id (find (lambda (r) (equal? (plist-get r 'assignee) id)) tasks))))
       (and t (plist-get t 'id)))))
+]]
+
+local rows = links
+  .. [[
   (describe (lambda (b)
     (let* ((id (id-of b)) (s (agent-slug-of b))
            (runtime (and s (agent-status s))) (info (chat-state b))
@@ -55,8 +54,12 @@ local rows = [[
             'state (symbol->string state) 'kind (plist-get info 'kind) 'message (plist-get info 'msg)
             'needs_start (not s)
             'attention (eq? runtime 'needs_attention)
-            'permission (and (eq? runtime 'needs_attention) (]] .. require('compos.permissions').snapshot .. [[ b))
-            'live_question (and (eq? runtime 'needs_attention) (]] .. require('compos.live_questions').snapshot .. [[ b))
+            'permission (and (eq? runtime 'needs_attention) (]]
+  .. require('compos.permissions').snapshot
+  .. [[ b))
+            'live_question (and (eq? runtime 'needs_attention) (]]
+  .. require('compos.live_questions').snapshot
+  .. [[ b))
             'can_resume (and (memq runtime '(idle api))
                              (not (buffer-local-value 'chat-turn-active b))
                              (equal? s (chat-runtime-slug b)))
@@ -70,11 +73,6 @@ local rows = [[
             'task_id (or (task-id id)
                          (let ((key (buffer-local-value 'nvim-task-id b)))
                            (and key (find (lambda (t) (equal? key (plist-get t 'id))) tasks) key)))))))
-  (saved (lambda (p header)
-    (let* ((id (stable (plist-get header 'slug))))
-      (list 'id (arch-id p) 'group g 'title (or (plist-get header 'title) (file-name-nondirectory p))
-            'state "archived" 'connector (plist-get header 'connector) 'children '()
-            'model (plist-get header 'model) 'effort (plist-get header 'effort) 'task_id (task-id id)))))
 ]]
 
 local function normalize(row)
@@ -84,17 +82,13 @@ local function normalize(row)
     end
   end
   if row.parts then
-    local lines = {}
-    for _, part in ipairs(row.parts) do
-      lines[#lines + 1] = part[2]
-    end
-    row.text = table.concat(lines, '\n')
+    row.text = scrollback.text(row.parts)
   end
   row.children = row.children or {}
   return row
 end
 
-local function response(cb, many)
+local function response(cb)
   return function(err, data)
     if err then
       return cb(err)
@@ -102,28 +96,30 @@ local function response(cb, many)
     if type(data) ~= 'table' then
       return cb('Unexpected response from Compos. Refresh before retrying.')
     end
-    if many then
-      for _, item in ipairs(data) do
-        normalize(item)
-      end
-    else
-      normalize(data)
-    end
-    cb(nil, data)
+    cb(nil, normalize(data))
   end
 end
 
-function M.list(gid, cb)
-  local expr = '(let* ('
-    .. identity
-    .. archives
-    .. rows
-    .. [[)
-    (append (map describe members)
-            (map (lambda (p)
-              (list 'id (arch-id p) 'group g 'title (chats-archived-title p) 'state "archived"))
-              archives)))]]
-  return rpc.request(group(gid, expr), response(cb, true))
+-- The socket reads one bounded JSON line. These templates contain no
+-- Scheme line comments. All dynamic strings are base64 encoded by str().
+local function compact(expr)
+  return (expr:gsub('\n[ \t]*', ' '))
+end
+
+function M.list(gid, cb, after)
+  if after and after.group ~= gid then
+    return cb('Archive page belongs to another workspace.')
+  end
+  local expr = '(let* (' .. identity .. rows .. archives.list(after)
+  return rpc.request(compact(group(gid, expr)), function(err, data)
+    if err or type(data) ~= 'table' or type(data.rows) ~= 'table' then
+      return cb(err or 'Unexpected chat list from Compos.')
+    end
+    for _, item in ipairs(data.rows) do
+      normalize(item)
+    end
+    cb(nil, data.rows, data.next or nil)
+  end)
 end
 
 local function lookup(id, expr, bound)
@@ -133,93 +129,57 @@ local function lookup(id, expr, bound)
     .. str(id)
     .. [[)))
     (unless (and b (chat-buffer? b) (equal? g (buffer-group b)))
-      (error "Chat not in this workspace. Open archived chats in Compos to resume."))
+      (error "Chat not in this workspace. Use :ComposResume on an archive first."))
     ]]
     .. expr
     .. ')'
 end
 
--- Compos stores tool arguments and results inline with the conversation.
--- Parallel tool spans overlap and a running tool can leave an unmarked tail.
--- Restored sessions can retain stale ranges over a newer message. Reject
--- those slices, preserving saved user text and independent tool identities.
--- Only copy explicit message ranges. Page by visible content so even a huge
--- tool response cannot evict the question or the assistant's reply.
-local live_page = [[
-  (page (lambda (body end blocks pending)
-    (let loop ((bs (if (and (number? pending) (<= 0 pending) (< pending end))
-                       (cons (list pending end "prose") blocks) blocks))
-               (left 48000) (slots 400) (edge end) (out '()))
-      (if (or (null? bs) (<= left 0) (<= slots 0))
-          (list 'parts out 'truncated (pair? bs))
-          (let* ((x (car bs)) (a (car x)) (z (cadr x)) (k (nth 2 x))
-                 (tool (equal? k "tool"))
-                 (say (member k '("user" "queued" "prose" "meta" "plan" "question"
-                                  "filed-question" "status" "eval")))
-                 (user (member k '("user" "queued")))
-                 (saved (and user (> (length x) 3) (string? (nth 3 x)) (nth 3 x)))
-                 (valid (and (<= 0 a) (<= a z) (<= z end) (or saved tool (<= z edge)))))
-            (if (not (and valid (or tool say)))
-                (loop (cdr bs) left (- slots 1) (if valid (min edge a) edge) out)
-                (let* ((s (cond (tool (or (nth 4 x) "Tool"))
-                                (saved saved)
-                                (else (substring-bytes body a z))))
-                       (n (string-length s)) (cut (max 0 (- n left)))
-                       (part (cond
-                              (tool (list k (substring s 0 (min n 180)) (nth 3 x)
-                                         (nth 6 x) (and (> (length x) 8) (nth 8 x))))
-                              (user (list k (substring s cut n) (agent-wake-source s) a))
-                              (else (list k (substring s cut n) a))))
-                       (next (cons part out)))
-                  (if (> cut 0)
-                      (list 'parts next 'truncated #t)
-                      (loop (cdr bs) (- left n) (- slots 1) (min a edge) next)))))))))
-  (result (let snapshot ((remaining 3))
-    (if (and (> remaining 0) (buffer-exists? b))
-        (let* ((version (buffer-version b)) (end (chat-input-start b))
-               (blocks (agent-blocks b)) (pending (buffer-local-value 'agent-prose-from b))
-               (body (buffer-text b)))
-          (if (and (= version (buffer-version b)) (<= 0 end) (<= end (string-byte-length body)))
-              (append (page body end blocks pending) (list 'bytes end))
-              (snapshot (- remaining 1))))
-        (let* ((s (or (chat-flatten b) "")) (n (string-length s)))
-          (list 'text (substring s (max 0 (- n 48000)) n) 'bytes (string-byte-length s) 'truncated (> n 48000)))))))
-  (append row result
-    (list 'cwd (buffer-directory b) 'turns (chat-turn-count b)
-          'summary (chats-summary b)
-          'default_model (plist-get (llm-chat-bundle g) 'model))))]]
-
-function M.read(gid, id, cb)
-  local archived = vim.startswith(id, 'archive:')
-  local expr = '(let* (' .. identity .. (archived and archives or '') .. rows
-  if archived then
-    -- Keep the portable transcript, excluding the private serialized record.
-    expr = expr
-      .. '(p (find (lambda (path) (equal? (arch-id path) '
-      .. str(id)
-      .. [[)) archives))
-      (archive (if p (chats-archived-header p) (error "Archive moved or reopened. Refresh the chat list.")))
-      (header (car archive))
-      (row (saved p header))
-      (body (cadr archive))
-      (text (substring-bytes body 0 (or (chat-file-record-at body) (string-byte-length body))))
-      (n (string-length text)) (start (max 0 (- n 48000))))
-      (append row (list 'text (substring text start n) 'truncated (> start 0)
-                        'bytes (string-byte-length text)
-                        'summary (plist-get header 'summary) 'cwd (plist-get header 'directory))))]]
+local function read(gid, id, cursor, cb)
+  local expr = '(let* ('
+  if vim.startswith(id, 'archive:') then
+    expr = expr .. links .. scrollback.portable(cursor) .. archives.read(id)
   else
+    local describe = cursor and "(list 'id (id-of b) 'group g)" or '(describe b)'
     expr = expr
+      .. identity
+      .. (cursor and '' or rows)
       .. '(b (lookup '
       .. str(id)
       .. [[))
-      (row (if (and b (chat-buffer? b) (equal? g (buffer-group b))) (describe b)
-               (error "Chat no longer in this workspace")))
+      (row (if (and b (chat-buffer? b) (equal? g (buffer-group b))) ]]
+      .. describe
+      .. [[ (error "Chat no longer in this workspace")))
       ]]
-      .. live_page
+      .. scrollback.live(cursor)
   end
-  -- Keep the single bounded RPC line compact. These templates have no
-  -- Scheme line comments and dynamic strings are base64 encoded.
-  return rpc.request((group(gid, expr):gsub('\n[ \t]*', ' ')), response(cb))
+  return rpc.request(compact(group(gid, expr)), response(cb))
+end
+
+function M.read(gid, id, cb)
+  return read(gid, id, nil, cb)
+end
+
+function M.older(gid, chat, cb)
+  if not chat or chat.group ~= gid or not chat.cursor then
+    return cb('No earlier messages for this chat in this workspace.')
+  end
+  return read(gid, chat.id, chat.cursor, cb)
+end
+
+function M.resume(gid, chat, cb)
+  if
+    not chat
+    or chat.group ~= gid
+    or chat.state ~= 'archived'
+    or not vim.startswith(chat.id or '', 'archive:')
+  then
+    return cb('Select an archive in this workspace first.')
+  end
+  if type(chat.original_id) ~= 'string' or not chat.original_id:match('^chat:%d+:%d+$') then
+    return cb('This archive has no verifiable chat identity. It is read-only.')
+  end
+  return rpc.request(group(gid, archives.resume(chat.id, chat.original_id)), response(cb))
 end
 
 -- Look up the completed result by ID only on explicit expansion. Never
@@ -340,12 +300,6 @@ local function task_send(id, opts, body)
       (when (assoc id (todo-agent-queue)) (error "Task already queued in Compos"))
       (unless ]] .. match .. [[ (error "Task owner changed. Open the original chat before sending."))
       ]] .. body .. ')'
-end
-
--- The socket reads one bounded JSON line. These templates contain no
--- Scheme line comments. All dynamic strings are base64 encoded by str().
-local function compact(expr)
-  return (expr:gsub('\n[ \t]*', ' '))
 end
 
 local function send_body(direct, explicit_model)
@@ -522,7 +476,7 @@ function M.model_options(gid, id, cb)
     id = nil
   end
   if id and vim.startswith(id, 'archive:') then
-    return cb('Restore archived chats in Compos before changing their model.')
+    return cb('Use :ComposResume before changing an archived chat model.')
   end
   local core = [[
     (let* ((s (and b (agent-slug-of b)))
@@ -652,7 +606,7 @@ function M.set_model(gid, id, opts, cb)
     return cb('Choose an agent first.')
   end
   if vim.startswith(id, 'archive:') then
-    return cb('Restore archived chats in Compos before changing their model.')
+    return cb('Use :ComposResume before changing an archived chat model.')
   end
   opts = type(opts) == 'table' and opts or {}
   local body

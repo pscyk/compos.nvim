@@ -13,6 +13,7 @@ run tests/inline.lua
 run tests/rpc.lua
 run tests/view.lua
 run tests/chat_views.lua
+run tests/archives.lua
 run tests/tool_output.lua
 run tests/lifecycle.lua
 run tests/file_tree.lua
@@ -60,6 +61,7 @@ if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/inbox_daemon.lua
   run tests/tasks.lua
   run tests/chats.lua
+  run tests/archives_daemon.lua
   run tests/answers.lua
   run tests/permissions.lua
   run tests/dashboard.lua
