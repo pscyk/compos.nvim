@@ -225,16 +225,25 @@ local function exercise()
     (unwind-protect
       (lambda ()
         (nvim-app-call-v1 f token 'open '() (list 'command "test-native-plain-start" 'layout 'keep))
+        ;; Close before the preview fires and before a client could send
+        ;; back the delay. A late preview must never open on the desktop.
         (with-selected-frame f (lambda ()
-          (list (current-buffer) (map cadr (window-list))))))
-      (lambda () (nvim-app-close! f token))))]])
+          (list-preview! (current-buffer))
+          (list (current-buffer) (map cadr (window-list)) f))))
+      (lambda () (nvim-app-call-v1 f token 'close '() '()))))]])
   assert(single[1] == '*packages*' and #single[2] == 2, vim.inspect(single))
   assert(vim.tbl_contains(single[2], '*packages:agent-listen*'), vim.inspect(single))
   assert(read('nvim-test-offline-count') == 3, 'The app command was repeated')
   assert(
-    vim.deep_equal(before, read(guard)),
-    'App controls affected the original frame or installed packages'
+    vim.wait(5000, function()
+      return not vim.tbl_contains(read('(frame-list)'), single[3])
+    end, 40),
+    'Frame did not retire after its preview'
   )
+  local after = read(guard)
+  for index, field in ipairs({ 'buffer', 'window', 'layout', 'installed packages', 'lock', 'saved layout' }) do
+    assert(vim.deep_equal(before[index], after[index]), 'Packages changed the original ' .. field)
+  end
 end
 local ok, err = xpcall(exercise, debug.traceback)
 vim.ui.input, vim.ui.select, vim.notify = original.input, original.select, original.notify

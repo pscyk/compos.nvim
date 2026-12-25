@@ -58,7 +58,9 @@ Try `:ComposApp events` for incoming events, `:ComposApp watchers` for agent lis
 
 ## Frame and recovery
 
-Each app session starts on a private, empty Compos frame. Other workspaces’ recent buffers stay out of the new splits. If a preview covers the list that opened it, Compos uses the app’s own layout to bring both back. A temporary handler keeps that frame alive across tab switches. A heartbeat runs every 20 seconds. The daemon releases a disconnected client after 90 seconds without a heartbeat and removes the handler after the last native client closes. A daemon restart can invalidate the frame. No command or edit is automatically repeated after a disconnect.
+Each app session starts on a private, empty Compos frame. Other workspaces’ recent buffers stay out of the new splits. If a preview covers the list that opened it, Compos uses the app’s own layout to bring both back. Neovim closes its splits immediately. Compos keeps the private frame for one preview interval plus 100 ms so a late list preview stays off your desktop.
+
+A temporary handler keeps the frame alive across tab switches. A heartbeat runs every 20 seconds. The daemon releases a disconnected client after 90 seconds without a heartbeat and removes the handler after the last native client closes. A daemon restart can invalidate the frame. No command or edit is automatically repeated after a disconnect.
 
 If the frame is gone, open a fresh app with `:ComposApp`. When you still have edits, `:ComposLiveClose!` detaches them into ordinary unnamed Neovim buffers. Check `:ls` and use `:write {path}` to save copies before quitting. This also works if the app has removed the original buffer. `:ComposAppReload!` explicitly discards a local edit when the matching remote buffer still exists.
 

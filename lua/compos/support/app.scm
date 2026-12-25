@@ -41,6 +41,7 @@
           (set-frame-local! 'nvim-app-owner #f)
           (set-frame-local! 'nvim-app-expiry #f)
           (set-frame-local! 'nvim-app-counter #f)
+          (set-frame-local! 'nvim-app-started #f)
           (set-frame-local! 'nvim-app-closing #f)))
         (when (= (frame-clients frame) 0) (frame-client-lost! frame)))))
   #t)
@@ -64,15 +65,22 @@
 ;; owner vanishes. Let a pending callback finish in its own frame even if
 ;; the Neovim process is exiting. The closing client cannot send more input.
 (define (nvim-app-retire! frame token delay)
-  (if (and (number? delay) (> delay 0) (nvim-app-owned? frame token))
-      (begin
-        (set-frame-local-in! frame 'nvim-app-closing #t)
-        (debounce! (string-append "nvim-app/" token) (min 3000 delay)
-          (lambda (_)
-            (with-scheme-lock "compos.nvim/app/v1"
-              (lambda () (nvim-app-close! frame token)))) #f)
-        #t)
-      (nvim-app-close! frame token)))
+  ;; Neovim can close while the command reply is still on the wire. It
+  ;; cannot know the preview delay yet, and the active window alone does
+  ;; not tell us whether another pane scheduled a preview. Retain the frame
+  ;; for one daemon debounce interval. Do not cancel a shared list timer.
+  (when (and (nvim-app-owned? frame token) (not (frame-local-in frame 'nvim-app-closing)))
+    (let ((grace (max (if (number? delay) (min 3000 delay) 0)
+                      (if (frame-local-in frame 'nvim-app-started) (+ debounce-delay 100) 0))))
+      (if (> grace 0)
+          (begin
+            (set-frame-local-in! frame 'nvim-app-closing #t)
+            (debounce! (string-append "nvim-app/" token) grace
+              (lambda (_)
+                (with-scheme-lock "compos.nvim/app/v1"
+                  (lambda () (nvim-app-close! frame token)))) #f))
+          (nvim-app-close! frame token))))
+  #t)
 
 (define (nvim-app-new! token)
   (let* ((old (car (frame-list))) (frame (make-frame!)) (ready #f))
@@ -327,6 +335,7 @@
     ((eq? kind 'answer) (nvim-app-answer! args))
     ((minibuffer-active?) (error "Finish or cancel the Compos prompt first"))
     ((eq? kind 'open)
+      (set-frame-local! 'nvim-app-started #t)
       ;; Set only this frame's capacity. panes-choose-layout! fills empty
       ;; panes from the group's MRU and can expose unrelated buffers.
       (let ((layout (plist-get args 'layout)))
