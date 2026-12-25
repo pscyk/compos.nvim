@@ -305,6 +305,21 @@ local function command(r, args)
   end)
 end
 
+-- realpath needs a live leaf. Vim's resolve() also follows symlinks in
+-- ancestor directories of a new or deleted file, leaving literal names
+-- (including $, %, brackets and wildcard characters) intact.
+local function original(r, target)
+  if target == r.path then
+    return true
+  end
+  local path = uv.fs_realpath(target)
+  if not path then
+    local ok, resolved = pcall(vim.fn.resolve, target)
+    path = ok and resolved or nil
+  end
+  return path == r.path
+end
+
 -- Run on BufWritePre, including :wall. Bound the local socket wait even
 -- when the daemon is busy. Offline edits can save if no conflict is known.
 function M.allow(buf, target)
@@ -312,7 +327,7 @@ function M.allow(buf, target)
   if not r or not live(r) or r.saving then
     return false
   end
-  if target ~= r.path and uv.fs_realpath(target) ~= r.path then
+  if not original(r, target) then
     return true -- :write another-file must not advance the original revision
   end
   if r.forwarding then
@@ -347,11 +362,23 @@ function M.opening(path)
   return { rev = rev }
 end
 
+-- Only a conflict should mark the buffer or offer a diff. A native
+-- write error belongs to one command, including when writing a copy.
+function M.write_error(buf)
+  local r = records[buf]
+  if r and r.failure then
+    local message = r.failure
+    r.failure = nil
+    return message
+  end
+  return (vim.b[buf].compos_conflict or 'File changed') .. '. Use :ComposConflict diff'
+end
+
 -- A :silent! command typed at the prompt can suppress a BufWritePre
 -- exception and proceed with a write. Claim the matching *Cmd event so
 -- nothing is written unless we explicitly delegate to Neovim.
 local function install(r, event)
-  local command = ([[if !v:lua.require'compos.file_conflicts'.forward(%d, '%s', expand('<afile>:p')) | throw getbufvar(%d, 'compos_conflict', 'File changed') .. '. Use :ComposConflict diff' | endif]]):format(
+  local command = ([[if !v:lua.require'compos.file_conflicts'.forward(%d, '%s', expand('<afile>:p')) | throw v:lua.require'compos.file_conflicts'.write_error(%d) | endif]]):format(
     r.buf,
     event,
     r.buf
@@ -392,8 +419,12 @@ function M.forward(buf, event, target)
   if not r or not live(r) then
     return false
   end
+  r.failure = nil
   if custom_writer(event, buf, target) then
     return true
+  end
+  if original(r, target) then
+    target = r.path
   end
   local bang, extra = vim.v.cmdbang == 1, vim.trim(vim.v.cmdarg)
   local range = event ~= 'BufWriteCmd' and { vim.fn.line("'["), vim.fn.line("']") } or nil
@@ -403,18 +434,20 @@ function M.forward(buf, event, target)
   -- A new Explore source can prepare a missing parent only after all
   -- checks passed. Copy writes never prepare or promote the source.
   if target == r.path and r.prepare_first_write then
+    if event ~= 'BufWriteCmd' then
+      r.failure = 'Save the full plan with :write before partial or append writes.'
+      return false
+    end
     local ready, reason = r.prepare_first_write(target)
     if not ready then
-      vim.b[buf].compos_conflict = reason or 'Could not prepare the new file'
+      r.failure = reason or 'Could not prepare the new file'
       return false
     end
     if not live(r) or status(r, false) then
       return false
     end
     -- Preserve Neovim's own new-file check even for :write! on a plan.
-    if event == 'BufWriteCmd' then
-      bang = false
-    end
+    bang = false
   end
   local function write()
     if event == 'FileAppendCmd' then
@@ -444,7 +477,8 @@ function M.forward(buf, event, target)
   if live(r) then
     install(r, event)
     if not ok then
-      vim.b[buf].compos_conflict = 'Write failed. ' .. tostring(err)
+      local message = tostring(err)
+      r.failure = 'Write failed. ' .. (message:match('E%d+: [^\n]+') or message:match('[^\n]+') or message)
     end
   end
   return ok

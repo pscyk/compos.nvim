@@ -105,6 +105,20 @@ dirty = false
 vim.cmd('quit!')
 assert(not vim.uv.fs_stat(tmp .. '/Dashboard'))
 explore.edit(s)
+-- A partial first save would create an incomplete collection. Refuse
+-- writes to the plan itself but still allow range exports elsewhere.
+for _, cmd in ipairs({ 'silent! 1write', 'silent! 1write!', 'silent! 1write! >> %' }) do
+  typed(cmd)
+  assert(vim.bo.modified and not vim.uv.fs_lstat(tmp .. '/Dashboard'))
+  assert(not vim.b.compos_conflict)
+  guarded()
+end
+local ok, reason = pcall(vim.cmd, '1write!')
+assert(not ok and tostring(reason):find('Save the full plan', 1, true), tostring(reason))
+assert(not tostring(reason):find('ComposConflict diff', 1, true))
+local excerpt = tmp .. '/first line.md'
+vim.cmd('silent 1write! ' .. vim.fn.fnameescape(excerpt))
+assert(vim.deep_equal(vim.fn.readfile(excerpt), { '# Empty' }) and not vim.uv.fs_lstat(tmp .. '/Dashboard'))
 local copy = tmp .. '/copy.md'
 vim.cmd('silent write ' .. vim.fn.fnameescape(copy))
 assert(vim.uv.fs_stat(copy) and not vim.uv.fs_stat(tmp .. '/Dashboard'))

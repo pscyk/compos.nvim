@@ -4,6 +4,9 @@ local files, rpc = require('compos.files'), require('compos.rpc')
 local root = assert(uv.fs_realpath(assert(uv.fs_mkdtemp(fn.tempname() .. ' conflict.XXXXXX'))))
 local folder = root .. '/project'
 assert(uv.fs_mkdir(folder, 448))
+local alias = root .. '/alias'
+assert(uv.fs_symlink(folder, alias))
+local conflicts = require('compos.file_conflicts')
 local session = { group = { id = 'grp:fixture', dir = folder }, config = { refresh_ms = 60000 } }
 local board = api.nvim_get_current_win()
 local notices = {}
@@ -43,10 +46,10 @@ local function typed(command)
   api.nvim_feedkeys(vim.keycode(':' .. command .. '<CR>'), 'tx', false)
 end
 local function held(command, path)
-  local before, old, buf = text(), disk(path), api.nvim_get_current_buf()
+  local before, old, buf = text(), fn.readfile(path, 'b'), api.nvim_get_current_buf()
   typed(command)
   assert(api.nvim_get_current_buf() == buf and text() == before and vim.bo.modified)
-  assert(disk(path) == old, 'The conflicting write reached disk: ' .. command)
+  assert(vim.deep_equal(fn.readfile(path, 'b'), old), 'The conflicting write reached disk: ' .. command)
 end
 local function diff(arg)
   local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
@@ -158,6 +161,23 @@ vim.cmd('silent saveas ' .. fn.fnameescape(folder .. '/rescued.txt'))
 assert(disk(folder .. '/rescued.txt') == 'my copy' and not uv.fs_lstat(path))
 close()
 
+-- A symlink to the parent can identify a missing leaf even when realpath
+-- has no result. Treat the alternate spelling as the same guarded source.
+local literal = '/deleted [id] #100% *.md'
+local deleted = folder .. literal
+disk(deleted, 'original')
+local deleted_buf = open(deleted)
+edit('dirty')
+assert(uv.fs_unlink(deleted))
+assert(not conflicts.allow(deleted_buf, alias .. literal))
+typed('silent! write! ' .. fn.fnameescape(alias .. literal))
+assert(not uv.fs_lstat(deleted) and vim.bo.modified and text() == 'dirty')
+local other = '/a different [id] #100% *.md'
+typed('silent! write ' .. fn.fnameescape(alias .. other))
+assert(disk(folder .. other) == 'dirty' and vim.bo.modified and not uv.fs_lstat(deleted))
+api.nvim_buf_delete(0, { force = true })
+assert(api.nvim_get_current_win() == board)
+
 -- Missing files may be created once. Path lookup never creates a directory.
 local new = folder .. '/Dashboard/explore.md'
 local prepared = 0
@@ -181,12 +201,15 @@ assert(handlers() == 1 and not uv.fs_lstat(folder .. '/Dashboard'))
 edit('draft copy')
 vim.cmd('silent write preview-copy.md')
 assert(handlers() == 1 and disk(folder .. '/preview-copy.md') == 'draft copy' and prepared == 0)
+local alternate = alias .. '/Dashboard/explore.md'
 dirty = true
 typed('silent! write!')
+assert(not conflicts.allow(api.nvim_get_current_buf(), alternate))
+typed('silent! write! ' .. fn.fnameescape(alternate))
 assert(prepared == 0 and not uv.fs_lstat(folder .. '/Dashboard') and vim.bo.modified)
 dirty = false
 edit('new document')
-vim.cmd('silent write')
+typed('silent! write ' .. fn.fnameescape(alternate))
 assert(disk(new) == 'new document' and handlers() == 1)
 edit('v2')
 vim.cmd('silent write')
@@ -258,6 +281,29 @@ vim.cmd('silent 1write >> ' .. fn.fnameescape(dest))
 assert(vim.deep_equal(fn.readfile(dest), { 'line two', 'line three', 'line one' }))
 assert(disk(under) == 'after reload' and vim.bo.modified)
 vim.cmd('silent write')
+close()
+
+-- Native permission, copy and filesystem errors are not disk conflicts.
+local normal = folder .. '/normal.md'
+disk(normal, 'original')
+open(normal)
+edit('local text')
+local function ordinary_failure(cmd, code)
+  local ok, err = pcall(vim.cmd, cmd)
+  assert(not ok and tostring(err):find(code, 1, true), tostring(err))
+  assert(
+    not tostring(err):find('ComposConflict diff', 1, true) and vim.b.compos_conflict == nil,
+    tostring(err)
+  )
+  assert(vim.bo.modified and disk(normal) == 'original' and handlers() == 1)
+end
+ordinary_failure('silent write ' .. fn.fnameescape(folder .. '/preview-copy.md'), 'E13')
+ordinary_failure('silent write ' .. fn.fnameescape(folder .. '/missing/copy.md'), 'E212')
+vim.bo.readonly = true
+ordinary_failure('silent write', 'E45')
+vim.bo.readonly = false
+vim.cmd('silent write')
+assert(disk(normal) == 'local text')
 close()
 
 -- Opening an existing Neovim buffer must compare its literal path, not a glob.
