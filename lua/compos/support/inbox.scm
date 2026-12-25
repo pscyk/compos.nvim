@@ -14,9 +14,16 @@
                          'detail (one detail) 'revision (content-hash (value->string revision))) items))))))
          (request (lambda (b kind id prompt)
            (let* ((slug (agent-slug-of b)) (info (and slug (agent-info slug)))
-                  (p (and info (or (plist-get info 'permission) (plist-get info 'question)))))
+                  (p (and info (plist-get info 'permission)))
+                  (q (and info (plist-get info 'question))))
              (emit (buffer-group b) kind id (or (chat-title-of b) b) prompt
-                   (list prompt (and p (plist-get p 'rpc-id)) (buffer-local-value 'agent-turn-t0 b)))))))
+                   ;; Mirror live_questions.snapshot without returning answers to alerts.
+                   (if (and (equal? kind "live") q (not p))
+                       (list (buffer-group b) (buffer-read-many (list b) '(id) '()) id slug
+                             (plist-get info 'session) (buffer-local-value 'agent-turn-t0 b) q
+                             (filter (lambda (x) (and (equal? (nth 2 x) "question")
+                                      (not (agent-block-question-answered? x)))) (agent-blocks b)))
+                       (list prompt (and p (plist-get p 'rpc-id)) (buffer-local-value 'agent-turn-t0 b))))))))
     (for-each (lambda (q)
       (let* ((k (plist-get q 'kind)) (id (plist-get q 'id)) (g (plist-get q 'group))
              (chat (plist-get q 'chat)) (b (plist-get q 'buffer))

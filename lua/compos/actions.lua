@@ -2511,6 +2511,9 @@ function M.maps(s, b, pane)
     if doc then
       return md_actions.run(s, doc, 'ask')
     end
+    if s.chat and s.chat.live_question then
+      return require('compos.live_question_ui').review(s, pane)
+    end
     compose(s, 'ask')
   end, 'ask or reply')
   map('C', function()

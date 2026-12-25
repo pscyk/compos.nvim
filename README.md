@@ -77,7 +77,7 @@ The top count covers all workspaces. It includes questions, live requests, permi
 
 - **Answer** opens the exact question. Press **i** to answer it and **Ctrl+s** to review the reply.
 - **Permission** opens the verified one-time permission card. Review the action, then press **Ctrl+y** to allow it once, **Ctrl+n** to deny it or **Esc** to leave it pending.
-- **Live chat** opens the original conversation. Use desktop Compos’s **M-x agent-goto-attention** for requests the backend can only answer there.
+- **Live chat** opens the original conversation and its verified choices. Pick an answer, type your own, or cancel to leave it pending. See [live questions](docs/LIVE_QUESTIONS.md).
 - **Review** shows the reason and next step. Mark a job applied with **d** only once you have confirmation.
 
 ### Mac alerts while Neovim is closed
@@ -169,6 +169,10 @@ These shortcuts apply only inside the dashboard. An expired request stays denied
 
 ### Answering questions
 
+When **LIVE QUESTION** appears, press **i** in the requesting chat or **Enter** on its inbox entry. The picker starts on Cancel. Choose an exact answer to send it or select **Type an answer…** for your own text. If the original question has changed, open the updated card before answering. A live answer resumes the pending call. It grants no permission to use a tool.
+
+The following steps apply to questions saved as tasks.
+
 The global inbox uses Compos’s native open questions and permission records. New and reopened questions appear on the next dashboard refresh. The client leaves your cursor where it is.
 
 1. Select a question in **Tasks** or the chat displaying it in **Agents**. Press **i**. The composer should say **ANSWER**. When several questions share one chat, select the individual task for the exact question you want.
@@ -243,7 +247,7 @@ The default socket follows the Compos state directory. Set `COMPOS_NVIM_SOCKET` 
 
 The plugin uses your daemon's existing connectors. If you have a custom routing policy, you can expose a Scheme function named `compos-nvim-route-draft!` with arguments `(buffer text)` in your private Compos configuration. It runs before ordinary sends and new assignments. New chats with an explicit model selection and task replies to an existing owner skip this hook. A router should leave active chats alone.
 
-- The daemon owns connectors, presets and permissions; use **`M`** / `:ComposModel` to switch an idle live chat's model, effort, backend or saved preset, and **`x`** to interrupt a running turn. Use desktop Compos for live runtime prompts and permission options beyond a single request.
+- The daemon owns connectors, presets and permissions; use **`M`** / `:ComposModel` to switch an idle live chat's model, effort, backend or saved preset, and **`x`** to interrupt a running turn. Use desktop Compos for unverified prompts and permission options beyond a single request.
 - Archived chats can be read here. Restore them in Compos to continue. The active transcript shows up to 400 recent blocks and 48,000 characters of messages and tool titles. It updates by polling.
 - Files are local to the workspace. The client checks for pending Compos edits before opening a file. Avoid simultaneous writes in two editors.
 - Use only your own trusted local Compos socket. Its Scheme evaluation API has the authority of your editor. The client does not open a network listener.

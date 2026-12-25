@@ -56,6 +56,7 @@ local rows = [[
             'needs_start (not s)
             'attention (eq? runtime 'needs_attention)
             'permission (and (eq? runtime 'needs_attention) (]] .. require('compos.permissions').snapshot .. [[ b))
+            'live_question (and (eq? runtime 'needs_attention) (]] .. require('compos.live_questions').snapshot .. [[ b))
             'can_resume (and (memq runtime '(idle api))
                              (not (buffer-local-value 'chat-turn-active b))
                              (equal? s (chat-runtime-slug b)))
@@ -216,7 +217,9 @@ function M.read(gid, id, cb)
       ]]
       .. live_page
   end
-  return rpc.request(group(gid, expr), response(cb))
+  -- Keep the single bounded RPC line compact. These templates have no
+  -- Scheme line comments and dynamic strings are base64 encoded.
+  return rpc.request((group(gid, expr):gsub('\n[ \t]*', ' ')), response(cb))
 end
 
 -- Look up the completed result by ID only on explicit expansion. Never

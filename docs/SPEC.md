@@ -45,7 +45,7 @@ When the user explicitly chooses to resume, use the existing session of the uniq
 
 Neovim can respond to a verified, live permission card. Bind its popup to the selected chat, group and daemon request revision. Resolve the exact one-time action at response time, recheck the live request and use the request ID when responding. Never grant a broader permission, change saved policy or replay a failed decision. A sent response cannot establish that the backend executed an operation. The raw request stays in the daemon. Transcript text never creates an actionable card.
 
-Keep runtime prompts, persistent permissions and unsent desktop input in Compos. A blocked turn may require opening the desktop. A confirmed `x` requests cancellation of the selected running turn. Only a later status change establishes that it stopped. Reading an archived conversation must leave its runtime untouched.
+For [native live questions](LIVE_QUESTIONS.md) verify the group, chat, owner, active turn, request identifier, complete prompt and original choices against exactly one unanswered block. The user selects a choice or types the response. Cancellation leaves it pending. Reject stale or duplicate submissions. Preserve daemon permission policy and keep unverified prompts, persistent permissions and unsent desktop input in Compos. A blocked turn may require opening the desktop. A confirmed `x` requests cancellation of the selected running turn. Only a later status change establishes that it stopped. Reading an archived conversation must leave its runtime untouched.
 
 ### Review and edit artifacts
 

@@ -226,6 +226,11 @@ function M.visit(s)
     layout.focus(s, 'detail')
     if row.kind == 'permission' and s.chat and s.chat.permission then
       require('compos.permission_ui').review(s, 'detail')
+    elseif row.kind == 'live' and s.chat and s.chat.live_question then
+      if s.chat.id ~= row.id or s.chat.live_question.revision ~= row.revision then
+        return s:message('This request changed. Choose it again in the inbox.', true)
+      end
+      require('compos.live_question_ui').review(s, 'detail')
     elseif row.kind == 'live' or row.kind == 'permission' then
       s:message('Live request · answer in desktop Compos with M-x questions or M-x agent-goto-attention.')
     end

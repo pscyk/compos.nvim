@@ -97,7 +97,7 @@ Reinstall a previous clean commit to roll back. For removal, inspect each link w
 
 ## Next maintainer
 
-- [#6](https://github.com/pscyk/compos.nvim/issues/6) covers runtime prompts and approvals. Filed questions and one-time permission decisions are supported. Preserve explicit human decisions and immutable request IDs.
+- [Live questions](LIVE_QUESTIONS.md) bind an answer to the exact requesting agent and the displayed payload. Keep the shared daemon lock with one-time permission decisions and inline cancellation. Test duplicate callbacks and competing clients on a private stub.
 - [#7](https://github.com/pscyk/compos.nvim/issues/7) covers paged history and safe archive resume.
 - [#8](https://github.com/pscyk/compos.nvim/issues/8) covers conflict handling once a native file has been opened.
 - [#9](https://github.com/pscyk/compos.nvim/issues/9) covers push events and resumable snapshots. Preserve the current client as a fallback.

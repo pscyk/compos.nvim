@@ -5,6 +5,7 @@ local chats = require('compos.chats')
 local tasks = require('compos.tasks')
 local inline = require('compos.inline_rpc')
 local permissions = require('compos.permissions')
+local live = require('compos.live_questions')
 local str = rpc.str
 
 local function call(fn, ...)
@@ -175,13 +176,117 @@ local q = expect(third, 'blocked')
 assert(q.kind == 'question' and q.message == 'Choose one' and q.text == 'Partial', vim.inspect(q))
 vim.wait(100)
 assert(ok(inline.poll, third).state == 'blocked', 'An inline question was answered automatically')
+local pending = assert(ok(chats.read, g.id, third.id).live_question)
+assert(
+  pending.id == 88 and pending.question == q.message and vim.deep_equal(pending.answers, { 'One', 'Two' }),
+  vim.inspect(pending)
+)
+local unrelated = ok(tasks.create, 'Other ' .. stub, assert(vim.uv.fs_mkdtemp(home .. '/other.XXXXXXXX')))
+local inbox = ok(function(cb)
+  tasks.list_tasks(unrelated.id, function(err, _, _, rows)
+    cb(err, rows)
+  end)
+end)
+local entry = assert(vim.iter(inbox):find(function(row)
+  return row.group == g.id and row.id == third.id and row.kind == 'live'
+end))
+assert(entry.revision == pending.revision and entry.detail == q.message and not entry.answers)
+assert(ok(chats.list, g.id)[1].live_question.revision == pending.revision)
+local snapshot = '(' .. live.snapshot .. ' ' .. b .. ')'
+assert(not eval("(let ((agent-blocks (lambda (b) '()))) " .. snapshot .. ')'))
+assert(
+  not eval(
+    '(let* ((saved agent-blocks) (agent-blocks (lambda (b) (append (saved b) (saved b))))) '
+      .. snapshot
+      .. ')'
+  )
+)
+reject('ambiguous', live.respond, unrelated.id, third.id, pending, { index = 1 })
+for _, change in ipairs({
+  { id = '88' },
+  { slug = 'different' },
+  { question = 'Choose two' },
+  { answers = { 'Two', 'One' } },
+  { revision = string.rep('0', 64) },
+}) do
+  reject('changed', live.respond, g.id, third.id, vim.tbl_extend('force', pending, change), { index = 1 })
+end
+reject('Choose', live.respond, g.id, third.id, pending, { index = 3 })
+reject('Choose', live.respond, g.id, third.id, pending, { text = '  ' })
+assert(ok(inline.poll, third).state == 'blocked')
 local other = ok(start, 'A separate selection')
 assert(other.id ~= third.id and other.token ~= third.token)
 assert(expect(other, 'complete').text == 'First reply ✓')
+reject('changed', live.respond, g.id, other.id, pending, { index = 1 })
 reject('turn changed', inline.cancel, vim.tbl_extend('force', third, { id = other.id }))
 assert(ok(inline.cancel, third).state == 'cancelled')
 expect(third, 'cancelled')
+reject('changed', live.respond, g.id, third.id, pending, { index = 1 })
 assert(not eval('(member ' .. key .. " (hook-keys 'agent-turn-end))"))
+-- A repeated prompt on a different chat must only accept its own card.
+assert(
+  eval(
+    '(begin (define-connector! '
+      .. str(stub)
+      .. [[
+  '(backend "stub" script (((type question id 88 question "Choose one" answers ("One" "Two")) (type hang))))) #t)]]
+  )
+)
+local fresh = ok(start, 'Choose one')
+expect(fresh, 'blocked')
+local ask = assert(ok(chats.read, g.id, fresh.id).live_question)
+assert(ask.revision ~= pending.revision and ask.slug ~= pending.slug)
+reject('changed', live.respond, g.id, fresh.id, pending, { index = 1 })
+-- Simultaneous responses compete for one native slot. The stub hangs
+-- after the question so the selected label can be checked on its card.
+local function answered(handle, expected)
+  local buf = '(chat-buffer ' .. str(handle.id) .. ')'
+  for _ = 1, 100 do
+    local answer =
+      eval('(let ((x (find agent-block-question-answered? (agent-blocks ' .. buf .. ')))) (and x (nth 7 x)))')
+    if answer then
+      assert(answer == expected, vim.inspect(answer))
+      assert(not ok(chats.read, g.id, handle.id).live_question)
+      return
+    end
+    vim.wait(20)
+  end
+  error('Missing native answer')
+end
+local accepted, rejected = {}, {}
+for index = 1, 2 do
+  live.respond(g.id, fresh.id, ask, { index = index }, function(err, ack)
+    if err then
+      rejected[#rejected + 1] = err
+    else
+      assert(ack.delivery == 'sent' and ack.revision == ask.revision)
+      accepted[#accepted + 1] = index
+    end
+  end)
+end
+assert(vim.wait(9000, function()
+  return #accepted + #rejected == 2
+end, 5))
+assert(
+  #accepted == 1 and #rejected == 1 and rejected[1]:find('changed', 1, true),
+  vim.inspect({ accepted, rejected })
+)
+answered(fresh, ask.answers[accepted[1]])
+reject('changed', live.respond, g.id, fresh.id, ask, { index = 1 })
+ok(inline.cancel, fresh)
+
+-- A text-only question carries a string ID and no default answer.
+assert(eval('(begin (define-connector! ' .. str(stub) .. [[
+  '(backend "stub" script (((type question id "other:1" question "Explain" answers ()) (type hang))))) #t)]]))
+local typed = ok(start, 'Answer as text')
+expect(typed, 'blocked')
+local custom = assert(ok(chats.read, g.id, typed.id).live_question)
+assert(custom.id == 'other:1' and #custom.answers == 0)
+local value = 'Typed ✓ ") (error "data")'
+ok(live.respond, g.id, typed.id, custom, { text = value })
+answered(typed, value)
+ok(inline.cancel, typed)
+
 -- The runtime can be running before its first user block reaches the
 -- document. An immediate stop still targets that exact reservation.
 assert(eval('(begin (define-connector! ' .. str(stub) .. [[

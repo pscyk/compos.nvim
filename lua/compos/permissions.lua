@@ -78,7 +78,7 @@ function M.respond(gid, chat_id, permission, decision, cb)
       (agent-permission-respond! s r (car opt))
       (ignore-errors (lambda () (questions-permission-changed! b)))
       (list 'delivery "sent" 'decision k))) ]]
-  return rpc.request(expr, function(err, ack)
+  return rpc.request(rpc.agent_lock(gid, expr), function(err, ack)
     if err then
       return cb(err)
     end
