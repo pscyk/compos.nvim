@@ -558,6 +558,14 @@ local function file(f, item, group)
 end
 
 local function empty_chat(f, s)
+  if s.tab == 'Explore' then
+    f:line({ { 'EXPLORE CHAT', 'Accent' } })
+    f:rule()
+    f:wrap('Ask about this entry or change the collection.', 'Title')
+    f:line()
+    f:wrap('Press i to draft a request for this selection. Use gD to plan the full collection.', 'Dim')
+    return
+  end
   local heading = s.chat_pinned and 'CHAT · PINNED' or 'WORKSPACE CHAT'
   detail_header(f, heading, 'Workspace Chat Ready', { '○ idle', 'Muted' })
   f:line()
@@ -580,7 +588,7 @@ end
 local function detail(f, s)
   if s.chat then
     conversation(f, s.chat, s)
-  elseif s.tab == 'Overview' or s.tab == 'Graph' or s.chat_pinned then
+  elseif s.tab == 'Overview' or s.tab == 'Graph' or s.tab == 'Explore' or s.chat_pinned then
     empty_chat(f, s)
   elseif dashboard.is_view(s.tab) then
     cards.detail(f, s)
@@ -618,7 +626,14 @@ function M.render(buf, pane, state, width, height)
   style.setup()
   local f = text.frame(math.max(1, width), math.max(1, height))
   local hits = {}
-  if pane == 'inbox' then
+  if state.tab == 'Explore' and (pane == 'rail' or pane == 'board') then
+    local explorer = require('compos.explore_view')
+    if require('compos.explore').listing(state, pane) then
+      explorer.list(f, state)
+    else
+      explorer.detail(f, state)
+    end
+  elseif pane == 'inbox' then
     require('compos.inbox').render(f, state)
   elseif pane == 'rail' then
     rail(f, state)

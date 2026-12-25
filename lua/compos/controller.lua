@@ -10,6 +10,7 @@ local chats = require('compos.chats')
 local files = require('compos.files')
 local tree = require('compos.file_tree')
 local dashboard = require('compos.dashboard')
+local explore = require('compos.explore')
 local C = {}
 C.__index = C
 
@@ -56,7 +57,7 @@ function C.new(config)
 end
 
 local function dock_active(s)
-  return s.tab == 'Overview' or s.tab == 'Graph' or s.chat_pinned == true
+  return s.tab == 'Overview' or s.tab == 'Graph' or s.tab == 'Explore' or s.chat_pinned == true
 end
 
 local cockpit_kinds = {
@@ -79,6 +80,9 @@ local function pick_docked_chat(s)
   local list = s.chats or {}
   if #list == 0 then
     return
+  end
+  if s.tab == 'Explore' then
+    return explore.chat(s)
   end
   if s.active_chat_id then
     local found = get(list, s.active_chat_id)
@@ -204,7 +208,9 @@ local function sync_media(s, pane, win, buf, figure, figures)
   for _, fig in ipairs(raw) do
     if type(fig) == 'table' then
       if
-        type(fig.png) == 'string' or (s.group and fig.path and files.resolve(s.group, fig.path) == fig.path)
+        type(fig.png) == 'string'
+        or (s.group and fig.path and files.resolve(s.group, fig.path) == fig.path)
+        or (s.tab == 'Explore' and fig.path and require('compos.designer').root_group(s.group, fig.path))
       then
         safe[#safe + 1] = fig
       end
@@ -386,6 +392,14 @@ function C:draw(pane)
   elseif pane == 'inbox' then
     local pick = entries[index(entries, { kind = 'inbox', id = self.inbox_pick })]
     line = pick and pick.line or 1
+  elseif explore.surface(self, pane) then
+    if explore.listing(self, pane) then
+      local pos = index(entries, self.selected)
+      line = pos and entries[pos].line or 1
+    elseif self.explore and self.explore.reset then
+      line = 1
+      self.explore.reset = nil
+    end
   elseif pane == 'board' and require('compos.overview').is_markdown_mode(self) then
     -- Preserve smooth manual scroll position on interactive Markdown dashboards.
     local max_line = math.max(1, api.nvim_buf_line_count(b))
@@ -761,7 +775,10 @@ function C:render()
     end
   end
   local chosen = self.selected
-  if self.tab == 'Overview' or self.tab == 'Graph' then
+  if self.tab == 'Explore' then
+    local item = explore.item(self)
+    chosen = item and { kind = 'explore_item', id = item.id } or nil
+  elseif self.tab == 'Overview' or self.tab == 'Graph' then
     if chosen and not cockpit_kinds[chosen.kind] then
       chosen = nil
     end
@@ -866,7 +883,18 @@ function C:change_tab(tab, selection, keep_focus)
       stop_graph(self)
     end
   end
+  local was_explore = self.tab == 'Explore'
   self.tab = tab
+  if tab == 'Explore' then
+    explore.refresh(self)
+    if self.explore then
+      self.explore.listing = false
+      self.explore.reset = true
+    end
+  end
+  if was_explore ~= (tab == 'Explore') then
+    layout.resize(self)
+  end
   if tab == 'Research' then
     dashboard.reports(self)
   elseif tab == 'Overview' or tab == 'Graph' then
@@ -878,6 +906,9 @@ function C:change_tab(tab, selection, keep_focus)
   self:select(selection)
   self:render()
   if keep_focus then
+    return
+  end
+  if self.tab == 'Explore' and not self.zoom and layout.focus(self, 'rail') then
     return
   end
   if self.zoom and self.zoom ~= 'pair' then
@@ -902,6 +933,8 @@ function C:switch(group, initial_tab, after)
   stop_graph(self)
   dashboard.leave(self)
   self.md_return, self.md_table = nil, nil
+  local was_explore = self.tab == 'Explore'
+  self.explore = nil
   self.group = group
   self.expanded, self.show_hidden, self.hidden_count = {}, false, 0
   self.questions = nil
@@ -920,7 +953,15 @@ function C:switch(group, initial_tab, after)
   local home = dashboard.enter(self, initial_tab)
   local use_overview = self.config.cockpit_default == true or (self.bare_open and group ~= nil)
   self.bare_open = nil
-  self.tab = initial_tab or old.tab or (use_overview and 'Overview') or home
+  local has_collection = group and explore.present(group)
+  self.tab = initial_tab or old.tab or (has_collection and 'Explore') or (use_overview and 'Overview') or home
+  if group and (self.tab == 'Explore' or has_collection) then
+    self.explore = { index = 1, photo = 1, reset = true, restore = old.selected and old.selected.id }
+    explore.refresh(self)
+  end
+  if self:active() and was_explore ~= (self.tab == 'Explore') then
+    layout.resize(self)
+  end
   if self.tab == 'Overview' or self.tab == 'Graph' then
     load_cockpit_sources(self, true)
   end
@@ -928,7 +969,9 @@ function C:switch(group, initial_tab, after)
   self.restore = not initial_tab and old.selected or nil
   self.busy = true
   if self:active() and not after then
-    layout.focus(self, layout.primary_pane(self))
+    if self.tab ~= 'Explore' or self.zoom or not layout.focus(self, 'rail') then
+      layout.focus(self, layout.primary_pane(self))
+    end
   end
   self:render()
   if group then
@@ -1004,6 +1047,9 @@ function C:refresh(force, after, archive_page)
           if type(old) == 'table' then
             self:select(old)
           end
+        end
+        if self.tab == 'Explore' or not self.explore then
+          explore.refresh(self)
         end
         if self.tab == 'Research' then
           dashboard.reports(self)
@@ -1104,7 +1150,7 @@ function C:connect(target, tab, after)
     -- Named destinations can depend on the target group's actual chat
     -- list. An unscoped request such as registering the first folder must
     -- still be usable without a task list or even an existing group.
-    if target and match and after then
+    if (target or tab) and match and after then
       return self:switch(match, tab, ready)
     end
     if self.group and match and self.group.id == match.id and not target then
@@ -1150,7 +1196,8 @@ function C:save_draft()
 end
 
 function C:hide_compose()
-  local origin = self.compose and self.compose.markdown and self.compose.markdown.pane
+  local context = self.compose and (self.compose.markdown or self.compose.explore)
+  local origin = context and context.pane
   self:save_draft()
   self.composing = false
   self.compose = nil

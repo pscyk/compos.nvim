@@ -13,6 +13,7 @@ return {
     'ComposReply',
     'Compos',
     'ComposOverview',
+    'ComposExplore',
     'ComposDesign',
     'ComposFocus',
     'ComposInbox',

@@ -191,6 +191,23 @@ function M.design(target)
   end)
 end
 
+function M.explore(request)
+  local s = client()
+  if s.writing or s.resolving then
+    return vim.notify('Wait for Compos to finish the current action.', vim.log.levels.WARN)
+  end
+  local function open()
+    if not s.group then
+      return s:message('Choose a workspace with :ComposFolder first.')
+    end
+    require('compos.actions').explore(s, request)
+  end
+  if s:active() and s.group then
+    return open()
+  end
+  return s:open(s.group and s.group.id or nil, 'Explore', open)
+end
+
 function M.focus(pane)
   if not session or not session:active() then
     return vim.notify('Open :Compos first.', vim.log.levels.INFO)
@@ -290,6 +307,11 @@ function M.status()
     active = s:active() or false,
     online = s.online,
     group = s.group and s.group.name,
+    explore = s.tab == 'Explore' and s.explore and {
+      index = s.explore.index,
+      photo = s.explore.photo,
+      path = s.explore.doc and s.explore.doc.path,
+    } or nil,
     tab = s.tab,
     zoom = s.zoom,
     chat_pinned = s.chat_pinned or false,

@@ -17,6 +17,9 @@ end, {
   end,
   desc = 'Open the Overview dashboard or ALL OPS command view',
 })
+cmd('ComposExplore', function(c)
+  require('compos').explore(c.args)
+end, { nargs = '*', desc = 'Browse a visual collection or draft a plan in the current workspace' })
 cmd('ComposDesign', function(c)
   require('compos').design(c.args)
 end, { nargs = '?', desc = 'Open or update the AI Dashboard Designer draft for this workspace' })
