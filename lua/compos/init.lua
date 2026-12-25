@@ -96,6 +96,10 @@ function M.setup(opts)
   attach(session)
 end
 
+function M.history(action, argument)
+  return require('compos.history').run(session, action, argument)
+end
+
 function M.chat_view(level)
   if session and session:active() and session.chat then
     require('compos.chatbar').choose(session, level)
@@ -302,6 +306,7 @@ function M.status()
   return {
     active = s:active() or false,
     online = s.online,
+    workspace_events = s.event_watch and s.event_watch.active or false,
     group = s.group and s.group.name,
     explore = s.tab == 'Explore' and s.explore and {
       index = s.explore.index,

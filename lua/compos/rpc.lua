@@ -93,6 +93,7 @@ local function call(method, params, cb, opts)
   timer:start(timeout, 0, function()
     fail('Compos timed out')
   end)
+  local max_bytes = math.min((opts and opts.max_response_bytes) or math.huge, 16 * 1024 * 1024)
   local chunks, bytes = {}, 0
   local function receive(err, chunk)
     if ended then
@@ -102,8 +103,9 @@ local function call(method, params, cb, opts)
       return fail(err or 'Compos disconnected')
     end
     bytes = bytes + #chunk
-    if bytes > 16 * 1024 * 1024 then
-      return fail('Compos response exceeded 16 MiB')
+    if bytes > max_bytes then
+      local limit = max_bytes == 16 * 1024 * 1024 and '16 MiB' or max_bytes .. ' bytes'
+      return fail('Compos response exceeded ' .. limit)
     end
     local pos = chunk:find('\n', 1, true)
     chunks[#chunks + 1] = pos and chunk:sub(1, pos - 1) or chunk

@@ -104,9 +104,9 @@ Reinstall a previous clean commit to roll back. For removal, inspect each link w
 ## Next maintainer
 
 - [#6](https://github.com/pscyk/compos.nvim/issues/6) covers runtime prompts and approvals. Filed questions and one-time permission decisions are supported. Preserve explicit human decisions and immutable request IDs.
-- [#7](https://github.com/pscyk/compos.nvim/issues/7) covers paged history and safe archive resume.
+- [Chat history](ARCHIVES.md) covers paging, live scrollback and explicit restore. Test against a workspace whose original chat was reopened by the desktop between listing and resume.
 - [File conflicts](CONFLICTS.md) documents disk and daemon checks, first saves, and buffered recovery. Verify both programmatic and real interactive writes, including `:silent! write!`, after changes to the write guard.
-- [#9](https://github.com/pscyk/compos.nvim/issues/9) covers push events and resumable snapshots. Preserve the current client as a fallback.
+- [Workspace events](WORKSPACE_EVENTS.md) documents the optional Scheme bridge and its benchmark. Keep the no-package path functional and avoid replaying any mutation on reconnect.
 
 ### Paste-ready continuation
 
