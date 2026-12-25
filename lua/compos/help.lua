@@ -85,7 +85,7 @@ local other = {
   '  i           Reply or ask about this row   C                 New chat',
   '  [v / ]v     Previous / next chat view     Summary · Info · Log',
   '  Enter / za  Expand or collapse tool calls and results in chat',
-  '  i           Answer a pending question     Ctrl+S            Review answer',
+  '  i           Choose or type a live answer, or draft a task answer',
   '  Ctrl+C      Review a permission in the selected chat (Normal mode)',
   '  Ctrl+Y      Allow once in review          Ctrl+N            Deny once',
   '  x           Interrupt a working agent after confirmation',
@@ -96,11 +96,11 @@ local other = {
   '              r Rename   d Delete   R Refresh   E Snacks Explorer',
   '  HTML / PDF  [p ]p Previous / next page   P Switch between page and text',
   '              gx Open original in default browser or PDF viewer',
-  '  Ctrl+S      Send the draft                Enter in Insert   New line',
+  '  Ctrl+S      Review answer or send draft   Enter in Insert   New line',
   '  Esc then q  Hide the draft without sending it',
   '',
   '  Your desktop session stays independent. Closing this tab never stops',
-  '  an agent. Use desktop Compos for live prompts and other grants.',
+  '  an agent. Use desktop Compos for unverified requests and other grants.',
 }
 
 function M.lines(config)

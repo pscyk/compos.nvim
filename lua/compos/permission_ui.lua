@@ -57,7 +57,7 @@ function M.review(s, pane)
     if c.kind == 'permission' then
       return s:message('No verified request yet. Refresh or review it in desktop Compos.')
     end
-    if require('compos.questions').current(s) then
+    if c.live_question or require('compos.questions').current(s) then
       return s:message('This is a question. Press i to answer it.')
     end
     return s:message('No pending permission in this chat. Expired requests stay denied.')

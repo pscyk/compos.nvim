@@ -53,6 +53,7 @@ if [ -n "${COMPOS_SNACKS:-}" ]; then
   run tests/file_actions.lua
 fi
 run tests/question_ui.lua
+run tests/live_question_ui.lua
 run tests/inbox.lua
 run tests/owner.lua
 run tests/apply_ui.lua

@@ -485,7 +485,7 @@ end
 local function conversation(f, c, s)
   local q = questions.current(s)
   local level = require('compos.chatbar').level(s)
-  if not q and not c.permission and present(c.message) then
+  if not q and not c.permission and not c.live_question and present(c.message) then
     f:wrap(c.message, status(c, true)[2])
   end
   if c.cursor and not c.reopened then
@@ -499,7 +499,7 @@ local function conversation(f, c, s)
     f:wrap(c.read_error, 'Error')
   elseif present(c.text) or (level == 'summary' and c.summary) then
     require('compos.transcript').render(f, c, s.opened_tools, level)
-  elseif not q and not c.permission then
+  elseif not q and not c.permission and not c.live_question then
     message(f, 'No messages yet')
   end
   if c.permission then
@@ -510,6 +510,16 @@ local function conversation(f, c, s)
     f:wrap(text.clean(p.title), 'Title')
     f:wrap('Ctrl+C  Review permission', 'Mint')
     f:wrap((p.allow and 'Ctrl+Y  Allow once    ' or '') .. (p.deny and 'Ctrl+N  Deny once' or ''), 'Dim')
+  elseif c.live_question then
+    local live = c.live_question
+    f:line()
+    f:rule()
+    f:pair({ 'LIVE QUESTION', 'Warn' }, { 'i  answer', 'Mint' })
+    f:wrap(vim.fn.strtrans(text.clean(live.question)), 'Title')
+    for _, label in ipairs(live.answers) do
+      f:wrap('• ' .. vim.fn.strtrans(text.clean(label)), 'Cyan')
+    end
+    f:wrap('i  Choose or type an answer to resume this agent.', 'Mint')
   elseif q then
     question_card(f, s, q, true)
   elseif c.state == 'archived' and c.original_id then
