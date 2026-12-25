@@ -509,9 +509,9 @@ local function conversation(f, c, s)
     f:line()
     f:rule()
     f:pair({ 'LIVE QUESTION', 'Warn' }, { 'i  answer', 'Mint' })
-    f:wrap(live.question, 'Title')
+    f:wrap(text.clean(live.question), 'Title')
     for _, label in ipairs(live.answers) do
-      f:wrap('• ' .. label, 'Cyan')
+      f:wrap('• ' .. text.clean(label), 'Cyan')
     end
     f:wrap('i  Choose or type an answer to resume this agent.', 'Mint')
   elseif q then

@@ -2,7 +2,7 @@ local layout = require('compos.layout')
 local text = require('compos.view_text')
 local M = {}
 
-local function selected(s, pane)
+function M.selected(s, pane)
   if not s:active() or not layout.valid(s, pane) or vim.api.nvim_get_current_win() ~= s.wins[pane] then
     return
   end
@@ -12,9 +12,13 @@ local function selected(s, pane)
     or not s.group
     or s.group.id ~= c.group
     or not c.attention
+    or c.kind ~= 'question'
     or c.permission
     or not c.live_question
   then
+    return
+  end
+  if s.tab == 'Agents' and (not s.selected or s.selected.kind ~= 'chat' or s.selected.id ~= c.id) then
     return
   end
   if pane ~= 'detail' then
@@ -27,19 +31,21 @@ local function selected(s, pane)
 end
 
 function M.review(s, pane)
-  local chat = selected(s, pane)
+  local chat = M.selected(s, pane)
   if not chat then
     return s:message('Select the requesting chat in Agents first.')
   end
   if not s.online or s.resolving or s.busy or s.writing then
     return s:message('Wait for Compos to reconnect or finish the current action.')
   end
-  local gid, id, generation = chat.group, chat.id, s.generation
+  local gid, id, generation, tab = chat.group, chat.id, s.generation, s.tab
   local q = vim.deepcopy(chat.live_question)
   local function current()
-    local c = selected(s, pane)
-    return c
+    local c = M.selected(s, pane)
+    if
+      c
       and s.generation == generation
+      and s.tab == tab
       and s.online
       and not s.resolving
       and not s.busy
@@ -47,19 +53,21 @@ function M.review(s, pane)
       and c.id == id
       and c.group == gid
       and vim.deep_equal(c.live_question, q)
+    then
+      return true
+    end
+    s.live_review = nil
+    if s:active() and s.generation == generation then
+      s:message('The live question changed. Reopen it to review the current request.', true)
+    end
+    return false
   end
   local function send(answer)
     if s.live_review ~= q then
       return
     end
     s.live_review = nil
-    if not answer then
-      return
-    end
-    if not current() then
-      if s:active() and s.generation == generation then
-        s:message('The live question changed. Reopen it to review the current request.', true)
-      end
+    if not answer or not current() then
       return
     end
     s:write(function(cb)
@@ -91,7 +99,10 @@ function M.review(s, pane)
       return
     end
     picked = true
-    if choice == other and current() then
+    if choice == other then
+      if not current() then
+        return
+      end
       vim.ui.input({ prompt = prompt .. ' ' }, function(value)
         send(value and vim.trim(value) ~= '' and { text = value } or nil)
       end)

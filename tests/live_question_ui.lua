@@ -2,6 +2,12 @@
 local c, tasks, chats = require('compos'), require('compos.tasks'), require('compos.chats')
 local state, live = require('compos.state'), require('compos.live_questions')
 local api = vim.api
+local controller, layout = require('compos.controller'), require('compos.layout')
+local session, new = nil, controller.new
+controller.new = function(config)
+  session = new(config)
+  return session
+end
 local group = { id = 'grp:one', name = 'Lab', dir = '' }
 local chat = {
   id = 'chat:1',
@@ -92,12 +98,26 @@ end
 vim.o.columns, vim.o.lines = 172, 46
 c.setup({ question_notifications = false, refresh_ms = 60000, chat_ms = 60000 })
 c.open(group.name, 'Agents')
+controller.new = new
 assert(not picker and not input and #sent == 0)
 assert(
   detail():find('LIVE QUESTION')
     and detail():find('• Cancel', 1, true)
     and detail():find('• Two ✓', 1, true)
 )
+-- Before CursorMoved runs the previous chat can still own the detail pane.
+-- Pressing i on another row must compose against that row, never answer here.
+local target = assert(vim.iter(session.items.board):find(function(row)
+  return row.id == other.id
+end))
+api.nvim_win_set_cursor(session.wins.board, { target.line, 0 })
+assert(session.chat.id == chat.id)
+press('i')
+vim.cmd('stopinsert')
+assert(not picker and session.compose and session.compose.id == other.id)
+press('q')
+session:change_tab('Agents', { kind = 'chat', id = chat.id })
+assert(layout.focus(session, 'board'))
 press('<C-c>')
 assert(not picker and #sent == 0)
 press('i')
@@ -117,6 +137,18 @@ q.revision = string.rep('b', 64)
 c.refresh()
 picker.choose(2)
 assert(#sent == 0, 'Replacement inherited an old selection')
+input = nil
+press('i')
+q.revision = string.rep('c', 64)
+c.refresh()
+picker.choose(4)
+assert(not input and #sent == 0 and c.status().error:find('question changed'))
+assert(not session.live_review)
+
+-- Keep the raw data for submission but render each label on its own line.
+q.question, q.answers[2] = 'Which\noption?', 'Two\nlines\t✓'
+c.refresh()
+assert(detail():find('Which option?', 1, true) and detail():find('• Two lines ✓', 1, true))
 press('i')
 picker.choose(4)
 q.answers[2] = 'Changed while typing'
@@ -145,8 +177,32 @@ press('<CR>')
 assert(picker and #sent == 2)
 picker.choose(3)
 assert(#sent == 3 and sent[3].index == 2)
+
+-- Only the chat pane of Explore can answer a waiting agent. The item
+-- actions on its index and board still go through Explore's draft checks.
+require('compos.media').sync = function() end
+group.dir = assert(vim.uv.fs_realpath('examples/phuket'))
+chat.title = 'Explore'
+session:change_tab('Explore')
+assert(session.chat.id == chat.id and detail():find('LIVE QUESTION'))
+picker = nil
+for _, pane in ipairs({ 'rail', 'board' }) do
+  assert(layout.focus(session, pane))
+  press('i')
+  assert(not picker and not session.composing and session.error:find('pending request'), pane)
+end
+assert(layout.focus(session, 'detail'))
+press('i')
+assert(picker and not session.composing)
+picker.choose(2)
+assert(#sent == 4 and sent[4].index == 1)
+press('i')
+session.chat.group = 'grp:foreign'
+picker.choose(3)
+assert(#sent == 4, 'A foreign chat accepted a stale answer')
+c.refresh()
 press('i')
 c.close()
 picker.choose(3)
-assert(#sent == 3)
+assert(#sent == 4)
 print('Live question choices, typed replies, cancellation, stale picks and inbox routing passed')

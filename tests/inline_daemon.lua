@@ -275,6 +275,21 @@ answered(fresh, ask.answers[accepted[1]])
 reject('changed', live.respond, g.id, fresh.id, ask, { index = 1 })
 ok(inline.cancel, fresh)
 
+-- The exact label "cancelled" collides with Compos's transcript marker.
+-- Keep the choices and their positions intact, including similar labels.
+assert(eval('(begin (define-connector! ' .. str(stub) .. [[
+  '(backend "stub" script (((type question id 89 question "How did it end?"
+    answers ("cancelled" "Cancelled" "Cancel")) (type hang))))) #t)]]))
+local reserved = ok(start, 'Question with a reserved label')
+expect(reserved, 'blocked')
+local choices = assert(ok(chats.read, g.id, reserved.id).live_question)
+assert(vim.deep_equal(choices.answers, { 'cancelled', 'Cancelled', 'Cancel' }))
+reject('cancelled', live.respond, g.id, reserved.id, choices, { index = 1 })
+assert(ok(inline.poll, reserved).state == 'blocked')
+ok(live.respond, g.id, reserved.id, choices, { index = 2 })
+answered(reserved, 'Cancelled')
+ok(inline.cancel, reserved)
+
 -- A text-only question carries a string ID and no default answer.
 assert(eval('(begin (define-connector! ' .. str(stub) .. [[
   '(backend "stub" script (((type question id "other:1" question "Explain" answers ()) (type hang))))) #t)]]))
@@ -282,6 +297,8 @@ local typed = ok(start, 'Answer as text')
 expect(typed, 'blocked')
 local custom = assert(ok(chats.read, g.id, typed.id).live_question)
 assert(custom.id == 'other:1' and #custom.answers == 0)
+reject('cancelled', live.respond, g.id, typed.id, custom, { text = 'cancelled' })
+assert(ok(inline.poll, typed).state == 'blocked')
 local value = 'Typed ✓ ") (error "data")'
 ok(live.respond, g.id, typed.id, custom, { text = value })
 answered(typed, value)

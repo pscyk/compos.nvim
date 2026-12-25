@@ -60,6 +60,11 @@ function M.respond(gid, chat_id, q, answer, cb)
   then
     return cb('Invalid live question or answer. Refresh first.')
   end
+  -- Compos uses this exact string as the cancellation marker in the
+  -- transcript, even if a backend offered it as a label. Do not rewrite it.
+  if answer.text == 'cancelled' or q.answers[answer.index] == 'cancelled' then
+    return cb('Compos reserves "cancelled" for cancelled questions. Choose another answer or rephrase.')
+  end
   local value
   if type(answer.index) == 'number' and q.answers[answer.index] then
     value = '(nth ' .. rpc.num(answer.index - 1) .. " (plist-get current 'answers))"
