@@ -15,7 +15,7 @@ Add this file to your lazy.nvim plugin specs, for example as `lua/plugins/compos
 ```lua
 return {
   'pscyk/compos.nvim',
-  version = '^0.1.0',
+  version = '^0.2.0',
   opts = {},
 }
 ```
@@ -60,6 +60,18 @@ Use `:ComposFolder` to connect the current directory or `:Compos` to resume your
 5. Press **q** from the board to close it. Compos owns running tasks, chats and agents. Unsent drafts live only in this Neovim process.
 
 The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.
+
+## Visual workspaces
+
+![A Phuket itinerary beside four photos, map links, local notes and the workspace agent](docs/explore-phuket.png)
+
+*Replay of an isolated Neovim session using its captured text cells and Kitty image placements. The chat is scripted. [Photo credits](examples/phuket/README.md#photographs).*
+
+Press **gV** or run `:ComposExplore`. Pick an entry with **j/k** in the left index. The center shows a gallery, notes and links. The workspace chat stays on the right. Use **[f** and **]f** to switch photos and **gx** to open a map, Wikipedia article or linked note. In a narrow split **Backspace** brings back the index.
+
+Try `:ComposExplore Plan three days in Phuket with local photos, map pins and Wikipedia links`. Check the draft and press **Ctrl-S** to send. Your agent writes `Dashboard/explore.md` and saves images in the workspace. Press **i** on an entry to draft changes to that item. You can edit the Markdown yourself with **e**.
+
+[Open the editable sample](examples/phuket) · [Author a collection](docs/EXPLORE.md) · [Image requirements](docs/MEDIA.md)
 
 ## Ask from an editable file
 
@@ -222,6 +234,9 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | --- | --- |
 | `:Compos` or `:Compos Reading list` | Resume the dashboard or choose a named workspace |
 | `:ComposOverview [all\|workspace]` | Open the Overview dashboard or **ALL OPS** global command view |
+| `:ComposExplore [brief]` | Browse a visual collection or draft a request for the workspace agent |
+| `:[range]ComposInline [question]` | Ask about unsaved text in an editable buffer |
+| `:ComposReply [action]` | Continue the thread or act on an inline answer |
 | `:ComposDesign [workspace]` | Open or incrementally update the AI Dashboard Designer brief |
 | `:ComposFocus [rail\|inbox\|board\|detail\|pair\|off]` | Toggle pane maximization or split-focus zoom |
 | `:ComposInbox` | Inspect requests across workspaces |

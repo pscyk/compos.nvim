@@ -13,6 +13,12 @@ Read the [product and protocol spec](SPEC.md) for acceptance criteria. Use the [
 
 Read [the interaction guide](INLINE.md) and the [protocol notes](SPEC.md#editable-buffer-replies). The shared Vim operator is in `operator.lua`. Source tracking, display and daemon ownership are separate modules under `lua/compos/inline*`. Keep the two daemon tests on the temporary home created by `scripts/test-daemon.sh`. The workspace test starts in Files and returns through Agents. An explicit named destination must finish loading its chat list before the navigation callback runs.
 
+## Visual workspaces
+
+[Explore](EXPLORE.md) uses the existing rail, board and chat panes. Keep source parsing in `explore_source.lua` free of side effects, layout in `explore_view.lua`, and targeting and input checks in `explore.lua`. The gallery shares the original image adapter with reports and Markdown. The optional `col` and `width` fields place several photos on one row. Neovim byte columns differ from the virtual cell offsets used by the image backend.
+
+The public [Phuket sample](../examples/phuket) includes local CC0 photos. Use a copy when testing file edits. The workspace test runs on an isolated stub, checks the right chat and a changed-photo refusal, and returns from a real file edit. Recheck both wide and narrow layouts when changing entry selection.
+
 ## Optional dashboards
 
 [Research and meeting workspaces](WORKSPACES.md) share the normal board and detail lifecycle. Review [Calendar sources](CALENDAR.md), [Exa lookup](PEOPLE.md), [terminal media](MEDIA.md) and [Recall](RECALL.md) before changing the integrations. The test suite uses temporary files, synthetic calendar responses and mocked Exa transport. A local profile lookup or research draft must never send data merely because a dashboard was opened.
