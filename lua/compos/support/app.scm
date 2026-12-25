@@ -321,6 +321,14 @@
       (let ((layout (plist-get args 'layout)))
         (when (member layout '(halves columns)) (panes-frame-layout-set! layout)))
       (panes-frame-layout-set! 'free)
+      ;; A list joins group-here on first display. Give that group this
+      ;; frame's blank layout before the detail opens, or Compos seeds it
+      ;; from the desktop's saved windows. The override keeps the group's
+      ;; own layout record unchanged.
+      (let ((g (group-here)))
+        (when g
+          (set-frame-local! 'current-group g)
+          (panes-adopt!)))
       (nvim-app-launch! (plist-get args 'command)))
     ;; A registry entry is an independent app launch. A fresh redraw of the
     ;; previous list must not prevent switching apps. Row actions still

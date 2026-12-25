@@ -124,7 +124,9 @@ end
 vim.o.columns, vim.o.lines = 208, 49
 vim.cmd('runtime plugin/compos.lua')
 require('compos').setup({ timeout_ms = 32000, live = { graphics = false, preview_ms = 40, refresh_ms = 710 } })
-local guard = '(list (current-buffer) (active-window) (window-list) (package-installed) (package-lock))'
+local guard = [[(let ((g (group-here)))
+  (list (current-buffer) (active-window) (window-list) (package-installed) (package-lock)
+        (and g (group-layout g))))]]
 local before = read(guard)
 local function exercise()
   local prior = read([[(and (buffer-known? "*packages*") (list-current "*packages*")
@@ -134,6 +136,7 @@ local function exercise()
     return pane('*packages*') and pane('*packages:' .. (prior or 'agent') .. '*')
   end)
   local frame, packages = live.status().frame, pane('*packages*')
+  assert(#api.nvim_tabpage_list_wins(0) == 2, 'A saved workspace pane leaked into Packages')
   assert(packages == api.nvim_get_current_win() and has(packages, 'agent-connectors'))
   if prior and prior ~= 'agent' then
     locate(packages, '^%s*agent%s')
