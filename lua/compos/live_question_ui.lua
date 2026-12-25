@@ -83,10 +83,10 @@ function M.review(s, pane)
   local cancel, other = { label = 'Cancel' }, { label = 'Type an answer…' }
   local choices = { cancel }
   for i, label in ipairs(q.answers) do
-    choices[#choices + 1] = { index = i, label = vim.json.encode(label) }
+    choices[#choices + 1] = { index = i, label = vim.fn.strtrans(vim.json.encode(label)) }
   end
   choices[#choices + 1] = other
-  local prompt = text.clean(q.question)
+  local prompt = vim.fn.strtrans(text.clean(q.question))
   s.live_review = q
   local picked = false
   vim.ui.select(choices, {

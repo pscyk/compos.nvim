@@ -145,6 +145,14 @@ picker.choose(4)
 assert(not input and #sent == 0 and c.status().error:find('question changed'))
 assert(not session.live_review)
 
+-- DEL and C1 controls must not flow through a terminal picker literally.
+q.answers[2] = 'Two\127\194\155more'
+c.refresh()
+press('i')
+local printed = picker.opts.format_item(picker.options[3])
+assert(not printed:find('\127', 1, true) and not printed:find('\194\155', 1, true))
+picker.choose(1)
+assert(#sent == 0)
 -- Keep the raw data for submission but render each label on its own line.
 q.question, q.answers[2] = 'Which\noption?', 'Two\nlines\t✓'
 c.refresh()
