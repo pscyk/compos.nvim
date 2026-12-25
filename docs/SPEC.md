@@ -171,15 +171,15 @@ The transport lives in `apps/compos_rpc/lib/compos/rpc/server.ex`. Its eval runs
 
 ### Where the upstream GUI and this client meet
 
-The reference checkout is [svs/compos](https://github.com/svs/compos). The shipped desktop is a [Tauri shell](https://github.com/svs/compos/blob/e0911db5/desktop/src-tauri/src/main.rs) that points a WebView at the daemon. The actual [Phoenix LiveView](https://github.com/svs/compos/blob/e0911db5/apps/compos_ui/lib/compos/ui/editor_live.ex) attaches a browser frame, subscribes to frame events and handles key, intent, selection and geometry messages. [app.js](https://github.com/svs/compos/blob/e0911db5/apps/compos_ui/priv/static/app.js) translates browser interactions. [editor.css](https://github.com/svs/compos/blob/e0911db5/apps/compos_ui/priv/static/editor.css) draws the editor and app surfaces.
-
-Neovim owns its own windows, keyboard, scrolling and unsent drafts. It uses the [local JSON-RPC server](https://github.com/svs/compos/blob/v0.9.46/apps/compos_rpc/lib/compos/rpc/server.ex) to operate on explicit task and chat identities. Simulating the GUI's keystrokes on the RPC-selected desktop frame would move the user's cursor. Subscribing to that frame's HTML patches would couple the client's layout to the browser. Neither is appropriate for independent workspaces. The Neovim client polls native records and renders them with extmarks. The [optional live client](LIVE.md) uses a separate browser frame for rich app panels, terminals and user-defined Scheme commands. It leaves the native dashboard protocol independent.
+The [upstream desktop](https://github.com/svs/compos/tree/v0.9.47/desktop) and Neovim share the daemon's Scheme packages, buffers and commands. Neovim uses [local JSON-RPC](https://github.com/svs/compos/blob/v0.9.47/apps/compos_rpc/lib/compos/rpc/server.ex) to read workspace records for the dashboard. [Native apps](LIVE.md) use a private Compos frame with its own window layout.
 
 ### Live client contract
 
-The read-only catalog uses the configured local RPC socket. No package refresh runs while browsing metadata. Explicit live commands start an isolated Playwright context at the local editor URL and address only that frame. Newline-delimited messages carry input and viewport changes in one direction and bounded visual frames or accessible text in the other. A viewport generation invalidates stale clicks and renders on resize or hide. The helper sends one frame at a time, coalesces changes and waits for an acknowledgement. Hiding the tab releases image placements. Closing the tab closes the helper. The native Compos runtime owns command effects, dialogs, and the app's lifecycle.
+The catalog reads package metadata without contacting remote sources. Opening the package manager explicitly can trigger its normal fetch. App launches use an exact M-x command. The [Scheme bridge](../lua/compos/support/app.scm) validates the frame owner and the target buffer for app interactions.
 
-The example Scheme command is an integration fixture for third-party apps. Registered commands use M-x without an application-specific adapter. Confirm exact selection before invocation and never replay on timeout or reconnect. Test custom, built-in and unknown commands against a disposable daemon with its own home and port.
+Project the daemon's window rectangles onto Neovim splits. Map list byte offsets to selectable rows, preserve the source index across wrapping, and route button clicks by ID. Show app controls through the picker or explicit key dispatch. Keep Vim motions local. Render supported figures with the optional media backend and retain text labels.
+
+Generated views are read-only. Writable text uses `acwrite` and a version-checked edit. Preserve unsaved local changes on conflict and offer a diff before explicit reload. Never replay a write or command after a timeout. Test the [sample app](../examples/operations-preview/), package manager and registry in a disposable daemon.
 
 ### Editable-buffer replies
 

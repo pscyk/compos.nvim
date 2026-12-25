@@ -131,26 +131,23 @@ local function client()
 end
 
 function M.app(name)
-  return require('compos.live').open(client().config.live, name)
+  return require('compos.live').open(client().config, name)
 end
 
-function M.demo()
-  return require('compos.live').demo(client().config.live)
+function M.demo(which)
+  local cfg = client().config
+  if which == 'notes' then
+    return require('compos.live').open(cfg, 'nvim-field-notes', 'notes')
+  end
+  if which and which ~= '' then
+    return vim.notify('Use :ComposDemo or :ComposDemo notes', vim.log.levels.WARN)
+  end
+  return require('compos.live').open(cfg, 'operations-preview', 'operations')
 end
 
 function M.pick(kind, query)
   client()
   return require('compos.catalog').open(kind, M.app, query)
-end
-
-function M.install_live()
-  vim.notify('Installing Playwright for Compos apps…')
-  require('compos.live_runtime').install(client().config.live, function(err)
-    if err then
-      return vim.notify(err, vim.log.levels.ERROR)
-    end
-    vim.notify('Live apps ready. Use :ComposApps or :ComposPackages')
-  end)
 end
 
 function M.inline(question, spec)
@@ -358,6 +355,9 @@ function M.status()
 end
 
 function M.refresh()
+  if package.loaded['compos.live'] and require('compos.live').current() then
+    return require('compos.live').refresh()
+  end
   if session and session:active() then
     session:connect()
   else

@@ -15,7 +15,7 @@ Add this file to your lazy.nvim plugin specs, for example as `lua/plugins/compos
 ```lua
 return {
   'pscyk/compos.nvim',
-  version = '^0.3.0',
+  version = '^0.4.0',
   opts = {},
 }
 ```
@@ -65,13 +65,15 @@ The board adapts to terminal width. In a narrow terminal use **Enter** to show d
 
 ## Compos apps and packages
 
-Run `:ComposPick packages` for a read-only package search in Neovim. Use `:ComposPick apps` to find an installed app or `:ComposPick commands` for the command catalog.
+Use `:Compos` for the workspace dashboard and `:ComposApps` to browse Scheme apps. Each app pane is a Neovim split. Run `:ComposApp events` to inspect incoming events, `:ComposPick packages` for a read-only local package search or `:ComposPackages` to open the package manager. The manager can fetch updates.
 
-For the full Compos frontend, install Node.js 20+ and npm, then run `:ComposLiveInstall` once. Open `:ComposPackages` to manage packages, `:ComposApps` for the app registry or `:ComposApp events` to inspect incoming events. Commands run in a private browser frame shown in a Neovim tab. The native manager can fetch updates. The green **NAV** badge means `hjkl` send arrows. Press `i` for amber **APP KEYS**, `Esc` to return to navigation and `q` to close the tab.
+![Sample incident list, request diagram and hourly chart in three Neovim splits](docs/native-operations.png)
 
-![A custom three-pane Compos app with a live issue list, request diagram and hourly chart](docs/live-operations.png)
+**Try `:ComposDemo`** with four synthetic incidents. Press `]r` to move to the next record. Use `Ctrl-W l` to focus the middle split, `]a` to select a button and **Enter** to activate it. Press `g.` for app actions. Vim keeps its usual motions, search and macro keys.
 
-**Try `:ComposDemo`.** This registers an example Scheme app with synthetic data in the running daemon. Press `j` to select an incident, `o` to view its runbook and `r` to toggle resolution. The image shows the app frame delivered to image.nvim. Unsupported terminals get a text view. See [live app setup, configuration and limitations](docs/LIVE.md).
+**Try `:ComposDemo notes`** to see a local photo and two links alongside a writable [field note](examples/field-notes/). In the note, use `gg0ciwAzure<Esc>`, undo with `u` and write with `:w`.
+
+Generated views are read-only. In writable buffers, edit normally and use `:w` to save through Compos. Close a split with `:q`, restore the app panes with `:ComposRefresh` or leave the app with `:ComposLiveClose`. See [app keys, custom Scheme and rendering limits](docs/LIVE.md).
 
 ## Visual workspaces
 
@@ -257,12 +259,14 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | `:Compos` or `:Compos Reading list` | Resume the dashboard or choose a named workspace |
 | `:ComposOverview [all\|workspace]` | Open the Overview dashboard or **ALL OPS** global command view |
 | `:ComposPick [apps\|packages\|commands] [filter]` | Search the daemon's catalog |
-| `:ComposLiveInstall` | Install the optional live client dependency |
-| `:ComposApp [command]` | Open the live Compos frame or run an exact M-x command |
-| `:ComposApps` or `:ComposPackages` | Browse live apps or manage packages |
-| `:ComposDemo` | Open the local Scheme example |
-| `:ComposOpenLink` | Inspect an external link from an app |
-| `:ComposLiveClose` | Close the live frame |
+| `:ComposApp [command]` | Return to the app tab or run an exact M-x command |
+| `:ComposApps` or `:ComposPackages` | Browse the app registry or manage packages |
+| `:ComposDemo [notes]` | Open the incident dashboard or a photo beside an editable note |
+| `:ComposAction` or `:ComposKey {key}` | Choose a pane action or explicitly send an app key |
+| `:ComposPrompt` | Answer a pending app prompt |
+| `:ComposAppDiff` | Compare the editable buffer with its daemon copy |
+| `:ComposAppReload[!]` | Reload the current app buffer. Adding `!` discards local edits |
+| `:ComposLiveClose` | Close the app and release its frame |
 | `:ComposExplore [brief]` | Browse a visual collection or draft a request for the workspace agent |
 | `:[range]ComposInline [question]` | Ask about unsaved text in an editable buffer |
 | `:ComposReply [action]` | Continue the thread or act on an inline answer |
@@ -280,7 +284,7 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | `:ComposFolder [directory]` | Reuse the group for a folder or prompt for a name |
 | `:ComposView summary\|info\|log` | Set the active transcript view |
 | `:ComposModel [model\|preset]` | Switch model, reasoning effort, backend or saved preset for the active chat (`M`) |
-| `:ComposRefresh` | Fetch the current workspace and records |
+| `:ComposRefresh` | Refresh the active dashboard or restore the app panes |
 | `:ComposClose` | Close just this dashboard |
 | `:checkhealth compos` | Verify daemon capabilities and optional skill discovery |
 

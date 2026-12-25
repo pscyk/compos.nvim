@@ -22,7 +22,8 @@ local M = {}
 ---@class ComposLiveOptions
 ---@field graphics? boolean Use image.nvim on graphics terminals.
 ---@field layout? 'halves'|'columns'|'keep' Initial layout for a new, ungrouped frame.
----@field executable? string Absolute path to a local Chromium executable.
+---@field refresh_ms? integer Interval between visible app snapshots.
+---@field preview_ms? integer Wait after a cursor movement before asking for a row preview.
 
 ---@class ComposOptions
 ---@field socket? string Local Compos socket path.
@@ -46,7 +47,7 @@ local M = {}
 local defaults = {
   workspace_tabs = true,
   workspace_events = false,
-  live = { graphics = true, layout = 'halves' },
+  live = { graphics = true, layout = 'halves', refresh_ms = 1500, preview_ms = 110 },
   refresh_ms = 4500,
   chat_ms = 1000,
   timeout_ms = 15000,
@@ -105,11 +106,7 @@ function M.resolve(opts)
   options('markdown', markdown, defaults.markdown, { keys = true })
   options('inline', opts.inline or {}, defaults.inline, { keys = true })
   local live = opts.live or {}
-  options('live', live, defaults.live, { executable = true })
-  if live.executable ~= nil then
-    nonempty('live.executable', live.executable)
-    assert(vim.startswith(live.executable, '/'), 'live.executable must be an absolute path')
-  end
+  options('live', live, defaults.live)
   assert(
     vim.tbl_contains({ 'keep', 'halves', 'columns' }, live.layout or defaults.live.layout),
     'live.layout must be keep, halves or columns'
@@ -142,6 +139,8 @@ function M.resolve(opts)
   assert(cfg.calendar.days <= 90, 'calendar.days must be between 1 and 90')
   cfg.refresh_ms = math.max(1000, cfg.refresh_ms)
   cfg.chat_ms = math.max(300, cfg.chat_ms)
+  cfg.live.refresh_ms = math.max(400, cfg.live.refresh_ms)
+  cfg.live.preview_ms = math.max(30, cfg.live.preview_ms)
   return cfg
 end
 
