@@ -1177,7 +1177,8 @@ function C:save_draft()
 end
 
 function C:hide_compose()
-  local origin = self.compose and self.compose.markdown and self.compose.markdown.pane
+  local context = self.compose and (self.compose.markdown or self.compose.explore)
+  local origin = context and context.pane
   self:save_draft()
   self.composing = false
   self.compose = nil

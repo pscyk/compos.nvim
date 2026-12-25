@@ -84,7 +84,7 @@ end
 -- references. Escape the inner brackets before indexing the destination.
 local function label_brackets(label)
   local body = label:sub(2, -2)
-  if not body:find('[', 1, true) or body:find('\\', 1, true) then
+  if not body:find('[', 1, true) or body:find('\\', 1, true) or body:find('![', 1, true) then
     return label .. '('
   end
   return '[' .. body:gsub('([%[%]])', '\\%1') .. ']('
@@ -136,7 +136,7 @@ local function links(item, line, hits)
       -- Remote image syntax becomes a normal link. Never fetch it.
       web(item, title, link.url)
     elseif link.path then
-      local raw_path = raw:match('^!?%b[]%(%s*<?(.-)>?%)$')
+      local raw_path = hit.destination
       if raw_path and relative(vim.uri_decode(raw_path)) then
         local anchor = raw_path:match('#([^#%s]+)$')
         anchor = anchor and vim.uri_decode(anchor)
@@ -215,7 +215,7 @@ local function parse(group, src, body)
   if #body > M.max_bytes then
     return nil, 'Expanded labels exceed the 32 KiB limit.'
   end
-  local ok, rows = pcall(markdown.index, src.root, src.path, body)
+  local ok, rows = pcall(markdown.index, src.root, src.path, body, { gallery = true })
   if not ok then
     return nil, 'Could not parse the Explore Markdown.'
   end

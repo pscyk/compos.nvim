@@ -688,6 +688,7 @@ local function compose(s, kind, topic)
     if not draft then
       return s:message(problem, true)
     end
+    draft.pane = vim.b.compos_pane
     topic = draft
     id, title, initial = draft.id, draft.title, draft.initial
     key = key .. '/' .. vim.fn.sha256(initial)
@@ -2578,7 +2579,7 @@ function M.maps(s, b, pane)
     stop(s)
   end, 'interrupt agent')
   map('i', function()
-    if explore.surface(s, pane) then
+    if s.tab == 'Explore' and not (pane == 'detail' and questions.current(s)) then
       return compose(s, 'explore', {})
     end
     local doc = md.active(s, pane)

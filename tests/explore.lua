@@ -77,12 +77,38 @@ assert(not explore.activate(s, 'board'))
 s:switch(nil, 'Explore')
 assert(c.status().tab == 'Projects')
 c.close()
+-- Creating a scratch plan leaves the filesystem alone until :write.
+local tmp = assert(vim.uv.fs_realpath(assert(vim.uv.fs_mkdtemp(vim.fn.tempname() .. '.XXXXXXXX'))))
+local temporary = { id = 'grp:empty', name = 'Empty', dir = tmp }
+available = { temporary }
+vim.cmd.ComposExplore()
+local path = tmp .. '/Dashboard/explore.md'
+explore.edit(s)
+assert(api.nvim_buf_get_name(0) == path)
+vim.cmd('quit!')
+assert(not vim.uv.fs_stat(tmp .. '/Dashboard'))
+explore.edit(s)
+vim.cmd('silent write')
+assert(vim.uv.fs_stat(path) and vim.fn.readfile(path)[1] == '# Empty')
+vim.cmd('quit')
+c.close()
+vim.fn.delete(tmp, 'rf')
 available = { group }
 vim.cmd.ComposExplore()
 assert(s.tab == 'Explore' and s.explore and s.group.id == group.id)
 assert(s.wins.rail == api.nvim_get_current_win() and layout.valid(s, 'detail'))
 assert(#s.explore.doc.items >= 4 and not s.chat)
 assert(board():find('Google Maps', 1, true) and board():find('Wikipedia', 1, true) and #opened == 0)
+-- All three surfaces keep the selected item and restore the user's focus.
+for _, surface in ipairs({ 'rail', 'board', 'detail' }) do
+  assert(layout.focus(s, surface))
+  keys('i')
+  assert(s.compose and s.compose.explore and s.compose.explore.scope:find('Longtails', 1, true), surface)
+  assert(s.compose.id == nil, 'Do not use another task for a collection request')
+  keys('q')
+  assert(api.nvim_get_current_win() == s.wins[surface], 'Lost focus on ' .. surface)
+end
+layout.focus(s, 'rail')
 keys('j')
 assert(s.explore.index == 2 and board():find('Old Town', 1, true))
 keys('k<CR>')

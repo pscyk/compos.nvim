@@ -77,11 +77,15 @@ local function blocks(root, source, lines)
   return rows
 end
 
-local function target(node, source, group, dir)
-  -- An image wrapped in a link is one target, the surrounding link.
+local function target(node, source, group, dir, gallery)
+  -- Files treats a linked image as one link. Explore also needs the
+  -- enclosed image as a separate entry in its gallery.
   local parent = node:parent()
   while parent and parent:type() ~= 'inline' do
-    if parent:type() == 'inline_link' or parent:type() == 'image' then
+    if
+      (parent:type() == 'inline_link' and not (gallery and node:type() == 'image'))
+      or parent:type() == 'image'
+    then
       return
     end
     parent = parent:parent()
@@ -119,12 +123,13 @@ local function target(node, source, group, dir)
         path = path,
         line = tonumber(destination:match('#L([1-9]%d*)$') or ''),
         is_image = image,
-      }
+      },
+        destination
     end
   end
 end
 
-function M.index(group, path, body)
+function M.index(group, path, body, opts)
   if type(body) ~= 'string' or type(path) ~= 'string' or #body > 32768 + 32 then
     return {}
   end
@@ -154,7 +159,7 @@ function M.index(group, path, body)
       return
     end
     for _, node in query:iter_captures(tree:root(), source) do
-      local link = target(node, source, group, dir)
+      local link, destination = target(node, source, group, dir, opts and opts.gallery)
       if link then
         local start, col, finish, stop = node:range()
         for i = start, finish do
@@ -166,7 +171,12 @@ function M.index(group, path, body)
             end
             local first = i == start and col or 0
             local last = i == finish and stop or #lines[i + 1]
-            row.hits[#row.hits + 1] = { first = first, last = last, link = link }
+            row.hits[#row.hits + 1] = {
+              first = first,
+              last = last,
+              link = link,
+              destination = opts and opts.gallery and destination or nil,
+            }
             if node:type() == 'image' and row.kind == 'text' and first == 0 and last == #lines[i + 1] then
               row.kind = 'image'
             end

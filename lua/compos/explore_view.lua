@@ -179,8 +179,14 @@ local function links(f, item)
     local label = clean(link.title, link.path and vim.fs.basename(link.path) or target)
     local entry = action(item, 'link', i, label)
     entry.url, entry.path, entry.anchor = link.url, link.path, link.anchor
-    local tail = f.width >= 36 and text.width(label .. target) + 4 <= f.width and { target, 'Muted' }
-    f:pair({ label, 'Link' }, tail, entry, false, { link.url and '↗ ' or '› ', 'Cyan' })
+    local lead = link.url and '↗ ' or '› '
+    -- Reserve the real host before fitting an untrusted link label.
+    if link.url and text.width(target .. lead) + 5 > f.width then
+      f:line({ { target, 'Link' } }, entry)
+    else
+      local tail = (link.url or f.width >= 36) and { target, 'Muted' }
+      f:pair({ label, 'Link' }, tail, entry, false, { lead, 'Cyan' })
+    end
   end
 end
 

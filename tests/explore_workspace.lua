@@ -196,9 +196,23 @@ ready(function(s)
     and content('detail'):find('Take the shaded path.', 1, true)
 end)
 selection(2, 2, 'Stores')
+-- A streamed chunk can precede turn completion. Verify the settled chat
+-- and the exact selected ID before testing connector identity.
+local chosen = assert(compos.status().active_chat_id)
+local reply
+for _ = 1, 100 do
+  reply = call(chats.read, group.id, chosen)
+  if reply.turns == 1 and reply.state ~= 'working' then
+    break
+  end
+  vim.wait(20)
+end
+assert(reply.id == chosen and reply.turns == 1 and reply.state ~= 'working', vim.inspect(reply))
 local sent = call(chats.list, group.id)
-assert(#sent == 1 and sent[1].connector == stub, vim.inspect({ expected = stub, actual = sent }))
-local reply = call(chats.read, group.id, sent[1].id)
+assert(
+  #sent == 1 and sent[1].id == chosen and sent[1].connector == stub and reply.connector == stub,
+  vim.inspect({ expected = stub, actual = sent, selected = chosen })
+)
 assert(
   reply.turns == 1
     and reply.text:find(question, 1, true)

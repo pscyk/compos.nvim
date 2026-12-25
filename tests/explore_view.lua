@@ -152,6 +152,19 @@ media.available = function()
 end
 local offline, why = render('detail', 78, 36)
 assert(not offline.figure and why:find('Install ImageMagick', 1, true) and why:find('Wikipedia', 1, true))
+local original = item.links[1]
+item.links[1] = {
+  title = 'https://en.wikipedia.org/wiki/MisleadingDestination',
+  url = 'https://other.example/real-destination',
+}
+for _, width in ipairs({ 22, 45, 78 }) do
+  local actual = render('detail', width, 36)
+  local row = vim.iter(actual.entries):find(function(e)
+    return e.url == item.links[1].url
+  end)
+  assert(row and actual.lines[row.line]:find('other.example', 1, true), 'Visible host at width ' .. width)
+end
+item.links[1] = original
 media.available = available
 s.explore = {}
 for _, mode in ipairs({ 'list', 'detail' }) do

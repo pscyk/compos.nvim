@@ -93,6 +93,14 @@ eq(nested.body, '')
 local prose = parse('## Lookout\nSee [Notes [v2]](https://example.org/guide) for details.').items[1]
 eq(prose.links[1].title, 'Notes [v2]')
 eq(prose.body, 'See Notes [v2] for details.')
+local titled = parse([=[## Museum
+[Budget](../Town.md#day-2 "Cost $20")
+[![Exterior](photos/town.jpg)](https://example.org/a)
+]=]).items[1]
+eq(titled.images, { { path = dir .. '/photos/town.jpg', title = 'Exterior' } })
+eq(titled.links[1].anchor, 'day-2')
+eq(titled.links[2].url, 'https://example.org/a')
+eq(titled.links[2].title, 'Exterior')
 local doc = assert(source.load(group))
 eq(doc, parse(body))
 eq(
