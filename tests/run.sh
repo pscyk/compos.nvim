@@ -91,7 +91,7 @@ if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
     run_editor tests/live_daemon.lua
     run_editor tests/app_edit_daemon.lua
     run_editor tests/app_controls_daemon.lua
-    run tests/app_lifetime_daemon.lua
+    run_editor tests/app_lifetime_daemon.lua
   fi
 else
   echo 'Integration tests skipped. Set COMPOS_NVIM_SOCKET to a disposable daemon in a temporary directory.'
