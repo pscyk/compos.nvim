@@ -2582,12 +2582,25 @@ function M.maps(s, b, pane)
     stop(s)
   end, 'interrupt agent')
   map('i', function()
-    if s.tab == 'Explore' and not (pane == 'detail' and questions.current(s)) then
+    if explore.surface(s, pane) then
       return compose(s, 'explore', {})
     end
     local doc = md.active(s, pane)
     if doc then
       return md_actions.run(s, doc, 'ask')
+    end
+    -- A queued key can arrive before CursorMoved updates the selected agent.
+    if pane == 'board' and s.tab == 'Agents' then
+      M.on_cursor(s, pane)
+    end
+    if s.chat and s.chat.live_question then
+      local live = require('compos.live_question_ui')
+      if live.selected(s, pane) then
+        return live.review(s, pane)
+      end
+    end
+    if s.tab == 'Explore' and not questions.current(s) then
+      return compose(s, 'explore', {})
     end
     compose(s, 'ask')
   end, 'ask or reply')

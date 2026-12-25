@@ -55,6 +55,15 @@ Pass only the fields you want to change. A lazy.nvim spec can look like >lua
 Define mapleader before initializing lazy.nvim. Close the Compos tab before
 calling setup again. Each setup starts with an independent set of defaults.
 
+Live questions and permissions                              *compos-questions*
+
+Use :ComposInbox and press Enter on a live request or press i on the
+requesting agent. The LIVE QUESTION picker offers the original choices and
+a custom answer. Picking an answer sends it. Cancel leaves it pending.
+For a filed task question use i and CTRL-S to review your draft. A tool
+permission uses its own CTRL-C popup. CTRL-Y allows once, CTRL-N denies it,
+and Esc leaves the decision pending. A stale request cannot be answered.
+
 Workspace and connection fields ~
 
     socket                Local socket. Defaults to COMPOS_NVIM_SOCKET,

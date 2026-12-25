@@ -845,6 +845,7 @@ function C:read_chat()
       self.chat.cursor, self.chat.truncated, self.chat.original_id = nil, nil, nil
       self.chat.parts = nil
       self.chat.permission = nil
+      self.chat.live_question = nil
       self.chat.text = nil
       self.chat.read_error = 'Unable to read the current chat. ' .. err
     else
@@ -1295,6 +1296,7 @@ function C:detach()
   documents.clear(self)
   dashboard.leave(self)
   self.reviewing_answer = nil
+  self.live_review = nil
   self.opened_tools = nil
   self.generation = self.generation + 1
   if self.permission_card then

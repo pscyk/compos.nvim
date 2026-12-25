@@ -200,7 +200,23 @@ assert(
 assert(second.title == first.title and second.revision ~= first.revision)
 reject('expired', g, id, first, 'allow_once')
 assert(card().revision == second.revision and not denied())
-ok(permissions.respond, g, id, second, 'reject_once')
+-- Two clients can open the same permission. Only one may acknowledge it.
+local sent, stale = 0, 0
+for _ = 1, 2 do
+  permissions.respond(g, id, second, 'reject_once', function(err, result)
+    if err then
+      assert(err:find('expired', 1, true), err)
+      stale = stale + 1
+    else
+      assert(result.delivery == 'sent' and result.decision == 'reject_once')
+      sent = sent + 1
+    end
+  end)
+end
+assert(vim.wait(9000, function()
+  return sent + stale == 2
+end, 5))
+assert(sent == 1 and stale == 1, 'Duplicate permission acknowledgements')
 assert(wait_for('deny once', denied) == 'deny')
 local expired = ask('expired', 900)
 local deadline = wait_for('short-lived permission', card)

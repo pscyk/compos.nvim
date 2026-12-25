@@ -30,7 +30,7 @@ local function request(expr, cb, group)
   -- Each socket has a separate execution lane. Serialise mutations for
   -- this group so simultaneous requests cannot claim the same next turn.
   if group then
-    expr = '(with-scheme-lock ' .. str('compos.nvim/inline/' .. group) .. ' (lambda () ' .. expr .. '))'
+    expr = rpc.agent_lock(group, expr)
   end
   expr = expr:gsub('\n[ \t]*', ' ')
   return rpc.request(expr, function(err, reply)

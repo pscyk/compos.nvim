@@ -36,6 +36,13 @@ function M.num(n)
   return ('%.0f'):format(n)
 end
 
+-- Each socket runs on a separate daemon lane. Serialize a card's check
+-- and response with competing answers and inline cancellation, retaining
+-- the existing per-group key for clients that still use the inline path.
+function M.agent_lock(group, expr)
+  return '(with-scheme-lock ' .. M.str('compos.nvim/inline/' .. group) .. ' (lambda () ' .. expr .. '))'
+end
+
 local function decode(line, id, method)
   local r = vim.json.decode(line)
   if r.error then

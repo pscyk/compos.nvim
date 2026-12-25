@@ -57,6 +57,9 @@ local rows = links
             'permission (and (eq? runtime 'needs_attention) (]]
   .. require('compos.permissions').snapshot
   .. [[ b))
+            'live_question (and (eq? runtime 'needs_attention) (]]
+  .. require('compos.live_questions').snapshot
+  .. [[ b))
             'can_resume (and (memq runtime '(idle api))
                              (not (buffer-local-value 'chat-turn-active b))
                              (equal? s (chat-runtime-slug b)))
