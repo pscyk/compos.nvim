@@ -165,9 +165,13 @@ claim('chat-id')
 assert(query("(null? (chat-list (list 'groups (list g))))"))
 local resumed = ok(chats.resume, gid, row)
 assert(resumed.id == original and not resumed.reused)
-reject('Archive moved', chats.read, gid, archive)
 local b = '(chat-buffer ' .. str(original) .. ')'
-assert(query('(not (agent-info ' .. str(slug) .. '))'))
+-- A delayed .chat rename must not race the first reply. The final name,
+-- durable ID and runtime lookup must agree as soon as resume returns.
+assert(query('(let* ((b ' .. b .. [[) (s (agent-slug-of b)))
+  (and (equal? b (buffer-local-value 'chat-title b))
+       (equal? b (agent-buf s)) (not (agent-info s))))]]))
+reject('Archive moved', chats.read, gid, archive)
 query(
   '(with-current-buffer ' .. b .. [[ (lambda () (chat-replace-input! (current-buffer) "desktop-secret"))) #t]]
 )
@@ -225,5 +229,32 @@ assert(#blocks.parts == 425 and not blocks.cursor)
 for i = 2, #blocks.parts do
   assert(blocks.parts[i][3] == blocks.parts[i - 1][3] + 1)
 end
+-- Retitling is optional in Compos. A refusal must still promote the
+-- original verified chat, and no active runtime may be started.
+local quiet_leaf = 'quiet-' .. stub .. '.chat'
+local quiet_slug = 'chat-1750000001-' .. gid:match(':(%d+)$')
+write(quiet_leaf, quiet_slug, '### You\nKeep this title')
+query('(set! *chat-log-files-newest* #f) #t')
+local quiet = ok(chats.read, gid, 'archive:' .. quiet_leaf)
+local original_request = rpc.request
+rpc.request = function(expr, cb, opts)
+  return original_request(
+    [[(with-stub 'chat-title (lambda (b title) #f) (lambda () ]] .. expr .. '))',
+    cb,
+    opts
+  )
+end
+local retained = ok(chats.resume, gid, quiet)
+rpc.request = original_request
+assert(retained.id == quiet.original_id and not retained.reused)
+assert(
+  query(
+    '(let ((b (chat-buffer '
+      .. str(retained.id)
+      .. '))) (and b (not (buffer-context-only? b)) (equal? (buffer-group b) g) (not (agent-info '
+      .. str(quiet_slug)
+      .. '))))'
+  )
+)
 assert(vim.deep_equal(before, eval(frame)))
 print('archive paging and quiet resume passed')

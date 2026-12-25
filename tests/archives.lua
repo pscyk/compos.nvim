@@ -130,8 +130,9 @@ assert(restore_count == 0)
 session.drafts['private'] = 'unsent'
 reopened = true
 local reads_before_reopen = read_count
-session:refresh(false)
 compos.refresh()
+selected(last.id)
+session:refresh(false)
 selected(last.id)
 vim.cmd('ComposLatest')
 assert(session.chat.original_id == live.id and session.chat.reopened and not session.chat.read_error)

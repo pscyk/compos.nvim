@@ -69,6 +69,8 @@ end
 -- Serialize concurrent restores, and look across *all* workspaces, including
 -- sleeping buffers. A reset can keep the chat ID but start a different log.
 -- Never claim that conversation, a foreign slug, or a reused buffer name.
+-- Like native chat-restore, apply the saved title before returning. Otherwise
+-- chat-file-retitle-later! can rename the buffer during the first agent revive.
 function M.resume(id, original)
   return [[(with-scheme-lock 'compos-nvim-resume (lambda () (let* (]]
     .. resolve(id, '(chat-log-files-in (string-append (group-home-dir g) "/chats"))')
@@ -87,6 +89,10 @@ function M.resume(id, original)
              (equal? log (buffer-local-value 'chat-log-id b))
              (or (not saved) (equal? slug saved))
              (or (not runtime) (equal? b (plist-get runtime 'buffer)))))))
+    (restored (lambda (b)
+      (unless (and b (verified? b) (equal? (owners) (list b)))
+        (error "Could not verify the restored chat. Check Compos."))
+      b))
     (matches (owners)))
     (unless (equal? original expected)
       (error "Archive identity changed. Reopen the archive first."))
@@ -96,10 +102,12 @@ function M.resume(id, original)
         (begin
           (unless (and (not (agent-info slug)) (not (buffer-known? p)) (member p (closed)))
             (error "Archive already in use. Refresh the chat list."))
-          (let ((b (visit-quietly p g)))
-            (unless (and b (verified? b) (equal? (owners) (list b)))
-              (error "Could not verify the restored chat. Check Compos."))
-            (buffer-promote! b))))
+          (let* ((b (restored (visit-quietly p g)))
+                 (title (buffer-local-value 'chat-title b)))
+            (buffer-promote!
+              (if (and (string? title) (not (equal? (string-trim title) "")))
+                  (restored (or (chat-title b title) b))
+                  b)))))
     (list 'id expected 'group g 'reused (pair? matches)))))]]
 end
 
