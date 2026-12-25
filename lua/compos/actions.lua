@@ -1821,6 +1821,27 @@ function M.pick_model(s, query)
       end
 
       local items = {}
+      for _, p in ipairs(presets) do
+        local meta = {}
+        if p.connector and p.connector ~= '' then
+          meta[#meta + 1] = p.connector
+        end
+        if p.model and p.model ~= '' then
+          meta[#meta + 1] = p.model
+        end
+        if p.effort and p.effort ~= '' and p.effort ~= 'default' then
+          meta[#meta + 1] = p.effort
+        end
+        items[#items + 1] = {
+          kind = 'preset',
+          preset = p.name,
+          label = '★ Preset: '
+            .. p.name
+            .. (p.name == cur_preset and ' (active)' or '')
+            .. (#meta > 0 and ('  ·  ' .. table.concat(meta, ' · ')) or ''),
+        }
+      end
+
       for _, m in ipairs(all_models) do
         items[#items + 1] = m
       end
@@ -1855,27 +1876,6 @@ function M.pick_model(s, query)
             .. (
               info.default_effort and info.default_effort ~= '' and (' (' .. info.default_effort .. ')') or ''
             ),
-        }
-      end
-
-      for _, p in ipairs(presets) do
-        local meta = {}
-        if p.connector and p.connector ~= '' then
-          meta[#meta + 1] = p.connector
-        end
-        if p.model and p.model ~= '' then
-          meta[#meta + 1] = p.model
-        end
-        if p.effort and p.effort ~= '' and p.effort ~= 'default' then
-          meta[#meta + 1] = p.effort
-        end
-        items[#items + 1] = {
-          kind = 'preset',
-          preset = p.name,
-          label = '★ Preset: '
-            .. p.name
-            .. (p.name == cur_preset and ' (active)' or '')
-            .. (#meta > 0 and ('  ·  ' .. table.concat(meta, ' · ')) or ''),
         }
       end
 
