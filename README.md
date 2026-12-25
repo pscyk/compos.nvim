@@ -59,7 +59,9 @@ Use `:ComposFolder` to connect the current directory or `:Compos` to resume your
 4. In **Files**, press **Enter** to browse or edit. Save with **:w** and use **:q** to return to the board. Press **g** then **Tab** to switch back while keeping the file open. **r** renames a file, **d** asks before deleting it and **R** refreshes the list. **E** opens Snacks Explorer.
 5. Press **q** from the board to close it. Compos owns running tasks, chats and agents. Unsent drafts live only in this Neovim process.
 
-The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.
+The strip above the board shows nearby workspaces. Click a name or press **[w** / **]w** to switch. **gw** or the **more** count opens the full list. Your view, selected row, focused pane and zoom follow each workspace. **[t** / **]t** still change views inside it.
+
+The board adapts to terminal width. In a narrow terminal use **Enter** to show details and **o** to open another folder. Set `workspace_tabs = false` to hide the strip and keep the shortcuts.
 
 ## Visual workspaces
 

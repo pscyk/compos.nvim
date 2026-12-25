@@ -28,6 +28,8 @@ for _, bad in ipairs({
   { task = 'gK' },
   { redo = '<C-m>' },
   { apply = 'gb' },
+  { apply = '[w' },
+  { peek = ']w' },
   { task = 'g' },
   { ask = 'iw' },
   { ask = 'a' },

@@ -44,14 +44,47 @@ function M.remember(s)
   if not s.group then
     return
   end
-  local sel = s.selected
+  local sel = s.restore or s.selected
   s.memory.last = s.group.id
   local keep = sel
     and (sel.kind == 'task' or sel.kind == 'chat' or sel.kind == 'group' or sel.kind == 'explore_item')
   s.memory.groups[s.group.id] = {
-    tab = s.tab,
+    tab = s.restore_tab or s.tab,
     selected = keep and { kind = sel.kind, id = sel.id } or nil,
   }
+end
+
+-- Filters, filenames and pane choices stay in this dashboard session only.
+-- Preserve a pending restoration when stepping past a still-loading group.
+function M.switch(s, target, requested)
+  M.remember(s)
+  s.workspace_views = s.workspace_views or {}
+  if s.group and not s.workspace_layout then
+    local win = s.page and vim.api.nvim_tabpage_is_valid(s.page) and vim.api.nvim_tabpage_get_win(s.page)
+    local item = s.tab == 'Explore' and require('compos.explore').item(s)
+    local photo = item and item.images[s.explore.photo]
+    s.workspace_views[s.group.id] = {
+      tab = s.restore_tab or s.tab,
+      selected = s.restore or s.selected,
+      pane = win and vim.b[vim.api.nvim_win_get_buf(win)].compos_pane or nil,
+      zoom = s.zoom,
+      show_detail = s.show_detail,
+      filter = s.filter,
+      expanded = s.expanded,
+      show_hidden = s.show_hidden,
+      chat_pinned = s.chat_pinned,
+      active_chat_id = s.active_chat_id,
+      listing = s.explore and s.explore.listing,
+      photo = photo and photo.path,
+      anchor = s.workspace_anchor or (s.md_doc and require('compos.md_context').anchor(s, s.md_doc.pane)),
+    }
+  end
+  if not target or requested then
+    return {}
+  end
+  local disk = s.memory.groups[target.id]
+  return s.workspace_views[target.id]
+    or (type(disk) == 'table' and { tab = disk.tab, selected = disk.selected } or {})
 end
 
 local open = { todo = true, inbox = true, doing = true, waiting = true, blocked = true, review = true }

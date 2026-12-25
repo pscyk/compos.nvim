@@ -1,7 +1,7 @@
 local config = require('compos.config')
 local api = vim.api
 local defaults = config.resolve()
-assert(defaults.default_workspace == nil)
+assert(defaults.default_workspace == nil and defaults.workspace_tabs)
 assert(defaults.jobs_workspace == 'Job Applications' and defaults.refresh_ms == 4500)
 assert(defaults.inbox and defaults.question_notifications and defaults.markdown.inline_images)
 
@@ -51,6 +51,7 @@ for _, bad in ipairs({
   { { socket = '' }, 'socket' },
   { { default_workspace = '  ' }, 'default_workspace' },
   { { inbox = 'yes' }, 'inbox' },
+  { { workspace_tabs = 'on' }, 'workspace_tabs' },
   { { timeout_ms = 0 }, 'timeout_ms' },
   { { chat_ms = 5.5 }, 'chat_ms' },
   { { refresh_ms = 1 / 0 }, 'refresh_ms' },

@@ -48,6 +48,26 @@ function M.fit(s, limit)
   return prefix(s, limit - 1) .. marker
 end
 
+-- Both the workspace strip and the view row keep a contiguous range
+-- around the current item, reserving cells for their own overflow controls.
+function M.visible_tabs(widths, selected, width, extent)
+  local first, last, used = selected, selected, widths[selected]
+  while true do
+    local left = first > 1 and used + widths[first - 1] + extent(first - 1, last) <= width
+    local right = last < #widths and used + widths[last + 1] + extent(first, last + 1) <= width
+    if right and (not left or last - selected <= selected - first) then
+      last = last + 1
+      used = used + widths[last]
+    elseif left then
+      first = first - 1
+      used = used + widths[first]
+    else
+      break
+    end
+  end
+  return first, last, used
+end
+
 local Frame = {}
 Frame.__index = Frame
 function M.frame(width, height)
