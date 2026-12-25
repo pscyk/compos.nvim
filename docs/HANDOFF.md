@@ -106,7 +106,7 @@ Reinstall a previous clean commit to roll back. For removal, inspect each link w
 - [#6](https://github.com/pscyk/compos.nvim/issues/6) covers runtime prompts and approvals. Filed questions and one-time permission decisions are supported. Preserve explicit human decisions and immutable request IDs.
 - [Chat history](ARCHIVES.md) covers paging, live scrollback and explicit restore. Test against a workspace whose original chat was reopened by the desktop between listing and resume.
 - [#8](https://github.com/pscyk/compos.nvim/issues/8) covers conflict handling once a native file has been opened.
-- [#9](https://github.com/pscyk/compos.nvim/issues/9) covers push events and resumable snapshots. Preserve the current client as a fallback.
+- [Workspace events](WORKSPACE_EVENTS.md) documents the optional Scheme bridge and its benchmark. Keep the no-package path functional and avoid replaying any mutation on reconnect.
 
 ### Paste-ready continuation
 

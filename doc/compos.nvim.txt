@@ -68,9 +68,18 @@ Workspace and connection fields ~
     inbox                 true. Show the inbox when requests arrive and
                           space permits. Use gb to open it manually.
     question_notifications  true. Neovim alerts for pending questions.
+    workspace_events      false. Enable the optional |compos-events| bridge.
     refresh_ms            4500. Workspace poll interval, minimum 1000 ms.
     chat_ms               1000. Active chat interval, minimum 300 ms.
     timeout_ms            15000. Positive socket request timeout in ms.
+
+Optional updates                                                *compos-events*
+
+Use workspace_events = true after loading the optional workspace-events.scm
+bridge in Compos. See docs/WORKSPACE_EVENTS.md for install paths. Check the
+connection with :checkhealth compos. An absent bridge leaves normal polling
+in place. Per-workspace cursors last for this Neovim process. A lost cursor
+triggers a fresh read. Reconnecting never repeats a send or application.
 
 Nested settings ~
 

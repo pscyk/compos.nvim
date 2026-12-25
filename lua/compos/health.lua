@@ -61,6 +61,7 @@ function M.check()
           'tasks (and (boundp 'todo-get) (boundp 'todo-tasks) (boundp 'todo-create))
           'agents (and (boundp 'agent-blocks) (boundp 'chat-record) (boundp 'agent--tool-block) (boundp 'chat-list) (boundp 'chat-state) (boundp 'agent-chat-context-once) (boundp 'llm-session-send!) (boundp 'agent-note-turn-source!))
           'archives (boundp 'chats-archived-rows)
+          'events (and (boundp 'compos-nvim-watch-v1) (boundp 'compos-nvim-unwatch-v1))
           'recall (boundp 'recall-note)
           'learned (if (boundp 'fast-learned-names) (length (fast-learned-names)) 0)
           'providers (if (boundp 'google-accounts) (length (google-accounts)) 0)
@@ -100,6 +101,13 @@ function M.check()
     else
       h.info('Optional Compos package unavailable · ' .. k)
     end
+  end
+  if not done.events then
+    h.info('Workspace events v1 unavailable · using polling')
+  elseif require('compos').status().workspace_events then
+    h.ok('Workspace events v1 active')
+  else
+    h.info('Workspace events v1 available · no active subscription')
   end
   if done.recall then
     h.ok('Recall · ' .. done.learned .. ' learned functions')

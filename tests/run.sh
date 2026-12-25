@@ -11,6 +11,7 @@ run tests/inline_region.lua
 run tests/inline_view.lua
 run tests/inline.lua
 run tests/rpc.lua
+run tests/workspace_events.lua
 run tests/view.lua
 run tests/chat_views.lua
 run tests/archives.lua
@@ -57,6 +58,7 @@ run tests/owner.lua
 run tests/apply_ui.lua
 run tests/permission_ui.lua
 if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
+  if [ -n "${COMPOS_TEST_DAEMON_PID:-}" ]; then run tests/workspace_events_daemon.lua; fi
   run tests/inbox_daemon.lua
   run tests/tasks.lua
   run tests/chats.lua

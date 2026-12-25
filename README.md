@@ -81,6 +81,10 @@ Press **g.** for actions. Use `:ComposReply follow` to continue in the same chat
 
 See [inline replies](docs/INLINE.md) or `:help compos-inline` for Visual selections, custom shortcuts, copying code blocks and cancellation.
 
+## Optional workspace events
+
+For large workspaces you can enable a [resumable local event bridge](docs/WORKSPACE_EVENTS.md). A change wakes the dashboard through a bounded socket reply. Reconnecting catches up or reads a new snapshot without repeating an action. The original refresh loop remains available when the bridge is absent. Use `:checkhealth compos` to check which mode is active.
+
 ## The global inbox
 
 Run `:ComposInbox` or `compos-nvim --inbox`. From a dashboard, **gb** focuses the inbox and **gB** shows blocked tasks in the current workspace. The inbox appears below the workspace rail on wide screens and below the board in smaller windows. **j/k** selects a request, **Enter** opens its original workspace and **Backspace** returns to the board. **q** hides the pane without resolving anything.
