@@ -10,6 +10,7 @@ local chats = require('compos.chats')
 local files = require('compos.files')
 local tree = require('compos.file_tree')
 local dashboard = require('compos.dashboard')
+local events = require('compos.workspace_events')
 local C = {}
 C.__index = C
 
@@ -887,6 +888,7 @@ function C:switch(group, initial_tab, after)
   if self.composing then
     self:hide_compose()
   end
+  events.stop(self)
   state.remember(self)
   self.generation = self.generation + 1
   self.refreshing = nil
@@ -927,11 +929,29 @@ function C:switch(group, initial_tab, after)
     if self.meetings then
       require('compos.meetings').refresh(self)
     end
-    self:refresh(true, after)
+    events.start(self, after)
   else
     self.busy = false
     self:render()
   end
+end
+
+-- Local files may change without any Compos event. Keep their normal
+-- discovery cadence, including the immediate check on entering the tab.
+local function refresh_local(s, force)
+  if s.tab == 'Research' then
+    dashboard.reports(s)
+  elseif s.tab == 'Overview' or s.tab == 'Graph' then
+    load_cockpit_sources(s, force)
+  elseif s.tab == 'Files' then
+    if force and s.document and s.document.error then
+      documents.clear(s)
+    end
+    tree.reload(s, force)
+  else
+    return false
+  end
+  return true
 end
 
 function C:refresh(force, after)
@@ -987,17 +1007,7 @@ function C:refresh(force, after)
             self:select(old)
           end
         end
-        if self.tab == 'Research' then
-          dashboard.reports(self)
-        elseif self.tab == 'Overview' or self.tab == 'Graph' then
-          load_cockpit_sources(self, force)
-        end
-        if self.tab == 'Files' then
-          if force and self.document and self.document.error then
-            documents.clear(self)
-          end
-          tree.reload(self, force)
-        end
+        refresh_local(self, force)
       end
       self.questions = not problem and questions or nil
       require('compos.inbox').update(self, not problem and inbox or nil)
@@ -1034,6 +1044,7 @@ function C:connect(target, tab, after)
   if self.writing then
     return
   end
+  events.stop(self)
   self.bare_open = (target == nil and tab == nil)
   self.serial = (self.serial or 0) + 1
   self.refreshing = nil
@@ -1091,7 +1102,7 @@ function C:connect(target, tab, after)
     if self.group and match and self.group.id == match.id and not target then
       self.error = nil
       self.group = match
-      self:refresh(true)
+      events.start(self)
     else
       self:switch(match, tab)
     end
@@ -1112,6 +1123,14 @@ function C:tick()
   if self.reconnect and now >= (self.next_connect or 0) then
     self.next_connect = now + 5000
     self:connect(self.reconnect.target, self.reconnect.tab, self.reconnect.after)
+  elseif not self.reconnect and events.tick(self) then
+    if not self.refreshing and not self.busy and now >= (self.next_sync or 0) then
+      self.next_sync = now + self.config.refresh_ms
+      if refresh_local(self, false) then
+        self:render()
+      end
+    end
+    return
   elseif not self.reconnect and self.group and now >= (self.next_sync or 0) then
     self.next_sync = now + self.config.refresh_ms
     self:refresh(false)
@@ -1197,6 +1216,7 @@ function C:open(target, tab, after)
 end
 
 function C:detach()
+  events.stop(self)
   if self.md_doc then
     require('compos.md_display').clear(self.md_doc)
   end

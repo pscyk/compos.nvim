@@ -285,6 +285,7 @@ function M.status()
   return {
     active = s:active() or false,
     online = s.online,
+    workspace_events = s.event_watch and s.event_watch.active or false,
     group = s.group and s.group.name,
     tab = s.tab,
     zoom = s.zoom,
