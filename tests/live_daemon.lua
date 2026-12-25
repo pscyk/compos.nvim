@@ -115,6 +115,12 @@ assert(vim.fn.getreg('"'):find('Checkout timeout', 1, true))
 assert(api.nvim_get_current_win() == middle)
 keys('<C-w>h')
 assert(api.nvim_get_current_win() == left)
+-- Another frame has selected the next item in the shared Compos buffer.
+-- Our view is still on OPS-41 and needs its own preview for OPS-42.
+assert(read([[(begin
+  (buffer-set-local! "*operations-preview*" 'list-selection-key "OPS-42")
+  (buffer-set-local! "*operations-preview*" 'list-preview-key "OPS-42")
+  #t)]]))
 keys(']r')
 wait('select second record', function()
   return contains(middle, 'Stale prices') and contains(right, '81') and contains(right, '33')
@@ -182,4 +188,60 @@ assert(vim.wait(5000, function()
   return read('(and (not (member ' .. rpc.str(frame) .. ' (frame-list))) (null? *nvim-app-clients-v1*))')
 end, 60))
 assert(vim.deep_equal(before, desktop()))
+-- The bridge must also work with an app it did not ship. Use Compos's
+-- own file prompt to load a separate command and an asymmetric split tree.
+local extra = home .. '/independent example.scm'
+assert(vim.fn.writefile(
+  vim.split(
+    [[
+(define-command "test-independent-layout" "A third-party layout"
+  (lambda ()
+    (let ((a "*Native summary*") (b "*Native input*") (c "*Native counter*")
+          (x (window-id-new!)) (y (window-id-new!)) (z (window-id-new!)))
+      (buffer-set-text! a "Summary" #t)
+      (buffer-set-text! b "Draft text" #f)
+      (buffer-set-text! c "Counter" #t)
+      (window-arrange!
+        (list 'h '(0.42 0.58)
+          (list (list x a) (list 'v '(0.58 0.42) (list (list y b) (list z c))))))
+      (select-window! y))))
+]],
+    '\n'
+  ),
+  extra
+) == 0)
+local input, select = vim.ui.input, vim.ui.select
+local answered = 0
+vim.ui.input = function(opts, respond)
+  assert(opts.prompt:lower():find('load', 1, true))
+  answered = answered + 1
+  respond(extra)
+end
+vim.ui.select = function(items, _, choose)
+  for _, i in ipairs(items) do
+    if i.custom then
+      return choose(i)
+    end
+  end
+  choose(nil)
+end
+vim.cmd('ComposApp load-file')
+wait('load-file', function()
+  return answered == 1
+end)
+vim.ui.input, vim.ui.select = input, select
+assert(read('(and (command-fn "test-independent-layout") #t)'))
+vim.cmd('ComposApp test-independent-layout')
+wait('external command', function()
+  return #panes() == 3 and vim.bo.buftype == 'acwrite' and vim.b.compos_app.name == '*Native input*'
+end)
+local tree = vim.fn.winlayout()
+assert(tree[1] == 'row' and tree[2][2][1] == 'col', vim.inspect(tree))
+keys('gg0ciwRevised<Esc>')
+vim.cmd('write')
+assert(read('(buffer-text "*Native input*")') == 'Revised text')
+keys('<C-w>j')
+assert(contains(api.nvim_get_current_win(), 'Counter'))
+vim.cmd('ComposLiveClose')
+assert(api.nvim_get_current_buf() == original and api.nvim_buf_get_changedtick(original) == tick)
 print('Native Compos splits, Vim motion, yank, action dispatch, frame scope, resize and teardown passed')

@@ -199,7 +199,7 @@
         (error "Compos buffer changed. Refresh to see the latest data")))
     name))
 
-(define (nvim-app-focus! row)
+(define (nvim-app-focus! row moving)
   (let ((name (nvim-app-target row)) (win (plist-get row 'id))
         (index (plist-get row 'index)) (point (plist-get row 'point)))
     (unless (and (or (equal? win (active-window)) (select-window! win))
@@ -208,7 +208,16 @@
     (cond ((number? index)
            (unless (and (list-mode-of name) (<= 0 index) (< index (length (list-entries name))))
              (error "Compos row disappeared"))
-           (list-goto-index! name index))
+           ;; Compos remembers the last preview on the *buffer*. Another
+           ;; frame can already have shown this row, so list-goto-index!
+           ;; may skip the preview even when our own detail pane is stale.
+           (let ((old (buffer-local-value 'list-selection-key name))
+                 (shown (buffer-local-value 'list-preview-key name)))
+             (list-goto-index! name index)
+             (when (and moving (list-opt name 'preview))
+               (let* ((entry (list-current name)) (key (and entry (list-key name entry))))
+                 (when (and entry (or (not old) (equal? key old) (equal? key shown)))
+                   (list-preview! name))))))
           ((number? point) (goto-char! (max 0 (min point (buffer-size name))))))
     name))
 
@@ -305,7 +314,7 @@
           (error "Compos pane moved"))
         (nvim-app-exact! (plist-get args 'command))))
     (else
-      (let ((b (nvim-app-focus! row)))
+      (let ((b (nvim-app-focus! row (eq? kind 'move))))
         (cond
           ((eq? kind 'move) #t)
           ((eq? kind 'click) (nvim-app-click! b (plist-get args 'click)))
