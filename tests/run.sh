@@ -31,14 +31,21 @@ run tests/media.lua
 run tests/explore_source.lua
 run tests/explore_view.lua
 run tests/catalog.lua
-run tests/live_screen.lua
+run tests/app_edit.lua
+run tests/app_render.lua
+run tests/app_media.lua
+run tests/app_graphics.lua
+run tests/app_layout.lua
 # Input dispatch needs the editor loop that script-only -l skips.
-for test in tests/explore.lua tests/workspace_tabs.lua tests/live_input.lua tests/live.lua; do
-  printf '\n%s\n' "$test"
+run_editor() {
+  printf '\n%s\n' "$1"
   nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' \
-    -c "lua local ok, err = pcall(dofile, '$test') if not ok then print(err); vim.cmd('cquit 1') end" -c 'qa!'
+    -c "lua local ok, err = xpcall(function() dofile('$1') end, debug.traceback) if not ok then print(err); vim.cmd('cquit 1') end" -c 'qa!'
   printf '\n'
-done
+}
+run_editor tests/explore.lua
+run_editor tests/workspace_tabs.lua
+run_editor tests/live.lua
 run tests/dashboards.lua
 run tests/intel.lua
 run tests/osint_research.lua
@@ -81,6 +88,10 @@ if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   if [ -n "${COMPOS_TEST_DAEMON_PID:-}" ]; then
     run tests/catalog_daemon.lua
     run tests/live_example.lua
+    run_editor tests/live_daemon.lua
+    run_editor tests/app_edit_daemon.lua
+    run_editor tests/app_controls_daemon.lua
+    run_editor tests/app_lifetime_daemon.lua
   fi
 else
   echo 'Integration tests skipped. Set COMPOS_NVIM_SOCKET to a disposable daemon in a temporary directory.'

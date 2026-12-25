@@ -6,9 +6,15 @@ local cmd = vim.api.nvim_create_user_command
 cmd('Compos', function(c)
   require('compos').open(c.args ~= '' and c.args or nil)
 end, { nargs = '?', desc = 'Open Compos or switch workspace' })
-cmd('ComposDemo', function()
-  require('compos').demo()
-end, { desc = 'Open the bundled sample Scheme app' })
+cmd('ComposDemo', function(c)
+  require('compos').demo(c.args)
+end, {
+  desc = 'Open the bundled incident dashboard or editable field notes',
+  nargs = '?',
+  complete = function()
+    return { 'notes' }
+  end,
+})
 cmd('ComposApp', function(c)
   require('compos').app(c.args)
 end, {
@@ -16,7 +22,7 @@ end, {
   complete = function(prefix)
     return require('compos.catalog').complete(prefix)
   end,
-  desc = 'Open the live editor or run an exact Compos command',
+  desc = 'Open a native app or run an exact Compos command',
 })
 cmd('ComposApps', function()
   require('compos').app('app-registry')
@@ -37,15 +43,24 @@ end, {
   end,
   desc = 'Search daemon packages, apps and commands in Neovim',
 })
-cmd('ComposLiveInstall', function()
-  require('compos').install_live()
-end, { desc = 'Install the optional Playwright client and browser' })
-cmd('ComposLiveClose', function()
-  require('compos.live').close()
-end, { desc = 'Close the independent Compos frame' })
-cmd('ComposOpenLink', function()
-  require('compos.live').open_link()
-end, { desc = 'Inspect the last external link from a live app' })
+cmd('ComposAction', function()
+  require('compos.live').actions()
+end, { desc = 'Pick an action from the current Scheme buffer' })
+cmd('ComposKey', function(c)
+  require('compos.live').key(c.args)
+end, { nargs = 1, desc = 'Send one Compos key to the current app pane' })
+cmd('ComposPrompt', function()
+  require('compos.live').prompt()
+end, { desc = 'Answer or cancel the current Compos app prompt' })
+cmd('ComposLiveClose', function(c)
+  require('compos.live').close(c.bang)
+end, { bang = true, desc = 'Close native app panes, ! keeps pending edits as unlinked buffers' })
+cmd('ComposAppReload', function(c)
+  require('compos.live').reload(c.bang)
+end, { bang = true, desc = 'Reload the current app buffer from Compos' })
+cmd('ComposAppDiff', function()
+  require('compos.live').diff()
+end, { desc = 'Compare local app edits with the current Compos text' })
 cmd('ComposOverview', function(c)
   require('compos').overview(c.args)
 end, {

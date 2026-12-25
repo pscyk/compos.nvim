@@ -14,8 +14,9 @@ trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp" NVIM_APPNAME=nvim COMPOS_NVIM_SOCKET="$tmp/absent.sock"
 export XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" XDG_STATE_HOME="$tmp/state"
 dest="$XDG_DATA_HOME/nvim/lazy/compos.nvim"
-mkdir -p "$dest"
+mkdir -p "$dest/examples"
 cp -R lua plugin doc lazy.lua "$dest/"
+cp -R examples/operations-preview "$dest/examples/"
 for mode in minimal opts keys; do
   nvim --headless -u NONE -i NONE -n -l tests/lazy_install.lua "$mode"
 done

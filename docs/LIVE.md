@@ -1,90 +1,82 @@
-# Live Scheme apps in Neovim
+# Native Compos apps in Neovim
 
-A local Compos daemon can serve more apps than the ones that have dedicated Neovim views. Open the actual Compos frontend in one Neovim tab. It shows whatever an app draws, including the workspace bar, listings, pages, charts, photos, chat and permission prompts. When the app redraws, the tab updates.
+Use `:Compos` for the workspace dashboard. Use `:ComposApp` for a Scheme app from your local Compos daemon. The app has its own tab and private Compos frame. Each pane is a real Neovim split. You can search with `/`, select text, yank it, resize windows and switch panes with `Ctrl-W`.
 
-![Sample incident dashboard from a running Compos frame](live-operations.png)
+![Sample incident list, request path and metrics in three Neovim splits](native-operations.png)
 
-*The browser frame sent to image.nvim during an isolated test. All incident data is synthetic.*
+## Try the sample
 
-## First run
+1. Start Compos and run `:ComposDemo`. It registers the [operations example](../examples/operations-preview/) in the daemon if needed. The four incidents are synthetic.
+2. Press `]r` to select the next incident. Watch the detail and hourly chart update. Use `[r` to go back. Ordinary `j` and `k` move by line, including continuation lines.
+3. Press `Ctrl-W l` to focus the middle split. Use `]a` to move between **Resolve** and **Open runbook**. Press **Enter** on a button. Resolving the issue lowers the open count and leaves its recorded failures intact.
+4. Press `g.` to choose another app action, or use `:ComposKey r` to send the example's resolve or reopen key directly.
+5. Use `:q` to close the current split. While the app tab is open, `:ComposRefresh` restores missing panes. Use `:ComposLiveClose` to close the app. Plain `q` keeps its Vim macro behavior.
 
-1. Start Compos and open Neovim. Use `:ComposPick packages` to inspect package metadata immediately. This works without a browser. Try `:ComposPick packages calendar` to narrow the list.
-2. With Node.js 20+ and npm installed, run `:ComposLiveInstall` once. It installs a pinned copy of Playwright Core in the Neovim data directory and downloads Chromium Headless Shell to Playwright's cache. Installing a plugin or opening a workspace never runs npm. See [Playwright browser setup](https://playwright.dev/docs/browsers) for platform requirements.
-3. Run **`:ComposDemo`**. This loads the [bundled Scheme example](../examples/operations-preview/) into the daemon for this session. The sample has no account, API, agent or schedule dependency. Press `j` to move from the checkout incident to the pricing incident. Watch the middle page and right chart change. Press `r` twice to resolve and reopen the sample. Press `o` to show its runbook.
-4. Press `q` to close the tab. Opening another app while the tab is open reuses its frame. Switch back to your files with normal Neovim tab commands. Returning to the live tab resumes drawing.
+## Edit a note beside a photo
 
-Install [image.nvim](https://github.com/3rd/image.nvim) and ImageMagick for a graphical view in a compatible terminal such as Kitty or Rex. See [terminal setup](MEDIA.md). Other terminals get searchable text with pane names, selected rows, buttons and image labels. Keyboard commands still reach the app. Clicks require a graphical view. For a three-column app use a wide terminal.
+![A photo with links beside a writable note](native-field-notes.png)
 
-## Find a package or launch an app
+Run `:ComposDemo notes`. In the right split use `gg0ciwAzure<Esc>`, `u`, `Ctrl-R` and `:w`. Close and reopen the example to see the saved word in the same daemon. Press `Ctrl-W h` to reach the photo. Use `]a` to step between Wikipedia and Google Maps. Enter follows the selected link. The [example source](../examples/field-notes/) uses standard Scheme commands.
 
-| Command | What it opens |
+Both previews in this guide were reconstructed from real Neovim terminal cells and the corresponding image.nvim placements. Only the individual figures are images in the running app.
+
+## Find a command
+
+| Command | What it does |
 | --- | --- |
-| `:ComposPick packages [filter]` | A read-only Neovim picker for local package metadata and known sources. It does not refresh remotes. |
-| `:ComposPick apps [filter]` | Registered apps. Select an entry to launch it. |
-| `:ComposPick commands [filter]` | The daemon's command list, including autoloaded commands. Selecting a command runs it. |
-| `:ComposPackages` | Compos's interactive package manager. It can fetch updates as part of opening the page. |
-| `:ComposApps` | Compos's app registry with modes, commands and open buffers. |
-| `:ComposApp [name]` | The live frame, optionally running an exact M-x command. |
-| `:ComposOpenLink` | Review the last external page requested by the frame and decide whether to open it in your normal browser. |
-| `:ComposLiveClose` | Close this plugin's live frame, even when viewing another tab. |
+| `:ComposPick packages calendar` | Search known packages locally without refreshing remote sources. Omit the filter to see the full local catalog. |
+| `:ComposPick apps` | Find a registered app and select it to launch. |
+| `:ComposPick commands` | Find an M-x command, including autoloaded commands. Selecting one runs it. |
+| `:ComposApps` | Browse the daemon's app registry, modes and commands. |
+| `:ComposPackages` | Open the package manager. Opening it can fetch updates from configured sources. |
+| `:ComposApp events` | Run an exact command. Without a name, return to the app tab or open the registry. |
 
-The [package manager](https://github.com/svs/compos/blob/main/scheme/packages/packages.scm) and [app registry](https://github.com/svs/compos/blob/main/scheme/stdlib/app-registry/app-registry.scm) answer different questions. A package can register several apps, provide libraries only or load on demand. The picker distinguishes observed local state from cached offerings and release pins. Its live counterpart in Compos knows the full package inventory. A loaded package can still need a connected account.
+A package may register several apps or provide libraries only. A loaded app can still need a connected account. In Packages, use the **All**, **Packages**, **Stdlib** and **Core** tabs to browse by origin. Package actions affect the running daemon and can install, unload or remove software.
 
-In Packages the **All**, **Packages**, **Stdlib** and **Core** tabs group rows by origin. Available packages appear under Packages. Navigate to a row to preview dependencies and state. Follow the action keys shown by your daemon. A local Scheme customization can change the operation bound to a particular key. Changes in that UI affect the running daemon and can install or remove packages. Use the picker for inspection without management actions.
+## Work in an app
 
-## Control the live frame
+The following shortcuts apply to generated, read-only panes. Use `g.` or `:ComposAction` in any app pane for its action picker.
 
-| Key in the live tab | Effect |
+| Keys | Result |
 | --- | --- |
-| `h j k l` | Send arrow keys to the app. |
-| `[t` and `]t` | Send left and right, which step tabs on Compos lists. |
-| `[w` and `]w` | Invoke the daemon's previous and next group navigation. |
-| `i` or `F6` | Capture typing for the app, including ordinary letters and control chords. |
-| `Esc` | Release capture. In Normal mode, send Escape to Compos. |
-| `F2` or `Alt-x` | Open M-x. The visible command prompt accepts typing. |
-| `p` | Send the chosen Neovim register as text. Use `"ap` for register a. |
-| `F5` | Repaint. This does not replay the previous command. |
-| `?` | Open help in another tab. |
-| `q` | Close the client. Use `i` then `q` for the app's own quit key. |
+| `[r` / `]r` | Previous or next list record, with a preview when the app provides one |
+| `[a` / `]a` | Previous or next button, link or other control |
+| `Enter` | Activate the control under the cursor or send the row's Return key |
+| `gx` | Open the link or control under the cursor |
+| `[t` / `]t` | Send left or right to step through tabs in lists that support them |
+| `F5` | Refresh from the daemon |
 
-The green **NAV** badge means `hjkl` send arrows. The amber **APP KEYS** badge means the app receives the actual letters. In Packages, `k` can unload a package in this mode. A Compos input prompt shows **PROMPT**. The outlined pane owns input.
+Vim shortcuts appear in each split's status line. With Lualine, a custom status line or one shared status line, the shortcuts move to the pane header. App bindings start with `:ComposKey`. A gold highlight marks the control under the cursor. Green marks the active tab. Use `:ComposKey /` to run a list's own filter. Use `:ComposKey k` only if you intend the app's `k` action, which can unload a package in Packages. Local `k` moves the Vim cursor. A supported Compos prompt uses Neovim's input or selection UI. Use `:ComposPrompt` to return to a pending prompt.
 
-Use your normal Neovim `Ctrl-W` commands for windows. Capture forwards the app's own letter bindings. For example, a package's literal `l` action requires input mode when `l` normally sends Right. Read the command inside Compos before accepting a prompt. Mouse, drag and wheel events work over the graphical viewport. Terminal cells limit pointer precision.
+Writable daemon buffers use Neovim's `acwrite` mode. Edit normally and use `:w` to send your changes to Compos. For a file-backed buffer this also requests a save to disk. If the daemon copy changes while you edit, use `:ComposAppDiff` to compare the two versions. `:ComposAppReload` reloads a clean buffer. **`:ComposAppReload!` discards local edits** in the current app buffer.
 
-## Use your own Scheme
+## Custom apps and service connections
 
-Use `:ComposApp load-file` and enter a trusted local Scheme file path in the Compos prompt. Then run `:ComposApp your-command`. Existing `define-command` and `define-list-mode!` apps work through their own keymaps and renderers. App code runs with the authority of the daemon. Opening a folder does not source its Scheme files.
+Run `:ComposApp load-file` and give Compos a trusted local Scheme file, then run `:ComposApp your-command`. Loading Scheme executes code in the daemon. Opening a workspace folder does not automatically load its Scheme files.
 
-See [the sample's commands and pane layout](../examples/operations-preview/operations-preview.scm). Edit a copy and load that copy to iterate. A command must be visible in M-x in the active mode. The launcher checks for one exact match and refuses to choose a fuzzy substitute. If an app has a modal dialog open, finish or cancel it first.
+Try `:ComposApp events` for incoming events, `:ComposApp watchers` for agent listeners and `:ComposApp cron-list` for schedules. Each view reads a different part of Compos. Incoming feeds, accounts, listeners and jobs require their own setup. Background work depends on the host, daemon and any required bridges remaining available.
 
-## What the Compos demos depend on
+## Frame and recovery
 
-| Workflow | Entry point or requirement |
-| --- | --- |
-| Group context, layouts, buffers | `:ComposApp groups`, `:ComposApp window-layout-halves`, `:ComposApp window-layout-columns`. Layout commands affect the active Compos group. |
-| Custom listings, detail pages, charts and actions | `:ComposDemo` runs independent Scheme code. Real [Sentry](https://github.com/compos-dev/compos-sentry) needs the package and account. A metrics screen like the one on the website also needs its dashboard code. |
-| Travel galleries and links | [Explore](EXPLORE.md) works with workspace Markdown. A custom Compos travel app can also be launched by its own registered command. |
-| App connections, web pages, terminals | `:ComposApps` and `:ComposApp mcp-hub`. Each service uses its own credentials or bridge. [Spotify](https://github.com/compos-dev/compos-spotify) uses its own signed-in player and browser integration. |
-| Models, agents, tasks, handoffs, permissions | `:ComposApp ai`, `:ComposApp todo`, `:ComposApp permissions` and the existing Agents and Inbox views. The daemon owns model connectors, tool approvals, memory, secrets and worker execution. |
-| Incoming events, agent wakeups and schedules | `:ComposApp events`, `:ComposApp watchers` and `:ComposApp cron-list` display different stages. Event producers, listeners and schedules are configured separately. |
-| Workflow changes while running | Reload a trusted file or use Compos's own tools. LiveView delivers the updated app without adding Neovim code for its schema. |
+Each app session starts on a private, empty Compos frame. Other workspaces’ recent buffers stay out of the new splits. If a preview covers the list that opened it, Compos uses the app’s own layout to bring both back. Neovim closes its splits immediately. Compos keeps the private frame for one preview interval plus 100 ms so a late list preview stays off your desktop.
 
-The [website examples](https://compos.svs.io/#how) include custom apps, synthetic scenarios and external services. Installing this client does not provision those accounts, business data or private apps. It does not start WhatsApp, enable feeds, register listeners, schedule jobs, send messages or grant permissions. For unattended work the daemon, host and required bridges have to remain available.
+A temporary handler keeps the frame alive across tab switches. A heartbeat runs every 20 seconds. The daemon releases a disconnected client after 90 seconds without a heartbeat and removes the handler after the last native client closes. A daemon restart can invalidate the frame. No command or edit is automatically repeated after a disconnect.
 
-## Configuration
+If the frame is gone, open a fresh app with `:ComposApp`. When you still have edits, `:ComposLiveClose!` detaches them into ordinary unnamed Neovim buffers. Check `:ls` and use `:write {path}` to save copies before quitting. This also works if the app has removed the original buffer. `:ComposAppReload!` explicitly discards a local edit when the matching remote buffer still exists.
+
+## Configuration and limits
+
+These defaults belong in your lazy.nvim `opts` table.
 
 ```lua
-require('compos').setup({
-  live = {
-    graphics = true,
-    layout = 'halves', -- 'columns' or 'keep' are also supported
-    -- executable = '/absolute/path/to/chromium',
-  },
-})
+live = {
+  graphics = true,
+  layout = 'halves',
+  refresh_ms = 1500,
+  preview_ms = 110,
+},
 ```
 
-Only a new ungrouped frame with one pane gets the initial layout. Set `keep` for the daemon's default. Set `graphics = false` for text. A custom Chromium binary skips the browser download when installing the runtime. Playwright's matching browser is preferred.
+`layout` selects the initial pane layout. Choose `'halves'`, `'columns'` or `'keep'` to retain the daemon's choice. An app can request its own layout. `refresh_ms` controls visible app polling (minimum 400 ms). `preview_ms` controls the delay after moving between records (minimum 30 ms).
 
-The helper asks the configured local socket for `(editor-url)`. It accepts loopback HTTP only and opens a fresh, non-persistent Chromium context. It never attaches to your existing browser profile. The app has its own frame and shares the daemon's buffers, tasks and package state. As with any Compos client, interacting can make this the daemon's most recently active frame. Use a trusted local daemon.
-
-The graphical viewport displays the upstream web frontend. Browser-native downloads, file choosers, OAuth popups, Tauri-only integrations and sites that block iframe embedding may require the normal browser or desktop app. Closing the client ends the helper. A disconnected view stops forwarding input. Recheck a pending operation after reconnecting, since the server might have received it already.
+The renderer supports text, lists, buttons, links, statistics, tables, read-only Markdown and static HTML with the corresponding Neovim parser. Live websites, scripts and remote terminal emulation are outside the native renderer. These surfaces expose their supplied text or an explicit link when available. Generated UI, chat histories and narrowed buffers stay read-only. Raw app text above 1 MiB is withheld from the projection. Use the file directly for large edits. App writes are limited to 680 KiB. [Terminal graphics](MEDIA.md) add local images and supported SVG diagrams. Set `graphics = false` for text and available figure labels. Custom styling, embedded websites, media playback and desktop dialogs can require the upstream client. The frame has its own layout, while buffers, tasks and package state remain shared with the daemon.

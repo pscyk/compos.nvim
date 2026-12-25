@@ -7,12 +7,6 @@ function M.check()
   else
     h.warn('This client is tested on Neovim 0.12.2')
   end
-  local live, problem = require('compos.live_runtime').argv()
-  if live then
-    h.ok('Playwright helper installed for :ComposApp')
-  else
-    h.info('Optional interactive apps: ' .. problem)
-  end
   if vim.fn.executable('jq') == 1 then
     h.ok('jq available for expanded JSON results')
   else

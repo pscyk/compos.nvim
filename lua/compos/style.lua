@@ -56,7 +56,7 @@ local function colors()
     StatusDim = { fg = p.muted, bg = p.bar },
     BarAlert = { fg = p.err, bg = p.bar, bold = true },
     StatusActive = { fg = p.paper, bg = p.mint, bold = true },
-    AppKeys = { fg = p.paper, bg = p.bridge, bold = true },
+    AppFocus = { fg = p.paper, bg = p.bridge, bold = true },
     Accent = { fg = p.mint, bold = true },
     Title = { fg = p.white, bold = true },
     Section = { fg = p.dim, bold = true },

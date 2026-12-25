@@ -4,7 +4,9 @@ set -eu
 umask 077
 test_file=${1:-}
 case "$test_file" in
-  ''|tests/workspace_events_daemon.lua|tests/catalog_daemon.lua|tests/live_example.lua|tests/live_daemon.lua|scripts/benchmark-events.lua) ;;
+  '') mode=suite ;;
+  tests/workspace_events_daemon.lua|tests/catalog_daemon.lua|tests/live_example.lua|scripts/benchmark-events.lua) mode=script ;;
+  tests/live_daemon.lua|tests/app_edit_daemon.lua|tests/app_controls_daemon.lua|tests/app_lifetime_daemon.lua) mode=editor ;;
   *) echo "Unknown daemon test" >&2; exit 2 ;;
 esac
 repo=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
@@ -56,10 +58,10 @@ until [ -S "$COMPOS_NVIM_SOCKET" ]; do
   sleep 1
 done
 cd "$repo"
-if [ "$test_file" = tests/live_daemon.lua ]; then
+if [ "$mode" = editor ]; then
   nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' \
-    -c "lua local ok, err = xpcall(function() dofile('tests/live_daemon.lua') end, debug.traceback) if not ok then print(err); vim.cmd('cquit 1') end" -c 'qa!'
-elif [ -n "$test_file" ]; then
+    -c "lua local ok, err = xpcall(function() dofile('$test_file') end, debug.traceback) if not ok then print(err); vim.cmd('cquit 1') end" -c 'qa!'
+elif [ "$mode" = script ]; then
   nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' -l "$test_file"
 else
   ./tests/run.sh

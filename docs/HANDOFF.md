@@ -21,17 +21,18 @@ The public [Phuket sample](../examples/phuket) includes local CC0 photos. Use a 
 
 ## Live app client
 
-Read [LIVE.md](LIVE.md) for user commands and the limits of embedding. The native catalog and optional browser frame are independent. The app example contains only synthetic data. The regular disposable suite includes the catalog and Scheme example. For browser verification, run `:ComposLiveInstall` once in Neovim and pass the existing Neovim data directory and browser cache into the test. The script assigns a fresh home, daemon state and loopback port.
+Read [the native app guide](LIVE.md). `live.lua` owns a private daemon frame. `app_rpc.lua` and `support/app.scm` handle requests. Check `app_layout.lua` and `app_panes.lua` for Neovim split and buffer lifetimes. Rendering, figures, input and writes live in `app_render.lua`, `app_media.lua`, `app_actions.lua` and `app_edit.lua`.
+
+Run the integration tests from the repository root with a local Compos executable on PATH or set `COMPOS_BIN`. Each invocation creates its own temporary daemon home and socket.
 
 ```sh
-XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}" \
-PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/Library/Caches/ms-playwright}" \
 ./scripts/test-daemon.sh tests/live_daemon.lua
+./scripts/test-daemon.sh tests/app_edit_daemon.lua
+./scripts/test-daemon.sh tests/app_controls_daemon.lua
+./scripts/test-daemon.sh tests/app_lifetime_daemon.lua
 ```
 
-The example above uses the macOS browser cache. For Linux use your Playwright browser directory, normally `~/.cache/ms-playwright`. The interactive test loads a local Scheme app, changes a synthetic issue, opens a runbook, switches to other built-in apps, leaves an unsaved buffer alone and rejects a missing command. Do not use the user's daemon for fixture tests.
-
-The browser transport also has a loopback-only regression test with a synthetic page. Set `COMPOS_TEST_PLAYWRIGHT` to the absolute `node_modules/playwright-core` directory reported by the third element of `require('compos.live_runtime').argv()`, then run `node --test tests/live_protocol.cjs`. This covers an unchanged page during reconnect in both display modes, stale input, resize, graphical clicking and process shutdown. Without this variable only URL and name validation runs.
+The first test exercises the bundled Scheme app. The second checks editable buffers and write conflicts. The third opens Packages and the app registry, navigates records, activates controls and filters a list. It replaces the package fetch function only in the disposable daemon. Keep these tests off an active user daemon.
 
 ## Optional dashboards
 
