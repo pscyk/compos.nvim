@@ -50,7 +50,7 @@ end
 -- These mappings are shared by one or both document surfaces. Check both
 -- prefix directions because the pane mappings are installed with nowait.
 local fixed = [=[
-  q <Tab> <S-Tab> ? z Z <C-w> gO gD gG gA gp M <C-c> <CR> <BS> o gb gB gw
+  q <Tab> <S-Tab> ? z Z <C-w> gO gD gV gG gA gp M <C-c> <CR> <BS> o gb gB gw
   [t ]t [a ]a [v ]v h j k l H G gg <Down> <Up> <LeftMouse> E / <Esc> + u i C e
   [p ]p P [f ]f gK X I [[ ]]
   a c d f F m N r R s v V <C-v> x y 0 1 2 3 4 5 6 7 8 9

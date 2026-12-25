@@ -42,6 +42,7 @@ for _, tag in ipairs({
   'compos-options',
   'compos-markdown',
   'compos-inline',
+  'compos-explore',
   'compos-commands',
 }) do
   vim.cmd.help(tag)

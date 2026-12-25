@@ -26,6 +26,14 @@ run tests/pdf.lua
 run tests/calendar.lua
 run tests/people.lua
 run tests/media.lua
+run tests/explore_source.lua
+run tests/explore_view.lua
+# This test injects and dispatches real mouse events. Start the editor's
+# input machinery before the test (script-only -l lacks a full event loop).
+printf '\n%s\n' tests/explore.lua
+nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' \
+  -c "lua local ok, err = pcall(dofile, 'tests/explore.lua') if not ok then print(err); vim.cmd('cquit 1') end" -c 'qa!'
+printf '\n'
 run tests/dashboards.lua
 run tests/intel.lua
 run tests/osint_research.lua
@@ -61,6 +69,7 @@ if [ "${COMPOS_NVIM_SOCKET:-}" != "" ]; then
   run tests/inline_daemon.lua
   run tests/inline_workspace.lua
   run tests/file_conflicts_daemon.lua
+  run tests/explore_workspace.lua
 else
   echo 'Integration tests skipped. Set COMPOS_NVIM_SOCKET to a disposable daemon in a temporary directory.'
 fi

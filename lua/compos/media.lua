@@ -41,6 +41,13 @@ function M.available()
   return true, native() and 'kitty' or 'blocks'
 end
 
+-- ctime also changes when a writer restores the old size and mtime.
+local function revision(stat)
+  if stat and stat.type == 'file' then
+    return { stat.dev, stat.ino, stat.size, stat.mtime.sec, stat.mtime.nsec, stat.ctime.sec, stat.ctime.nsec }
+  end
+end
+
 local function current(p)
   local slots = active[p.win]
   return slots
@@ -143,7 +150,7 @@ api.nvim_create_autocmd({ 'TabLeave', 'BufHidden' }, {
 local function overlay(p, row, chunks)
   local id = api.nvim_buf_set_extmark(p.buf, ns, p.top - 1 + row, 0, {
     virt_text = chunks,
-    virt_text_win_col = 0,
+    virt_text_win_col = p.col,
     priority = 120,
   })
   p.extmarks = p.extmarks or {}
@@ -152,14 +159,18 @@ end
 
 local function fail(p)
   if current(p) then
-    overlay(p, 0, { { '  Image preview unavailable', 'ComposMuted' } })
+    local message = '  Image preview unavailable'
+    if p.w < #message then
+      message = p.w >= #'unavailable' and 'unavailable' or '×'
+    end
+    overlay(p, 0, { { message, 'ComposMuted' } })
   end
 end
 
 -- Two pixels per cell. Stack separate foreground/background groups, bounded
 -- by the 216-color RGB cube instead of allocating a group per pixel pair.
 local function paint(p, bytes)
-  if #bytes ~= p.w * p.h * 6 then
+  if #bytes ~= p.samples * p.h * 6 then
     return fail(p)
   end
   local colors = {}
@@ -180,12 +191,13 @@ local function paint(p, bytes)
   end
   for y = 0, p.h - 1 do
     local chunks = {}
-    for x = 0, p.w - 1 do
-      local offset = (2 * y * p.w + x) * 3 + 1
-      chunks[#chunks + 1] = { '▀', { color(offset, 'fg'), color(offset + p.w * 3, 'bg') } }
+    for x = 0, p.samples - 1 do
+      local offset = (2 * y * p.samples + x) * 3 + 1
+      chunks[#chunks + 1] = { '▀', { color(offset, 'fg'), color(offset + p.samples * 3, 'bg') } }
     end
     overlay(p, y, chunks)
   end
+  p.painted = true
 end
 
 local function display(p, bytes)
@@ -204,11 +216,12 @@ local function display(p, bytes)
   if written ~= #bytes then
     return false
   end
+  p.snapshot = revision(uv.fs_lstat(tmp))
   p.image = image.from_file(tmp, {
     window = p.win,
     buffer = p.buf,
     namespace = 'compos',
-    x = 0,
+    x = p.col,
     y = p.top - 1,
     width = p.w,
     height = p.h,
@@ -224,6 +237,14 @@ local function display(p, bytes)
   return true
 end
 
+local function source_matches(p)
+  if not p.size then
+    return true -- in-memory PNG
+  end
+  local ok, _, stat = M.check(p.path)
+  return ok and vim.deep_equal(revision(stat), p.source)
+end
+
 local function convert(p, input)
   if not current(p) then
     return
@@ -237,7 +258,7 @@ local function convert(p, input)
   if p.backend == 'kitty' then
     vim.list_extend(args, { '-thumbnail', '2560x1800>', '-depth', '8', 'PNG32:-' })
   else
-    local size = ('%dx%d'):format(p.w, p.h * 2)
+    local size = ('%dx%d'):format(p.samples, p.h * 2)
     -- stylua: ignore
     vim.list_extend(args, {
       '-thumbnail', size, '-background', '#10171c', '-alpha', 'remove', '-alpha', 'off',
@@ -253,7 +274,7 @@ local function convert(p, input)
         return
       end
       p.job = nil
-      if result.code ~= 0 or not result.stdout then
+      if result.code ~= 0 or not result.stdout or not source_matches(p) then
         return fail(p)
       end
       if p.backend == 'blocks' then
@@ -304,7 +325,7 @@ local function read(p)
   if not current(p) then
     return
   end
-  if not M.check(p.path) then
+  if not source_matches(p) then
     return fail(p)
   end
   local flags = uv.constants.O_RDONLY + (uv.constants.O_NONBLOCK or 0) + (uv.constants.O_NOFOLLOW or 0)
@@ -313,14 +334,7 @@ local function read(p)
     return fail(p)
   end
   local info = uv.fs_fstat(fd)
-  if
-    not info
-    or info.type ~= 'file'
-    or info.dev ~= p.dev
-    or info.ino ~= p.ino
-    or info.size ~= p.size
-    or uv.fs_realpath(p.path) ~= p.path
-  then
+  if not vim.deep_equal(revision(info), p.source) or uv.fs_realpath(p.path) ~= p.path then
     uv.fs_close(fd)
     return fail(p)
   end
@@ -335,10 +349,54 @@ local function read(p)
   end)
 end
 
--- Call after painting the buffer. Reserve height ordinary lines starting at
--- top (one-based). Multiple slots may coexist on one window without clobbering
--- each other. Repeated dashboard polls are inexpensive.
-function M.show_slot(win, slot, buf, path, top, height, png)
+local function integer(value, minimum)
+  return type(value) == 'number' and value >= minimum and value % 1 == 0
+end
+
+local function native_anchor(buf, top, col)
+  if col == 0 then
+    return true
+  end
+  -- image.nvim resolves x via screenpos(), which clamps past EOL and
+  -- interprets x as a byte column. Avoid drawing at a different slot.
+  local line = api.nvim_buf_get_lines(buf, top - 1, top, false)[1] or ''
+  return #line >= col and not line:sub(1, col):find('[^ -~]')
+end
+
+-- A caption change invalidates queued callbacks, but an already displayed
+-- thumbnail can outlive it. image.nvim rechecks screen geometry and clipping
+-- on render(), skipping the backend entirely for unchanged placements.
+local function reuse(p, tick)
+  if p.tick == tick then
+    return true
+  end
+  if p.image then
+    if
+      not p.snapshot
+      or not vim.deep_equal(revision(uv.fs_lstat(p.tmp)), p.snapshot)
+      or not native_anchor(p.buf, p.top, p.col)
+      or not native()
+      or not pcall(p.image.render, p.image)
+    then
+      return false
+    end
+  elseif p.painted then
+    -- Neovim may have moved marks when the surrounding text was replaced.
+    for row, id in ipairs(p.extmarks) do
+      if api.nvim_buf_get_extmark_by_id(p.buf, ns, id, {})[1] ~= p.top + row - 2 then
+        return false
+      end
+    end
+  else
+    return false
+  end
+  p.tick = tick
+  return true
+end
+
+-- top is a one-based buffer line. col is a zero-based cell in the text area,
+-- excluding the gutter. For graphics, reserve the anchor line with spaces.
+function M.show_slot(win, slot, buf, path, top, height, png, col, width)
   slot = slot == nil and 'primary' or slot
   if type(slot) ~= 'string' or slot == '' then
     return nil, 'Invalid image slot'
@@ -371,35 +429,59 @@ function M.show_slot(win, slot, buf, path, top, height, png)
       return refuse(reason)
     end
   end
-  if type(top) ~= 'number' or top < 1 or top % 1 ~= 0 or type(height) ~= 'number' or height % 1 ~= 0 then
+  col = col == nil and 0 or col
+  if
+    not integer(top, 1)
+    or not integer(height, 1)
+    or not integer(col, 0)
+    or (width ~= nil and not integer(width, 1))
+  then
     return refuse('Invalid image position')
   end
-  local width = api.nvim_win_get_width(win) - (vim.fn.getwininfo(win)[1].textoff or 0)
+  local available = api.nvim_win_get_width(win) - (vim.fn.getwininfo(win)[1].textoff or 0) - col
+  local requested = width
+  width = math.min(width or available, available, 240)
   local rows = math.min(height, api.nvim_win_get_height(win), api.nvim_buf_line_count(buf) - top + 1, 90)
   if width < 2 or rows < 1 then
     return refuse('Reserve space for the image')
   end
   local tick = api.nvim_buf_get_changedtick(buf)
-  local source = png or { stat.dev, stat.ino, stat.size, stat.mtime.sec, stat.mtime.nsec }
-  local key = { buf, path or '', tick, source, top, width, rows }
+  local source = png or revision(stat)
+  -- With ambiwidth=double, each block consumes two cells. Round down
+  -- so the last block never covers a neighbouring thumbnail.
+  local samples = math.floor(width / vim.fn.strdisplaywidth('▀'))
+  local key = { buf, path or '', source, top, col, width, rows, samples }
   local slots = active[win]
   if slots then
-    for _, existing in pairs(slots) do
+    for name, existing in pairs(slots) do
       if existing.buf ~= buf then
         M.clear(win)
         slots = nil
         break
       end
+      if
+        name ~= slot
+        and existing.tick == tick
+        and top < existing.top + existing.h
+        and existing.top < top + rows
+        and col < existing.col + existing.w
+        and existing.col < col + width
+      then
+        return refuse('Overlapping image slots')
+      end
     end
   end
   local prev = slots and slots[slot]
-  if prev and vim.deep_equal(prev.key, key) then
+  if prev and vim.deep_equal(prev.key, key) and reuse(prev, tick) then
     return true, prev.backend
   end
   M.clear(win, slot)
   local ok, backend = M.available()
   if not ok then
     return nil, backend
+  end
+  if backend == 'kitty' and not native_anchor(buf, top, col) then
+    backend = 'blocks'
   end
   local p = {
     win = win,
@@ -408,11 +490,14 @@ function M.show_slot(win, slot, buf, path, top, height, png)
     tick = tick,
     path = path,
     codec = codec,
-    dev = stat and stat.dev,
-    ino = stat and stat.ino,
+    source = source,
     size = stat and stat.size,
     top = top,
-    w = math.min(width, 240),
+    col = col,
+    requested_width = requested,
+    requested_height = height,
+    w = width,
+    samples = samples,
     h = rows,
     key = key,
     backend = backend,
@@ -431,11 +516,11 @@ function M.show_slot(win, slot, buf, path, top, height, png)
   return true, backend
 end
 
-function M.show(win, buf, path, top, height, png)
-  return M.show_slot(win, 'primary', buf, path, top, height, png)
+function M.show(win, buf, path, top, height, png, col, width)
+  return M.show_slot(win, 'primary', buf, path, top, height, png, col, width)
 end
 
--- Synchronize a window's active placements to a list of { slot, path, top, height, png }.
+-- Synchronize a window's active placements to a list of { slot, path, top, height, png, col, width }.
 -- Drops unused slots, keeps unchanged slots flicker-free, and uses M.show for the
 -- single primary slot so callers/tests stubbing M.show continue to work.
 function M.sync(win, buf, figures)
@@ -449,14 +534,8 @@ function M.sync(win, buf, figures)
       local slot = (type(fig.slot) == 'string' and fig.slot ~= '') and fig.slot
         or (i == 1 and 'primary' or ('slot' .. i))
       if not desired[slot] then
-        desired[slot] = true
-        ordered[#ordered + 1] = {
-          slot = slot,
-          path = fig.path,
-          top = fig.top,
-          height = fig.height,
-          png = fig.png,
-        }
+        desired[slot] = fig
+        ordered[#ordered + 1] = { slot = slot, figure = fig }
       end
     end
   end
@@ -468,7 +547,16 @@ function M.sync(win, buf, figures)
   if existing then
     local stale = {}
     for slot, p in pairs(existing) do
-      if not desired[slot] or p.buf ~= buf then
+      -- Vacate moved slots first so two previews can exchange places.
+      local f = desired[slot]
+      if
+        not f
+        or p.buf ~= buf
+        or p.top ~= f.top
+        or p.col ~= (f.col or 0)
+        or p.requested_width ~= f.width
+        or p.requested_height ~= f.height
+      then
         stale[#stale + 1] = slot
       end
     end
@@ -477,12 +565,13 @@ function M.sync(win, buf, figures)
     end
   end
   if #ordered == 1 and ordered[1].slot == 'primary' then
-    local f = ordered[1]
-    return M.show(win, buf, f.path, f.top, f.height, f.png)
+    local f = ordered[1].figure
+    return M.show(win, buf, f.path, f.top, f.height, f.png, f.col, f.width)
   end
   local all_ok, last_err = true, nil
-  for _, f in ipairs(ordered) do
-    local ok, err = M.show_slot(win, f.slot, buf, f.path, f.top, f.height, f.png)
+  for _, entry in ipairs(ordered) do
+    local f = entry.figure
+    local ok, err = M.show_slot(win, entry.slot, buf, f.path, f.top, f.height, f.png, f.col, f.width)
     if not ok then
       all_ok, last_err = false, err
     end
