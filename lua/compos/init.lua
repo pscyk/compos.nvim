@@ -117,6 +117,12 @@ function _G.ComposChatViewClick(index, _, button)
   end
 end
 
+function _G.ComposWorkspaceClick(handle, _, button)
+  if session and button == 'l' and vim.fn.getmousepos().winid == session.wins.board then
+    require('compos.workspace_tabs').click(session, handle)
+  end
+end
+
 local function client()
   if not session then
     M.setup()

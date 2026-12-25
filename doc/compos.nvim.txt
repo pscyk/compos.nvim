@@ -20,7 +20,9 @@ The dashboard connects when you open it. Use only a trusted local socket.
 
 1. Run :ComposFolder in an existing project directory. Select or create its
    workspace. Press gO for Overview and gD to draft a dashboard request.
-2. Use [t and ]t for views, Tab for panes and ? for the configured key list.
+2. Click a workspace or use [w and ]w to switch. Press gw or click the
+   overflow count for the full list. Within a workspace use [t and ]t for
+   views, Tab for panes and ? for the configured key list.
    Press c to create a task and m to review an agent assignment.
 3. In Files, press Tab to focus a Markdown preview. Try K on a link or g!ip
    on a paragraph. The quoted text is a draft until you send it.
@@ -79,6 +81,9 @@ Workspace and connection fields ~
     inbox                 true. Show the inbox when requests arrive and
                           space permits. Use gb to open it manually.
     question_notifications  true. Neovim alerts for pending questions.
+    workspace_tabs        true. Show workspace tabs above the board. Zoom
+                          controls take that space while a pane is maximized.
+                          Disable to hide the strip. [w, ]w and gw still work.
     workspace_events      false. Enable the optional |compos-events| bridge.
     refresh_ms            4500. Workspace poll interval, minimum 1000 ms.
     chat_ms               1000. Active chat interval, minimum 300 ms.

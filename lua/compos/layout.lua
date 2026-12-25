@@ -315,7 +315,9 @@ function M.status(s, only)
       local window = vim.wo[w]
       local chat = pane == 'detail' and s.chat
       local width = api.nvim_win_get_width(w)
-      local header = chat and chatbar.header(s, width) or ''
+      local header = pane == 'board' and require('compos.workspace_tabs').header(s, width)
+        or chat and chatbar.header(s, width)
+        or ''
       if
         pane == 'detail'
         and not chat
@@ -492,6 +494,10 @@ function M.resize(s)
   if not any_valid(s) then
     return
   end
+  local workspace = s.workspace_layout
+  if workspace then
+    s.zoom, s.show_detail, s.workspace_layout = workspace.zoom, workspace.show_detail, nil
+  end
   s.sizing = true
   local ok, why = pcall(function()
     local total = vim.o.columns
@@ -630,6 +636,8 @@ function M.resize(s)
   s.sizing = false
   if not ok then
     vim.notify('Compos layout: ' .. tostring(why), vim.log.levels.WARN)
+  elseif workspace and workspace.pane and not M.focus(s, workspace.pane) then
+    M.focus(s, M.primary_pane(s))
   end
 end
 

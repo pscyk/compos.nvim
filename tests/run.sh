@@ -33,7 +33,7 @@ run tests/explore_view.lua
 run tests/catalog.lua
 run tests/live_screen.lua
 # Input dispatch needs the editor loop that script-only -l skips.
-for test in tests/explore.lua tests/live_input.lua tests/live.lua; do
+for test in tests/explore.lua tests/workspace_tabs.lua tests/live_input.lua tests/live.lua; do
   printf '\n%s\n' "$test"
   nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' \
     -c "lua local ok, err = pcall(dofile, '$test') if not ok then print(err); vim.cmd('cquit 1') end" -c 'qa!'

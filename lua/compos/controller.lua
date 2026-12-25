@@ -862,7 +862,7 @@ function C:read_chat()
 end
 
 function C:change_tab(tab, selection, keep_focus)
-  self.md_return = nil
+  self.md_return, self.workspace_anchor = nil, nil
   self.restore_tab = nil
   self.restore = nil
   if not self.group and tab ~= 'Projects' then
@@ -928,20 +928,20 @@ function C:switch(group, initial_tab, after)
     self:hide_compose()
   end
   events.stop(self)
-  state.remember(self)
+  local old = state.switch(self, group, initial_tab)
   self.generation = self.generation + 1
   self.refreshing = nil
   self.resolving = false
   self.reconnect = nil
   stop_graph(self)
   dashboard.leave(self)
-  self.md_return, self.md_table = nil, nil
-  local was_explore = self.tab == 'Explore'
+  self.md_return, self.md_table, self.workspace_anchor = nil, nil, old.anchor
   self.explore = nil
   self.group = group
-  self.expanded, self.show_hidden, self.hidden_count = {}, false, 0
+  self.expanded, self.show_hidden, self.hidden_count = old.expanded or {}, old.show_hidden or false, 0
+  self.active_chat_id, self.chat_pinned = old.active_chat_id, old.chat_pinned
   self.questions = nil
-  self.tasks, self.chats, self.files, self.filter = {}, {}, {}, ''
+  self.tasks, self.chats, self.files, self.filter = {}, {}, {}, old.filter or ''
   self.archive_page, self.archive_next = nil, nil
   self.error, self.notice = nil, nil
   self.opened_tools = nil
@@ -949,33 +949,36 @@ function C:switch(group, initial_tab, after)
   self.read_serial = (self.read_serial or 0) + 1
   self.reading = nil
   self.rail_pick = nil
-  local old = group and self.memory.groups[group.id] or {}
-  if type(old) ~= 'table' then
-    old = {}
-  end
   local home = dashboard.enter(self, initial_tab)
   local use_overview = self.config.cockpit_default == true or (self.bare_open and group ~= nil)
   self.bare_open = nil
   local has_collection = group and explore.present(group)
   self.tab = initial_tab or old.tab or (has_collection and 'Explore') or (use_overview and 'Overview') or home
   if group and (self.tab == 'Explore' or has_collection) then
-    self.explore = { index = 1, photo = 1, reset = true, restore = old.selected and old.selected.id }
+    self.explore = {
+      index = 1,
+      photo = 1,
+      reset = true,
+      listing = old.listing,
+      restore_photo = old.photo,
+      restore = old.selected and old.selected.id,
+    }
     explore.refresh(self)
   end
-  if self:active() and was_explore ~= (self.tab == 'Explore') then
-    layout.resize(self)
-  end
+  -- If an asynchronous connection finishes in another editor tab, apply
+  -- the destination layout only when this dashboard is visible again.
+  self.workspace_layout = {
+    zoom = old.zoom,
+    show_detail = old.show_detail,
+    pane = not after and (old.pane or (self.tab == 'Explore' and not old.zoom and 'rail') or 'board'),
+  }
+  layout.resize(self)
   if self.tab == 'Overview' or self.tab == 'Graph' then
     load_cockpit_sources(self, true)
   end
   self.restore_tab = self.tab
-  self.restore = not initial_tab and old.selected or nil
+  self.restore = old.selected
   self.busy = true
-  if self:active() and not after then
-    if self.tab ~= 'Explore' or self.zoom or not layout.focus(self, 'rail') then
-      layout.focus(self, layout.primary_pane(self))
-    end
-  end
   self:render()
   if group then
     if self.meetings then
@@ -1311,6 +1314,7 @@ function C:detach()
   self.composing, self.compose = false, nil
   state.remember(self)
   state.save(self.memory)
+  self.workspace_views, self.workspace_bar, self.workspace_layout, self.workspace_anchor = nil, nil, nil, nil
   self.group = nil
   self.inbox_rows, self.inbox_pick, self.inbox_count, self.inbox_open = nil, nil, nil, nil
   self.inbox_cleared, self.inbox_stale = nil, nil

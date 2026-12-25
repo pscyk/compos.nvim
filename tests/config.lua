@@ -1,7 +1,7 @@
 local config = require('compos.config')
 local api = vim.api
 local defaults = config.resolve()
-assert(defaults.default_workspace == nil)
+assert(defaults.default_workspace == nil and defaults.workspace_tabs)
 assert(defaults.live.graphics and defaults.live.layout == 'halves')
 local live = config.resolve({ live = { graphics = false, executable = '/usr/bin/chromium', layout = 'keep' } })
 assert(not live.live.graphics and live.live.layout == 'keep')
@@ -58,6 +58,7 @@ for _, bad in ipairs({
   { { socket = '' }, 'socket' },
   { { default_workspace = '  ' }, 'default_workspace' },
   { { inbox = 'yes' }, 'inbox' },
+  { { workspace_tabs = 'on' }, 'workspace_tabs' },
   { { timeout_ms = 0 }, 'timeout_ms' },
   { { chat_ms = 5.5 }, 'chat_ms' },
   { { refresh_ms = 1 / 0 }, 'refresh_ms' },

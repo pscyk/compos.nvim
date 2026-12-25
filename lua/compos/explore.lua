@@ -44,7 +44,8 @@ function M.refresh(s)
     return
   end
   local id = prior and prior.id or state.restore
-  state.restore = nil
+  local photo_path = photo and photo.path or state.restore_photo
+  state.restore, state.restore_photo = nil, nil
   state.index = math.min(state.index, #doc.items)
   for i, item in ipairs(doc.items) do
     if id == item.id then
@@ -54,9 +55,9 @@ function M.refresh(s)
   end
   local selected = M.item(s)
   state.photo = 1
-  if prior and selected.id == prior.id and photo then
+  if selected.id == id and photo_path then
     for i, image in ipairs(selected.images) do
-      if image.path == photo.path then
+      if image.path == photo_path then
         state.photo = i
         break
       end

@@ -75,17 +75,27 @@ function M.anchor(s, pane)
   end
   local item, col, row = M.at(doc)
   if item then
-    return { doc = doc, source = item.source, col = col, offset = row - item.first }
+    -- A workspace bookmark must not retain a document's buffers or task list.
+    return {
+      gid = doc.gid,
+      path = doc.path,
+      pane = pane,
+      source = item.source,
+      raw = doc.lines[item.source],
+      local_change = doc.local_change,
+      col = col,
+      offset = row - item.first,
+    }
   end
 end
 
 local function restore(doc, a)
-  if not a or a.doc.path ~= doc.path or a.doc.gid ~= doc.gid then
+  if not a or a.path ~= doc.path or a.gid ~= doc.gid then
     return
   end
   local line = a.source
-  local raw = a.doc.lines[line]
-  if doc.lines[line] ~= raw and not a.doc.local_change then
+  local raw = a.raw
+  if doc.lines[line] ~= raw and not a.local_change then
     -- Only use a unique exact match when a save moved the target.
     local found
     for _, row in ipairs(doc.targets) do
@@ -106,7 +116,7 @@ local function restore(doc, a)
   if row then
     local target = math.min(doc.rows[row].last, row + a.offset)
     local pos = api.nvim_win_get_cursor(doc.win)
-    if pos[1] ~= target then
+    if pos[1] ~= target or pos[2] ~= a.col then
       M.goto_row(doc, target, a.col)
     end
   end
@@ -218,6 +228,9 @@ function M.attach(s, pane, rows, anchor)
   if doc.tasks ~= s.tasks or not doc.task_map then
     doc.tasks = s.tasks
     doc.task_map, doc.ambiguous = backlinks(doc, s.tasks)
+  end
+  if s.workspace_anchor and s.workspace_anchor.pane == pane then
+    anchor, s.workspace_anchor = s.workspace_anchor, nil
   end
   restore(doc, anchor)
   require('compos.md_display').update(s, doc, true)

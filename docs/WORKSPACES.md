@@ -1,5 +1,13 @@
 # Research, meetings and people
 
+## Switch workspaces
+
+The workspace strip lives in the board's window bar, leaving your Neovim tabline free. Click a group name, step through groups with **[w** or **]w**, or open all groups with **gw**. Duplicate names have numbers to help tell them apart. The **more** count opens the same picker.
+
+**!** counts items waiting on you. **×** marks technical blockers. On wider boards, the number after **more** shows requests waiting in hidden groups. Zoom replaces the strip with pane controls until you restore the layout. Set `workspace_tabs = false` to hide the strip while keeping the shortcuts.
+
+Each group remembers its view and selection. During a dashboard session it also keeps the focused pane, zoom, list filter and open folders. Press **[t** or **]t** to step through views in the current group.
+
 ## Open a desk
 
 A desk is a regular Compos workspace with extra views. Your existing tasks, file tree, agents, draft editor and permissions work in the same tab.
