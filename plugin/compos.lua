@@ -6,6 +6,46 @@ local cmd = vim.api.nvim_create_user_command
 cmd('Compos', function(c)
   require('compos').open(c.args ~= '' and c.args or nil)
 end, { nargs = '?', desc = 'Open Compos or switch workspace' })
+cmd('ComposDemo', function()
+  require('compos').demo()
+end, { desc = 'Open the bundled sample Scheme app' })
+cmd('ComposApp', function(c)
+  require('compos').app(c.args)
+end, {
+  nargs = '?',
+  complete = function(prefix)
+    return require('compos.catalog').complete(prefix)
+  end,
+  desc = 'Open the live editor or run an exact Compos command',
+})
+cmd('ComposApps', function()
+  require('compos').app('app-registry')
+end, { desc = 'Browse the native Compos app registry' })
+cmd('ComposPackages', function()
+  require('compos').app('packages')
+end, { desc = 'Manage packages in the native Compos frontend' })
+cmd('ComposPick', function(c)
+  local kind = c.fargs[1] or 'apps'
+  if not vim.tbl_contains({ 'apps', 'packages', 'commands' }, kind) then
+    return vim.notify('Use :ComposPick apps, packages or commands', vim.log.levels.WARN)
+  end
+  require('compos').pick(kind, table.concat(c.fargs, ' ', 2))
+end, {
+  nargs = '*',
+  complete = function()
+    return { 'apps', 'packages', 'commands' }
+  end,
+  desc = 'Search daemon packages, apps and commands in Neovim',
+})
+cmd('ComposLiveInstall', function()
+  require('compos').install_live()
+end, { desc = 'Install the optional Playwright client and browser' })
+cmd('ComposLiveClose', function()
+  require('compos.live').close()
+end, { desc = 'Close the independent Compos frame' })
+cmd('ComposOpenLink', function()
+  require('compos.live').open_link()
+end, { desc = 'Inspect the last external link from a live app' })
 cmd('ComposOverview', function(c)
   require('compos').overview(c.args)
 end, {

@@ -19,6 +19,11 @@ local M = {}
 ---@field max_lines? integer Maximum virtual preview height including controls.
 ---@field poll_ms? integer Interval for reading a running turn.
 
+---@class ComposLiveOptions
+---@field graphics? boolean Use image.nvim on graphics terminals.
+---@field layout? 'halves'|'columns'|'keep' Initial layout for a new, ungrouped frame.
+---@field executable? string Absolute path to a local Chromium executable.
+
 ---@class ComposOptions
 ---@field socket? string Local Compos socket path.
 ---@field default_workspace? string Initial workspace before navigation has been saved.
@@ -35,9 +40,11 @@ local M = {}
 ---@field calendar? ComposCalendarOptions
 ---@field markdown? ComposMarkdownOptions
 ---@field inline? ComposInlineOptions
+---@field live? ComposLiveOptions
 
 local defaults = {
   workspace_events = false,
+  live = { graphics = true, layout = 'halves' },
   refresh_ms = 4500,
   chat_ms = 1000,
   timeout_ms = 15000,
@@ -95,6 +102,16 @@ function M.resolve(opts)
   options('calendar', calendar, defaults.calendar, { account = true, self_emails = true })
   options('markdown', markdown, defaults.markdown, { keys = true })
   options('inline', opts.inline or {}, defaults.inline, { keys = true })
+  local live = opts.live or {}
+  options('live', live, defaults.live, { executable = true })
+  if live.executable ~= nil then
+    nonempty('live.executable', live.executable)
+    assert(vim.startswith(live.executable, '/'), 'live.executable must be an absolute path')
+  end
+  assert(
+    vim.tbl_contains({ 'keep', 'halves', 'columns' }, live.layout or defaults.live.layout),
+    'live.layout must be keep, halves or columns'
+  )
   if calendar.account ~= nil then
     nonempty('calendar.account', calendar.account)
   end

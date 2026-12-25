@@ -61,6 +61,16 @@ Use `:ComposFolder` to connect the current directory or `:Compos` to resume your
 
 The board adapts to terminal width. In a narrow terminal use **Projects** or **gw** for workspace selection and **Enter** to show details. Use **o** to open another folder.
 
+## Compos apps and packages
+
+Run `:ComposPick packages` for a read-only package search in Neovim. Use `:ComposPick apps` to find an installed app or `:ComposPick commands` for the command catalog.
+
+For the full Compos frontend, install Node.js 20+ and npm, then run `:ComposLiveInstall` once. Open `:ComposPackages` to manage packages, `:ComposApps` for the app registry or `:ComposApp events` to inspect incoming events. Commands run in a private browser frame shown in a Neovim tab. The native manager can fetch updates. Use `i` to type in the app, `Esc` to release input and `q` to close the tab.
+
+![A custom three-pane Compos app with a live issue list, request diagram and hourly chart](docs/live-operations.png)
+
+**Try `:ComposDemo`.** This registers an example Scheme app with synthetic data in the running daemon. Press `j` to select an incident, `o` to view its runbook and `r` to toggle resolution. The image shows the app frame delivered to image.nvim. Unsupported terminals get a text view. See [live app setup, configuration and limitations](docs/LIVE.md).
+
 ## Visual workspaces
 
 ![A Phuket itinerary beside four photos, map links, local notes and the workspace agent](docs/explore-phuket.png)
@@ -230,10 +240,10 @@ On macOS the installer builds the WebKit helper when the developer tools are ava
 
 ### Lualine
 
-Compos provides a status line for each pane. To prevent Lualine from replacing the labels and shortcut hints on its own timer, add both filetypes to the existing `options.disabled_filetypes.statusline` list in your Lualine configuration.
+Compos provides a status line for each pane. To prevent Lualine from replacing the labels and shortcut hints on its own timer, add the three filetypes to the existing `options.disabled_filetypes.statusline` list in your Lualine configuration.
 
 ```lua
-disabled_filetypes = { statusline = { 'compos', 'compos-input' } },
+disabled_filetypes = { statusline = { 'compos', 'compos-input', 'compos-live' } },
 ```
 
 This leaves Lualine active for regular files. The setting belongs to Lualine and requires no extra plugin.
@@ -244,6 +254,13 @@ This leaves Lualine active for regular files. The setting belongs to Lualine and
 | --- | --- |
 | `:Compos` or `:Compos Reading list` | Resume the dashboard or choose a named workspace |
 | `:ComposOverview [all\|workspace]` | Open the Overview dashboard or **ALL OPS** global command view |
+| `:ComposPick [apps\|packages\|commands] [filter]` | Search the daemon's catalog |
+| `:ComposLiveInstall` | Install the optional live client dependency |
+| `:ComposApp [command]` | Open the live Compos frame or run an exact M-x command |
+| `:ComposApps` or `:ComposPackages` | Browse live apps or manage packages |
+| `:ComposDemo` | Open the local Scheme example |
+| `:ComposOpenLink` | Inspect an external link from an app |
+| `:ComposLiveClose` | Close the live frame |
 | `:ComposExplore [brief]` | Browse a visual collection or draft a request for the workspace agent |
 | `:[range]ComposInline [question]` | Ask about unsaved text in an editable buffer |
 | `:ComposReply [action]` | Continue the thread or act on an inline answer |

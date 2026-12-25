@@ -19,6 +19,18 @@ Read [the interaction guide](INLINE.md) and the [protocol notes](SPEC.md#editabl
 
 The public [Phuket sample](../examples/phuket) includes local CC0 photos. Use a copy when testing file edits. The workspace test runs on an isolated stub, checks the right chat and a changed-photo refusal, and returns from a real file edit. Recheck both wide and narrow layouts when changing entry selection.
 
+## Live app client
+
+Read [LIVE.md](LIVE.md) for user commands and the limits of embedding. The native catalog and optional browser frame are independent. The app example contains only synthetic data. The regular disposable suite includes the catalog and Scheme example. For browser verification, run `:ComposLiveInstall` once in Neovim and pass the existing Neovim data directory and browser cache into the test. The script assigns a fresh home, daemon state and loopback port.
+
+```sh
+XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}" \
+PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/Library/Caches/ms-playwright}" \
+./scripts/test-daemon.sh tests/live_daemon.lua
+```
+
+The example above uses the macOS browser cache. For Linux use your Playwright browser directory, normally `~/.cache/ms-playwright`. The interactive test loads a local Scheme app, changes a synthetic issue, opens a runbook, switches to other built-in apps, leaves an unsaved buffer alone and rejects a missing command. Do not use the user's daemon for fixture tests.
+
 ## Optional dashboards
 
 [Research and meeting workspaces](WORKSPACES.md) share the normal board and detail lifecycle. Review [Calendar sources](CALENDAR.md), [Exa lookup](PEOPLE.md), [terminal media](MEDIA.md) and [Recall](RECALL.md) before changing the integrations. The test suite uses temporary files, synthetic calendar responses and mocked Exa transport. A local profile lookup or research draft must never send data merely because a dashboard was opened.

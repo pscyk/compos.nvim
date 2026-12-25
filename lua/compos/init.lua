@@ -84,7 +84,9 @@ end
 
 ---@param opts? ComposOptions
 function M.setup(opts)
-  if session and session.page then
+  if
+    (session and session.page) or (package.loaded['compos.live'] and require('compos.live').status().active)
+  then
     error('Close the Compos tab before reconfiguring')
   end
   local cfg = config.resolve(opts)
@@ -120,6 +122,29 @@ local function client()
     M.setup()
   end
   return session
+end
+
+function M.app(name)
+  return require('compos.live').open(client().config.live, name)
+end
+
+function M.demo()
+  return require('compos.live').demo(client().config.live)
+end
+
+function M.pick(kind, query)
+  client()
+  return require('compos.catalog').open(kind, M.app, query)
+end
+
+function M.install_live()
+  vim.notify('Installing Playwright for Compos apps…')
+  require('compos.live_runtime').install(client().config.live, function(err)
+    if err then
+      return vim.notify(err, vim.log.levels.ERROR)
+    end
+    vim.notify('Live apps ready. Use :ComposApps or :ComposPackages')
+  end)
 end
 
 function M.inline(question, spec)

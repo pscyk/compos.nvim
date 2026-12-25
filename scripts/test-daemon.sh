@@ -4,7 +4,7 @@ set -eu
 umask 077
 test_file=${1:-}
 case "$test_file" in
-  ''|tests/workspace_events_daemon.lua|scripts/benchmark-events.lua) ;;
+  ''|tests/workspace_events_daemon.lua|tests/catalog_daemon.lua|tests/live_example.lua|tests/live_daemon.lua|scripts/benchmark-events.lua) ;;
   *) echo "Unknown daemon test" >&2; exit 2 ;;
 esac
 repo=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
@@ -56,7 +56,10 @@ until [ -S "$COMPOS_NVIM_SOCKET" ]; do
   sleep 1
 done
 cd "$repo"
-if [ -n "$test_file" ]; then
+if [ "$test_file" = tests/live_daemon.lua ]; then
+  nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' \
+    -c "lua local ok, err = xpcall(function() dofile('tests/live_daemon.lua') end, debug.traceback) if not ok then print(err); vim.cmd('cquit 1') end" -c 'qa!'
+elif [ -n "$test_file" ]; then
   nvim --headless -u NONE -i NONE -n --cmd 'set runtimepath^=.' -l "$test_file"
 else
   ./tests/run.sh
